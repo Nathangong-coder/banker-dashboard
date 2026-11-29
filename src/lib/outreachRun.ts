@@ -1,0 +1,225 @@
+"use client";
+
+import { blobs, useStore } from "./store";
+import { callApi } from "./api";
+import { connectGmail, upsertDraft } from "./gmail";
+import { notePixelDraft, pixelFor, trackedKindOf } from "./trackingActions";
+import { fillPlaceholders, hasAiSlots, missingFacts, missingPlaceholders, ruleAssign, AI_SLOT } from "./template";
+import { EMAIL_FONTS, type Contact, type RequiredFact, type Settings, type Template } from "./types";
+import { pool } from "./util";
+import { assignTrial, pickBase, pickVariant, trialTally, usageTally } from "./experiments";
+import { assignOutreachArms, composeOutreach, emailVerified, rulesOf, settleOutreachArms } from "./outreach";
+import { vpPlusWarning } from "./seniority";
+import { hookFor } from "./hooks";
+import { normalizeBody, normalizeSubject, withSignature } from "./emailFormat";
+import { ORIGINAL_BASE } from "./defaults";
+import { aiReady, googleClientId } from "./keys";
+import { addSmartMention } from "./mentionDrafts";
+import { gmailScheduledOverlap, queueSends } from "./serverSync";
+import { addToHandoff } from "./handoffActions";
+
+/**
+ * First cold emails, start to finish, shared by Email drafts and the Outreach home (owner, 2026-11-27: "within the
+ * click of 3–4 buttons… draft & schedule send"): write the drafts (template + Email lab arms + AI slots), put them in
+ * Gmail, then schedule them at each person's next slot in your send window. Each step only takes people the step
+ * before got ready, and says who it left out and why. Your rules hold everywhere: verified emails only, no VP+
+ * without a tie unless you say so, templates that need a fact you haven't given stop and ask.
+ */
+export type Needs = { c: Contact; t: Template; missing: RequiredFact[] };
+
+export function factsOf(c: Contact) {
+  return {
+    id: c.id,
+    name: c.name,
+    bank: c.bank,
+    position: c.position,
+    location: [c.location, c.team].filter(Boolean).join(" · "),
+    region: c.region,
+    school: c.school,
+    headline: c.headline,
+    comment: c.comment,
+    // The captured LinkedIn profile: the only source for "your path from X to Y" (never web snippets).
+    profile: c.profile?.text.slice(0, 6000),
+  };
+}
+
+export function senderFacts(s: Settings) {
+  const p = s.profile;
+  return { name: p.name, school: p.school, year: p.year, major: p.major, hometown: p.hometown, linkedin: p.linkedin, phone: p.phone };
+}
+
+export const seniorBlocked = (c: Contact, s: Settings, allowSenior = false) => {
+  const w = vpPlusWarning(c, rulesOf(s));
+  return !!w && !w.tie && !allowSenior;
+};
+
+export interface DraftResult {
+  drafted: Contact[];
+  failed: string[];
+  unverified: Contact[];
+  senior: Contact[];
+  /** Templates that need a fact first (their school…): nothing was drafted while any are open. */
+  needs: Needs[];
+}
+
+export async function draftFirstEmails(ids: string[], opts: { allowSenior?: boolean; skip?: Set<string>; onProgress?: (done: number, total: number) => void } = {}): Promise<DraftResult> {
+  const s = useStore.getState();
+  const { settings, templates } = s;
+  const initial = templates.filter((t) => t.kind === "initial");
+  const chosen = s.contacts.filter((c) => ids.includes(c.id) && !opts.skip?.has(c.id) && (c.templateId || initial[0]));
+  const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [] };
+  out.unverified = chosen.filter((c) => !emailVerified(c));
+  const verified = chosen.filter((c) => emailVerified(c));
+  out.senior = verified.filter((c) => seniorBlocked(c, settings, opts.allowSenior));
+  const list = verified.filter((c) => !seniorBlocked(c, settings, opts.allowSenior));
+  out.needs = list
+    .map((c) => {
+      const t = templates.find((x) => x.id === c.templateId) ?? ruleAssign(c, templates)!;
+      return { c, t, missing: t ? missingFacts(t, c) : [] };
+    })
+    .filter((x) => x.missing.length);
+  if (out.needs.length || !list.length) return out;
+  const tally = usageTally(useStore.getState().contacts);
+  const outreachTally = trialTally(useStore.getState().contacts);
+  const examples = (rulesOf(settings).tailoredExamples ?? []).filter((x) => x.trim()).slice(0, 4);
+  await pool(
+    list,
+    4,
+    async (c) => {
+      const assigned = templates.find((x) => x.id === c.templateId) ?? ruleAssign(c, templates)!;
+      const t = pickVariant(assigned, templates, tally.template);
+      // Word-for-word templates keep the Original wording and stay out of base tests.
+      const base = t.lockBase ? (settings.emailBases?.find((b) => b.id === ORIGINAL_BASE.id) ?? ORIGINAL_BASE) : pickBase(settings, tally.base);
+      let cc = c;
+      if (/\{\{\s*outreach_/.test(t.subject + t.body + base.ask + base.close)) {
+        const arms = assignOutreachArms(c, settings, outreachTally);
+        cc = { ...c, trial: { ...(c.trial ?? { at: new Date().toISOString() }), arms } };
+        const plan = composeOutreach(cc, settings);
+        cc = { ...cc, trial: { ...cc.trial!, arms: settleOutreachArms(arms, plan.arms, outreachTally) } };
+      }
+      let subject = fillPlaceholders(t.subject, cc, settings, {}, base);
+      let body = fillPlaceholders(t.body, cc, settings, {}, base);
+      const smart = await addSmartMention(cc, body, t.kind === "follow_up" ? "follow_up" : "initial", aiReady(settings));
+      body = withSignature(smart.body, settings.profile);
+      const needsAi = hasAiSlots(subject + body) || missingPlaceholders(subject + body).length > 0;
+      if (needsAi && aiReady(settings)) {
+        try {
+          const r = await callApi<{ subject: string; body: string }>(
+            "/api/draft",
+            // Your own tailored emails as style examples, only when we have their LinkedIn profile to tailor from.
+            { mode: "fill", contact: factsOf(c), sender: senderFacts(settings), subject, body, ...(c.profile?.text && examples.length ? { examples } : {}) },
+            settings,
+          );
+          subject = r.subject;
+          body = r.body;
+        } catch (e) {
+          out.failed.push(`${c.name}: ${(e as Error).message}`);
+          return;
+        }
+      } else if (needsAi) {
+        body = body.replace(new RegExp(AI_SLOT.source, "g"), "").replace(/\n{3,}/g, "\n\n");
+      }
+      body = withSignature(body, settings.profile);
+      const createdAt = new Date().toISOString();
+      useStore.getState().updateContact(c.id, {
+        templateId: t.id,
+        draft: { subject: normalizeSubject(subject), body: normalizeBody(body), createdAt, gmailDraftId: c.draft?.gmailDraftId },
+        draftMeta: { templateId: t.id, baseId: base.id, hookId: hookFor(c, settings).id, createdAt, ...(smart.mention ? { mention: smart.mention.name } : {}) },
+        ...(cc.trial !== c.trial ? { trial: cc.trial } : {}),
+      });
+      out.drafted.push(c);
+    },
+    (done) => opts.onProgress?.(done, list.length),
+  );
+  return out;
+}
+
+export interface GmailResult {
+  ok: Contact[];
+  held: Contact[];
+  skipped: number;
+  failed: string[];
+}
+
+/** Put these people's drafts in Gmail (updating ones already there; resume on first emails). */
+export async function gmailDrafts(ids: string[], opts: { allowSenior?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<GmailResult> {
+  const s = useStore.getState();
+  const { settings, templates } = s;
+  const chosen = s.contacts.filter((c) => ids.includes(c.id));
+  const held = chosen.filter((c) => c.draft && c.email && emailVerified(c) && seniorBlocked(c, settings, opts.allowSenior));
+  const list = chosen.filter((c) => c.draft && c.email && emailVerified(c) && !seniorBlocked(c, settings, opts.allowSenior));
+  const out: GmailResult = { ok: [], held, skipped: chosen.length - list.length - held.length, failed: [] };
+  if (!list.length) return out;
+  await connectGmail(googleClientId(settings));
+  const resume = await blobs.resume();
+  const trials = trialTally(useStore.getState().contacts);
+  await pool(
+    list,
+    3,
+    async (c) => {
+      const t = templates.find((x) => x.id === c.templateId);
+      const trial = assignTrial(c, settings, trials);
+      try {
+        const body = normalizeBody(withSignature(c.draft!.body, settings.profile));
+        const pixel = await pixelFor({ to: c.email, subject: c.draft!.subject, ...trackedKindOf(t, c), contactId: c.id, gmailDraftId: c.draft!.gmailDraftId });
+        const r = await upsertDraft(googleClientId(settings), c.draft!.gmailDraftId, {
+          to: c.email,
+          subject: c.draft!.subject,
+          body,
+          attachment: t?.kind === "initial" && t.attachResume && resume ? resume : undefined,
+          font: EMAIL_FONTS[trial.font]?.css,
+          pixel,
+        });
+        notePixelDraft(pixel, r);
+        const st = useStore.getState();
+        st.updateContact(c.id, { draft: { ...c.draft!, body, gmailDraftId: r.id }, trial });
+        if (c.status === "new") st.setStatus([c.id], "drafted", "Gmail draft created");
+        out.ok.push(c);
+      } catch (e) {
+        out.failed.push(`${c.name}: ${(e as Error).message}`);
+      }
+    },
+    (done) => opts.onProgress?.(done, list.length),
+  );
+  return out;
+}
+
+const few = (list: Contact[], f: (c: Contact) => string = (c) => c.name) => `${list.slice(0, 3).map(f).join(", ")}${list.length > 3 ? "…" : ""}`;
+
+/** What to tell you after drafting (the same lines on Email drafts and the Outreach home). */
+export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: string[] } {
+  const info: string[] = [];
+  const err: string[] = [];
+  if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). Tick "Include VP+" on Email drafts to draft them anyway.`);
+  if (r.unverified.length) info.push(`${r.unverified.length} skipped: no verified email (${few(r.unverified, (c) => c.firstName || c.name)}). Find their emails first.`);
+  if (r.failed.length) err.push(`Not drafted: ${r.failed.slice(0, 3).join("; ")}${r.failed.length > 3 ? ` (+${r.failed.length - 3} more)` : ""}`);
+  return { ok: r.drafted.length ? `Drafted ${r.drafted.length} email${r.drafted.length > 1 ? "s" : ""}.` : undefined, info, err };
+}
+
+export function gmailNotes(r: GmailResult): { ok?: string; info: string[]; err: string[] } {
+  const err: string[] = [];
+  if (r.held.length) err.push(`Not sent to Gmail: ${r.held.length} VP or above (${few(r.held)}). Tick "Include VP+" on Email drafts if you really mean to.`);
+  if (r.failed.length) err.push(r.failed.slice(0, 3).join("; "));
+  return {
+    ok: r.ok.length ? `${r.ok.length} draft${r.ok.length > 1 ? "s are" : " is"} waiting in Gmail (existing ones were updated, not duplicated).${r.skipped ? ` ${r.skipped} skipped (no draft, or no verified email).` : ""}` : undefined,
+    info: [],
+    err,
+  };
+}
+
+/** Coverage sends them (automatic sending on, not Gmail mode), or they go on your "to schedule in Gmail" list. */
+export const sendModeOf = (s: Settings): "coverage" | "gmail" => (s.server?.email && s.sendMode !== "gmail" ? "coverage" : "gmail");
+
+/** Schedule Gmail drafts (first emails or follow-ups) at each person's next slot in your send window. */
+export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: "coverage" | "gmail"; overlap: string[]; why: Map<string, string> }> {
+  const s = useStore.getState();
+  const people = s.contacts.filter((c) => ids.includes(c.id));
+  const mode = sendModeOf(s.settings);
+  const why = new Map<string, string>();
+  const overlap: string[] = [];
+  if (mode === "coverage") return { n: await queueSends(people, why, overlap), mode, overlap, why };
+  // Gmail mode: anyone already in Gmail's Scheduled folder stays out (the hand-off list skips them too).
+  const inGmail = await gmailScheduledOverlap(people).catch(() => new Map<string, string>());
+  overlap.push(...people.filter((c) => inGmail.has(c.id)).map((c) => c.name));
+  return { n: await addToHandoff(people.filter((c) => !inGmail.has(c.id))), mode, overlap, why };
+}

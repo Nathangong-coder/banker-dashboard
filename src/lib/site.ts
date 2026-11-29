@@ -13,8 +13,8 @@ export const SITE = {
    */
   extension: {
     chromeUrl: "https://chromewebstore.google.com/detail/hjmfcaldipgcjffmcemcljllmlpjlnlp",
-    version: "1.20.0",
+    version: "1.21.0",
   },
   /** Last time the privacy policy / terms were changed (shown on the pages). */
-  legalUpdated: "November 24, 2026",
+  legalUpdated: "November 28, 2026",
 };

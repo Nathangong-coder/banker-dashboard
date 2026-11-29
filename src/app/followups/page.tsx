@@ -1,6 +1,6 @@
 "use client";
 
-import { addSmartMention } from "@/lib/mentionDrafts";
+import { draftFollowUp } from "@/lib/followUpDraft";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "@/components/Link";
@@ -11,12 +11,9 @@ import { isVpPlus } from "@/lib/seniority";
 import { STALE_AFTER_DAYS, followUpKey, nextAction, pendingFollowUpDraft, sendLabel, type NextAction } from "@/lib/followups";
 import { dismissNudge } from "@/lib/nudgeActions";
 import { nextSendSlot, windowLabel, windowOf } from "@/lib/sendWindow";
-import { connectGmail, deleteDraft, gmailConnected, upsertDraft } from "@/lib/gmail";
-import { notePixelDraft, pixelFor } from "@/lib/trackingActions";
+import { connectGmail, deleteDraft, gmailConnected } from "@/lib/gmail";
 import { describeSync, syncAllWithGmail } from "@/lib/gmailSync";
-import { callApi } from "@/lib/api";
-import { fillPlaceholders, followUpTemplate, hasAiSlots, missingPlaceholders, AI_SLOT } from "@/lib/template";
-import { EMAIL_FONTS, type Contact } from "@/lib/types";
+import { type Contact } from "@/lib/types";
 import { addDays, cn, fmtDate, relDays } from "@/lib/util";
 import { Badge, Button, Card, Empty, Menu, Modal, Progress, Segmented, toast } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
@@ -28,8 +25,7 @@ const whenLabel = (iso: string) => new Date(iso).toLocaleString("en-US", { weekd
 import { ObjectHeader } from "@/components/crm";
 import { IceCube } from "@/components/AppNav";
 import { ContactModal } from "@/components/ContactModal";
-import { aiReady, googleClientId } from "@/lib/keys";
-import { bodyToPlain, withSignature } from "@/lib/emailFormat";
+import { googleClientId } from "@/lib/keys";
 import { FOLLOW_UP_SPREAD } from "@/lib/sendWindow";
 import { cancelSend, earlySends, fixEarlySends, gmailScheduledOverlap, lateSends, moveLateSends, queueSends, sendableDraft, syncServer } from "@/lib/serverSync";
 import { SeniorGmailCheck } from "@/components/SeniorGmailCheck";
@@ -162,68 +158,6 @@ function SendModeMenu({ onAuto }: { onAuto: () => void }) {
 function useActions() {
   const s = useStore();
   const now = () => new Date().toISOString();
-
-  /**
-   * Write follow-up #n for one person and put it in Gmail as a draft in the original thread (updating the one made
-   * earlier, if any). Throws with a user-facing message. Returns false when there's no Gmail (mailto fallback opened).
-   */
-  const draftFollowUp = async (c: Contact, opts: { mailtoFallback: boolean }) => {
-    const t = followUpTemplate(c, s.templates);
-    if (!t) throw new Error("Create a follow-up template on the Drafts page first.");
-    if (!c.email) throw new Error(`${c.name} has no email yet.`);
-    let subject = fillPlaceholders(t.subject, c, s.settings);
-    // In-thread replies keep the original subject; without one, fall back to a neutral subject.
-    if (/\{\{\s*original_subject\s*\}\}/.test(subject)) subject = c.threadId ? "Re:" : `Following up: ${s.settings.profile.school || "networking"}`;
-    let body = fillPlaceholders(t.body, c, s.settings);
-    // A good chat at their bank since your last email to them: say so (lib/smartMention.ts).
-    body = (await addSmartMention(c, body, "follow_up", aiReady(s.settings))).body;
-    if (hasAiSlots(body) || missingPlaceholders(body).length) {
-      if (aiReady(s.settings)) {
-        const r = await callApi<{ subject: string; body: string }>(
-          "/api/draft",
-          {
-            mode: "fill",
-            contact: { id: c.id, name: c.name, bank: c.bank, position: c.position, location: [c.location, c.team].filter(Boolean).join(" · "), region: c.region, school: c.school, comment: c.comment },
-            sender: { name: s.settings.profile.name, school: s.settings.profile.school },
-            subject,
-            body,
-          },
-          s.settings,
-        );
-        body = r.body;
-      } else body = body.replace(new RegExp(AI_SLOT.source, "g"), "");
-    }
-    body = withSignature(body, s.settings.profile);
-    const clientId = googleClientId(s.settings);
-    if (!clientId) {
-      if (!opts.mailtoFallback) throw new Error("Connect Gmail in Settings to draft follow-ups in bulk.");
-      window.location.href = `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyToPlain(body))}`;
-      return false;
-    }
-    await connectGmail(clientId);
-    const step = c.followUps + 1;
-    const prev = pendingFollowUpDraft(c);
-    const reuse = prev?.step === step ? prev.gmailDraftId : undefined;
-    const pixel = await pixelFor({ to: c.email, subject, kind: "follow-up", step, contactId: c.id, gmailDraftId: reuse });
-    const d = await upsertDraft(clientId, reuse, {
-      to: c.email,
-      subject,
-      body,
-      pixel,
-      threadId: c.threadId,
-      inReplyTo: c.lastMessageId,
-      // No attachment: the resume goes on the first cold email only (it's already in this thread).
-      // Same font as the first email (keeps font experiments clean and the thread consistent).
-      font: EMAIL_FONTS[c.trial?.font ?? s.settings.emailStyle.font]?.css,
-    });
-    notePixelDraft(pixel, d);
-    s.updateContact(
-      c.id,
-      { followUpDraft: { gmailDraftId: d.id, messageId: d.message.id, step, createdAt: new Date().toISOString() } },
-      { at: now(), type: "note", note: `Follow-up #${step} drafted in Gmail` },
-    );
-    return true;
-  };
 
   const followUpDraft = async (c: Contact) => {
     try {

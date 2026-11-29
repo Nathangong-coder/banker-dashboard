@@ -195,3 +195,66 @@ export async function readLinkedInJobs(max, known) {
   }
   return [...seen.values()].slice(0, max);
 }
+
+/**
+ * Injected into a LinkedIn PEOPLE search tab (owner, 2026-11-27: find bankers by your hooks): scrolls the page a little
+ * at a time and returns each result card as { slug, lines } (the profile's /in/ slug and the card's text lines as
+ * shown). The dashboard reads the lines (src/lib/peopleSearch.ts#parsePeopleCard), so this stays dumb. Layout checked
+ * live 2026-11-27: cards are [role=listitem] inside [role=list]; the person's own /in/ link comes first, mutual
+ * connections' links after it. Self-contained.
+ */
+export async function readLinkedInPeople(max) {
+  const sleep = (ms) =>
+    new Promise((r) => {
+      try {
+        chrome.runtime.sendMessage({ type: "cov-sleep", ms }).then(() => r(), () => setTimeout(r, ms));
+      } catch {
+        setTimeout(r, ms);
+      }
+    });
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const slugOf = (a) => ((a.getAttribute("href") || "").match(/\/in\/([^/?#]+)/) || [])[1] || "";
+  const out = new Map();
+  for (let round = 0; round < 6 && out.size < max; round++) {
+    // Older layouts used li cards; the 2026 one uses role=listitem.
+    const cards = [...document.querySelectorAll('[role="list"] [role="listitem"], li.reusable-search__result-container')];
+    for (const card of cards) {
+      const a = card.querySelector('a[href*="/in/"]');
+      const slug = a && decodeURIComponent(slugOf(a));
+      if (!slug || out.has(slug) || /^ACo|^headless$/.test(slug)) continue; // "LinkedIn Member" cards have no real slug
+      const lines = (card.innerText || "").split("\n").map(clean).filter(Boolean).slice(0, 14).map((l) => l.slice(0, 400));
+      if (lines.length) out.set(slug, { slug, lines });
+    }
+    window.scrollBy({ top: 600, behavior: "smooth" });
+    await sleep(900 + Math.random() * 900);
+  }
+  return [...out.values()].slice(0, max);
+}
+
+/**
+ * Injected into a LinkedIn profile (/in/<slug>/): the page's main text, for tailored emails ("your path from X to Y"
+ * comes only from Experience). Scrolls once so the lazy sections (Experience, Education) render. Self-contained.
+ */
+export async function readLinkedInProfile() {
+  const sleep = (ms) =>
+    new Promise((r) => {
+      try {
+        chrome.runtime.sendMessage({ type: "cov-sleep", ms }).then(() => r(), () => setTimeout(r, ms));
+      } catch {
+        setTimeout(r, ms);
+      }
+    });
+  for (let i = 0; i < 4; i++) {
+    window.scrollBy({ top: 900, behavior: "smooth" });
+    await sleep(700 + Math.random() * 600);
+  }
+  const main = document.querySelector("main") || document.body;
+  const text = (main.innerText || "")
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l && !/^(connect|message|follow|more|show all.*|see more|…see more|pending|save|endorse)$/i.test(l))
+    .join("\n")
+    .slice(0, 8000);
+  const slug = ((location.pathname.match(/\/in\/([^/]+)/) || [])[1] || "").slice(0, 120);
+  return { slug: decodeURIComponent(slug), text };
+}

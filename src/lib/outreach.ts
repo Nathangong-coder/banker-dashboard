@@ -54,6 +54,12 @@ export interface OutreachRules {
   volunteer: { match: MatchList; mine: string; theirs: string }[];
   /** Ties that make an MD / Head / Partner OK to email (otherwise the rule is VPs and below). */
   seniorExceptions: ("school" | "grad" | "hometown" | "sports" | "heritage" | "city" | "system" | "state")[];
+  /** LinkedIn people search: your hooks, ranked (lib/peopleSearch.ts). Undefined = from the rules above. */
+  searchHooks?: import("./peopleSearch").SearchHook[];
+  /** When you last confirmed them (Settings → Email → Search hooks); unset = the Outreach page reminds you. */
+  searchHooksAt?: string;
+  /** Your own tailored emails: the AI matches how they personalize (never their facts). */
+  tailoredExamples?: string[];
 }
 
 /** The owner's rules (docs/outreach-rules.md): UCLA, Anderson, LA schools, the UCs, California, Seattle / Washington. */

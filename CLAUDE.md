@@ -25,6 +25,7 @@ npm run check:conversations                   # Conversation table: rows link to
 npm run check:apply                           # application autofill planning: profile rules, AI-only questions, never-filled fields
 npm run check:jobs                            # job finder: career boards from links, internship / banking / US filters, dedupe; recruiters
 npm run check:sync                            # account sync docs: round trip, one edit = one doc, tombstones, two tabs adding, push batches
+npm run check:outreachhome                    # Outreach home: board ranking, LinkedIn queries / cards, word-for-word follow-ups
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
 ```
@@ -518,6 +519,30 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `{{holiday}}` = `holidayFor`: Thanksgiving / holiday / New Year; in their thread; no resume; step -1 on the list).
 - **9 PM text:** Reminders page syncs on open (its "Last sent / Last text" only exist after a sync in that tab, so they
   read "never"); header Sync ▾ → "Update tonight's text". The plan still only reaches the server from an open tab.
+
+## Outreach home, LinkedIn people search, Email settings (owner, 2026-11-27; `check:outreachhome`, extension 1.21.0)
+
+- **Why:** "within 3–4 clicks draft & schedule send emails, within 2 schedule generic follow-ups, very easy to check
+  the AI isn't tweaking"; find people at each firm from the hooks you rank; "darker the more people you're missing".
+- **/outreach** (first under Outreach): four steps as one card (Find people → Find emails → Draft → Schedule), the
+  banks table (`lib/outreachBoard.ts#outreachBoard`: per office `officeSlots` + found-not-emailed vs the cap, missing
+  = cap − awaiting − found; rank = prestige (your stars, else tier, else built-in `tierIndex`) 0.7 + missing share
+  0.3; shade `bg-step-1..4`; `held` = VP+ without a tie, never "ready"), open a bank = its people + drafts inline, and
+  "Follow-ups due" = your template word for word (`followUpDraft.ts#draftFollowUp({templateOnly})`: no AI, no smart
+  mention, refuses while any `{{…}}` is unfilled; `followUpDraft.body` kept; `lib/templateCheck.ts` marks what was
+  filled in). Shared steps: `lib/outreachRun.ts` (`draftFirstEmails`, `gmailDrafts`, `scheduleDrafts` = `queueSends`
+  or the Gmail hand-off by `sendModeOf`); Email drafts uses the same code and takes `?ids=` (pre-ticked).
+- **LinkedIn people search** (test build, Options switch `linkedinPeople`): `lib/peopleSearch.ts` (search hooks =
+  `settings.outreach.searchHooks`, defaults from the outreach rules, never heritage; `peopleQueries`, `parsePeopleCard`,
+  `cardToCandidate`), `lib/peopleRun.ts` (`startPeopleSearch` → extension `findPeople`; `peopleFound` adds matches via
+  `addProspects` and answers `enough` per office; `peopleStatus` done → toast + browser Notification + WhatsApp / ntfy
+  + optional email lookup; `readProfilesFor` → `profileRead` = `contact.profile`). Handlers looked up lazily in
+  applyBridge (import cycle). Not yet run against live LinkedIn end to end (card layout checked 2026-11-27).
+- **Tailored emails:** `settings.outreach.tailoredExamples` (≤4) go to `api/draft` fill as `examples` (style only)
+  when the person has a profile. Settings → Email → **Search hooks** (`components/SearchHooks.tsx`); `searchHooksAt`
+  unset = the Outreach page's reminder (onboarding step).
+- **Email settings:** Templates, Gmail labels, Email lab left the Outreach bar: profile menu → Email settings
+  (`navData.ts#EMAIL_PAGES` / `EMAIL_SETTINGS`, sidebar on those pages), linked from Settings → Email's sub-tabs.
 
 ## Follow-ups round 2 + the 9 PM text builder (owner, 2026-11-24; `check:followups`, `check:night`, `check:moveon`)
 

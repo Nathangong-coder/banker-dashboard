@@ -10,8 +10,8 @@
 // The dashboard side is src/lib/applyBridge.ts. Messages are only exchanged with this same window.
 (() => {
   const CHANNEL = "coverage-ext";
-  const ALLOWED = new Set(["plan", "submitted", "fillStatus", "foundJob", "finderStatus", "vault", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "pixelKey", "pixelSent", "pixelSeen", "pixelStatus"]);
-  const COMMANDS = new Set(["fillJobs", "focusJob", "linkedinJobs", "handshakeJobs", "scheduleInGmail"]);
+  const ALLOWED = new Set(["plan", "submitted", "fillStatus", "foundJob", "finderStatus", "vault", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "pixelKey", "pixelSent", "pixelSeen", "pixelStatus", "peopleFound", "peopleStatus", "profileRead"]);
+  const COMMANDS = new Set(["fillJobs", "focusJob", "linkedinJobs", "handshakeJobs", "scheduleInGmail", "findPeople", "readProfiles", "stopPeople"]);
   const pending = new Map();
   // After the extension is reloaded or updated, this copy (already in the open tab) can't reach it any more: every
   // chrome.* call throws "Extension context invalidated". Say so to the page (it shows "reload this tab") instead.
@@ -26,9 +26,14 @@
   const hello = async () => {
     if (!alive()) return stale();
     // What this copy can do: the store build has no LinkedIn access, so LinkedIn job search is off there.
-    const { linkedinAgent, handshakeAgent } = await chrome.storage.local.get(["linkedinAgent", "handshakeAgent"]).catch(() => ({}));
+    const { linkedinAgent, handshakeAgent, linkedinPeople } = await chrome.storage.local.get(["linkedinAgent", "handshakeAgent", "linkedinPeople"]).catch(() => ({}));
     window.postMessage(
-      { channel: CHANNEL, kind: "hello", version: chrome.runtime.getManifest().version, features: { fillJobs: true, linkedinJobs: linkedinAgent === true, handshakeJobs: handshakeAgent === true } },
+      {
+        channel: CHANNEL,
+        kind: "hello",
+        version: chrome.runtime.getManifest().version,
+        features: { fillJobs: true, linkedinJobs: linkedinAgent === true, handshakeJobs: handshakeAgent === true, linkedinPeople: linkedinPeople === true },
+      },
       location.origin,
     );
   };

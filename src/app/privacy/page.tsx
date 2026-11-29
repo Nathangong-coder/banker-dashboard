@@ -247,7 +247,10 @@ export default function PrivacyPage() {
         Jev isn&apos;t sure about), and on applications TypeSafe also gets your education, work-authorization answers, background and a short part of your
         resume to pick dropdown answers (never demographic questions, your contact details or passwords). Jobs you keep are written to your spreadsheet&apos;s applications tab when you save. In the extension&apos;s test
         build you can turn on LinkedIn or Handshake job search: it reads job postings in your own browser, only when you press Search, and the postings
-        go to your account the same way.
+        go to your account the same way. LinkedIn people search (also test build, off by default) reads the people listed on LinkedIn searches it runs
+        in your browser for your banks and search hooks, and, when you ask, those people&apos;s profile text; the people who match are added to your
+        tracker and a profile&apos;s text is kept with that person in your account (it is sent to your own AI provider only when you draft that
+        person&apos;s email, together with any tailored emails you pasted as examples).
       </p>
 
       <H2>8. Email open tracking (optional, off by default)</H2>

@@ -204,7 +204,7 @@ export interface Urgency {
 
 export const URGENCY_WEIGHTS = { prestige: 25, applied: 25, gap: 30, todos: 20, timeline: 20 } as const;
 
-const PRESTIGE: Record<string, number> = { "Bulge Bracket": 1, "Elite Boutique": 1, "Middle Market": 0.6, "Investment Bank": 0.5, "Private Equity": 0.6 };
+export const PRESTIGE: Record<string, number> = { "Bulge Bracket": 1, "Elite Boutique": 1, "Middle Market": 0.6, "Investment Bank": 0.5, "Private Equity": 0.6 };
 const CLOSED = /reject|declin|withdr|no longer|closed|denied|not selected/i;
 const OFFER = /offer|accept/i;
 const round1 = (x: number) => Math.round(x * 10) / 10;

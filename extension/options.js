@@ -131,14 +131,21 @@ function siteToggle(box, status, origin, flag, button, after) {
         if (after) after(ok);
       });
     } else {
-      chrome.storage.local.set({ [flag]: false }).then(() => after?.(false, true));
-      chrome.permissions.remove({ origins: [origin] }).catch(() => {});
+      chrome.storage.local.set({ [flag]: false }).then(async () => {
+        after?.(false, true);
+        // Two switches share LinkedIn access (jobs, people): keep it while the other one is on.
+        const others = Object.entries(SHARED).filter(([f, o]) => f !== flag && o === origin).map(([f]) => f);
+        const on = others.length ? await chrome.storage.local.get(others) : {};
+        if (!others.some((f) => on[f] === true)) chrome.permissions.remove({ origins: [origin] }).catch(() => {});
+      });
       status.textContent = "Off.";
     }
   });
   show();
 }
+const SHARED = { linkedinAgent: "https://www.linkedin.com/*", linkedinPeople: "https://www.linkedin.com/*" };
 siteToggle($("liOn"), $("liStatus"), "https://www.linkedin.com/*", "linkedinAgent", "Search LinkedIn");
+siteToggle($("liPeopleOn"), $("liPeopleStatus"), "https://www.linkedin.com/*", "linkedinPeople", "Find people on LinkedIn");
 siteToggle($("hsOn"), $("hsStatus"), "https://*.joinhandshake.com/*", "handshakeAgent", "Search Handshake");
 siteToggle($("anySiteOn"), $("agentStatus"), "<all_urls>", "anySite", "Fill selected");
 // Gmail Schedule send (background.js#scheduleInGmail): the same optional mail.google.com access.
