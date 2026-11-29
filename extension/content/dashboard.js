@@ -26,13 +26,15 @@
   const hello = async () => {
     if (!alive()) return stale();
     // What this copy can do: the store build has no LinkedIn access, so LinkedIn job search is off there.
-    const { linkedinAgent, handshakeAgent, linkedinPeople } = await chrome.storage.local.get(["linkedinAgent", "handshakeAgent", "linkedinPeople"]).catch(() => ({}));
+    const { linkedinAgent, handshakeAgent, linkedinPeople, gmailSchedule } = await chrome.storage.local
+      .get(["linkedinAgent", "handshakeAgent", "linkedinPeople", "gmailSchedule"])
+      .catch(() => ({}));
     window.postMessage(
       {
         channel: CHANNEL,
         kind: "hello",
         version: chrome.runtime.getManifest().version,
-        features: { fillJobs: true, linkedinJobs: linkedinAgent === true, handshakeJobs: handshakeAgent === true, linkedinPeople: linkedinPeople === true },
+        features: { fillJobs: true, linkedinJobs: linkedinAgent === true, handshakeJobs: handshakeAgent === true, linkedinPeople: linkedinPeople === true, gmailSchedule: gmailSchedule === true },
       },
       location.origin,
     );

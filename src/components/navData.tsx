@@ -49,7 +49,7 @@ export const NAV: NavCategory[] = [
     icon: Mail,
     pages: [
       { href: "/outreach", label: "Outreach home", icon: Send, hint: "Banks missing people: find, draft and schedule in a few clicks" },
-      { href: "/find", label: "Find people", icon: Search, hint: "Search LinkedIn results for bankers to email" },
+      { href: "/find", label: "Find people", icon: Search, hint: "Pick banks and who qualifies; Coverage searches LinkedIn in your browser" },
       { href: "/drafts", label: "Email drafts", icon: Mail, hint: "Write and send first emails" },
       { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails" },
     ],

@@ -7,6 +7,7 @@ import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
 import { Badge, Button, Card, Checkbox, Empty, Menu, toast } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
+import { ScheduledList } from "@/components/ScheduledList";
 import { bankKey, useStore } from "@/lib/store";
 import { boardInputs, outreachBoard, starsOf, type BoardRow } from "@/lib/outreachBoard";
 import { nextAction, pendingFollowUpDraft } from "@/lib/followups";
@@ -112,7 +113,7 @@ export default function OutreachHome() {
       if (!ids.length) throw new Error("None of them have a Gmail draft yet.");
       const s = await scheduleDrafts(ids);
       if (s.overlap.length) toast.info(`Left out (already in Gmail's Scheduled folder): ${s.overlap.slice(0, 4).join(", ")}${s.overlap.length > 4 ? "…" : ""}`);
-      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} at each person's next send slot (random times in your send window).` : `${s.n} added to "To schedule in Gmail" on Cold outreach, each with its time.`);
+      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} at each person's next send slot (random times in your send window).` : s.note ?? `${s.n} added to "To schedule in Gmail" (see Scheduled below).`);
     });
 
   const firstHooks = !rules.searchHooksAt;
@@ -205,6 +206,8 @@ export default function OutreachHome() {
       <BankTable board={board} open={open} setOpen={setOpen} busy={busy} linkedinOn={linkedinOn} onFind={(r) => findPeople([r])} onEmails={findEmails} onDraft={draft} onSchedule={schedule} />
 
       <FollowUps contacts={contacts} banks={banks} templates={templates} />
+
+      <ScheduledList />
     </div>
   );
 }
@@ -422,6 +425,34 @@ function RowAction({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule 
 /** One bank opened: everyone found and not emailed, with their draft right there. */
 function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule }: { r: BoardRow; busy: string | null; linkedinOn: boolean; onFind: () => void; onEmails: (l: Contact[]) => void; onDraft: (l: Contact[]) => void; onSchedule: (l: Contact[]) => void }) {
   const [peek, setPeek] = useState<string | null>(null);
+  const router = useRouter();
+  // Pick exactly who gets emailed (owner, 2026-11-28: "select all + be selective in who I choose").
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [vp, setVp] = useState(false);
+  const [sending, setSending] = useState(false);
+  const pickable = r.found.filter((c) => emailVerified(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)));
+  const allOn = pickable.length > 0 && pickable.every((c) => sel.has(c.id));
+  const flip = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const emailSelected = async () => {
+    setSending(true);
+    try {
+      const { draftAndSchedule } = await import("@/lib/outreachRun");
+      const res = await draftAndSchedule([...sel], { allowSenior: vp });
+      if (res.needs.length) {
+        toast.info("A template needs a fact first (like their school). Opening Email drafts.");
+        router.push(`/drafts?ids=${[...sel].join(",")}`);
+        return;
+      }
+      res.err.forEach((m) => toast.err(m));
+      res.info.forEach((m) => toast.info(m));
+      res.ok.forEach((m) => toast.ok(m));
+      setSel(new Set());
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
   return (
     <div className="space-y-2 pt-2">
       <div className="flex flex-wrap gap-2">
@@ -432,11 +463,27 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
       </div>
       {r.found.length ? (
         <div className="divide-y divide-line rounded border border-line bg-panel">
+          {pickable.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 bg-subtle px-3 py-1.5 text-[12px]">
+              <label className="flex items-center gap-1.5 text-ink-2">
+                <Checkbox checked={allOn} onChange={(on) => setSel(on ? new Set(pickable.map((c) => c.id)) : new Set())} label="Select everyone" /> Select all
+              </label>
+              {r.held.length > 0 && (
+                <label className="flex items-center gap-1.5 text-ink-2" title="Your rule is VPs and below unless you share a tie">
+                  <Checkbox checked={vp} onChange={setVp} label="Include VP+" /> Include VP+
+                </label>
+              )}
+              <Button size="sm" variant="primary" className="ml-auto" icon={<Send className="size-3.5" />} loading={sending} disabled={!sel.size || !!busy} onClick={() => void emailSelected()}>
+                Draft &amp; schedule {sel.size || ""}
+              </Button>
+            </div>
+          )}
           {r.found.map((c) => {
             const state = !emailVerified(c) ? "Needs email" : c.draft ? (c.draft.gmailDraftId ? "In Gmail" : "Drafted") : r.held.includes(c) ? "VP+: skipped (your rule)" : "Ready to draft";
             return (
               <div key={c.id} className="px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {pickable.includes(c) ? <Checkbox checked={sel.has(c.id)} onChange={() => flip(c.id)} label={`Email ${c.name}`} /> : <span className="w-3.5" />}
                   <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
                     {c.name}
                   </Link>
@@ -509,7 +556,7 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
     try {
       const s = await scheduleDrafts(toSchedule.map(({ c }) => c.id));
       if (s.overlap.length) toast.info(`Left out (already in Gmail's Scheduled folder): ${s.overlap.slice(0, 4).join(", ")}`);
-      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} follow-ups (6–8 days after your last email, random times in your send window).` : `${s.n} added to "To schedule in Gmail" on Cold outreach.`);
+      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} follow-ups (6–8 days after your last email, random times in your send window).` : s.note ?? `${s.n} added to "To schedule in Gmail" (see Scheduled below).`);
     } catch (e) {
       toast.err((e as Error).message);
     } finally {

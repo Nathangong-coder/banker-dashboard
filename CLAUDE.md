@@ -551,6 +551,19 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   Follow-ups, Bank coverage, Prep = the app's categories; `Feature.product`), pages `app/welcome/[product]` (static,
   bare + public in Shell by the `/welcome/` prefix), demo slot `SITE.demoVideo` (`landing/DemoVideo.tsx`: YouTube /
   Vimeo / .mp4; empty = mocks). Public copy must stay true to accounts (encrypted in your account, not "browser only").
+- **Find people v2 (owner, 2026-11-28: "Serper + AI filter is a very bad idea", Gage Weingart = JPM not Baird):**
+  `/find` = companies list (left) → a panel per picked company sliding in (`.panel-in`, offices with −/+ to find) →
+  "Who qualifies" switches (`ui.tsx#Switch`: levels, search hooks, verify on profile, find emails, show tab) → Run =
+  `peopleRun.ts#startSearch` (extension), "Coverage is running" banner, live results (added / checking / to check /
+  left out, each with why). No AI: LinkedIn's own `company=` (current employer) + `school=` filters
+  (`peopleSearchUrl`, `hookField`), `seniorityOf`, and with Verify on each match's profile is read
+  (`li:<slug>` ids in `profileRead`) and added only if `worksAtNow` (Experience's first job is at that bank, Present).
+  The old Google/Apollo page is `components/FindClassic.tsx`, shown only for `#li=` captures. Worker sends the final
+  status after freeing `peopleRunning` (the dashboard asks for profiles right away). Extension 1.22.0.
+- **Email anyone + scheduled:** `outreachRun.ts#draftAndSchedule` (draft if none → Gmail → schedule) on the person page
+  ("Draft & schedule") and Outreach's per-bank checkboxes (select all, Include VP+). Gmail mode + the extension's
+  `gmailSchedule` feature (hello) → `runGmailSchedule` right away (Gmail's own Schedule send). `components/ScheduledList.tsx`
+  on Outreach = Gmail's Scheduled folder + Coverage sends + hand-off items waiting, Refresh from Gmail.
 
 ## Follow-ups round 2 + the 9 PM text builder (owner, 2026-11-24; `check:followups`, `check:night`, `check:moveon`)
 

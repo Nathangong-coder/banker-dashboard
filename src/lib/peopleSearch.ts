@@ -18,7 +18,15 @@ export interface SearchHook {
   /** What's typed into LinkedIn after the bank and office ("UCLA"); empty = anyone at the bank. */
   keywords: string;
   on: boolean;
+  /**
+   * Where it goes in LinkedIn's search: "school" = the School filter (people who went there), "keywords" = free text
+   * (a hometown, a club). Undefined = school for the school-type hooks, keywords otherwise.
+   */
+  field?: "school" | "keywords";
 }
+
+const SCHOOL_HOOKS = new Set(["school", "grad", "city", "system", "state"]);
+export const hookField = (h: SearchHook) => h.field ?? (SCHOOL_HOOKS.has(h.id) ? "school" : "keywords");
 
 const first = (list: string) => list.split(",").map((x) => x.trim().replace(/\+.*/, "")).filter(Boolean)[0] ?? "";
 
@@ -43,8 +51,18 @@ export const searchHooksOf = (s: Pick<Settings, "outreach">, rules: OutreachRule
 const OFFICE_CITY: Record<string, string> = { SF: "San Francisco", NY: "New York", LA: "Los Angeles", Chicago: "Chicago", CHI: "Chicago", Texas: "Houston", TX: "Houston" };
 const quote = (s: string) => (/\s/.test(s.trim()) ? `"${s.trim()}"` : s.trim());
 
-export function peopleSearchUrl(keywords: string, page = 1): string {
-  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}${page > 1 ? `&page=${page}` : ""}`;
+/**
+ * A LinkedIn people search. `company` and `school` are LinkedIn's own Company / School filters (the "All filters →
+ * Keywords" fields): Company matches where someone works NOW, so a Baird alum now at J.P. Morgan doesn't come up for
+ * Baird (owner, 2026-11-28: the old Google search did exactly that). The URL always starts with ?keywords= (the
+ * extension only opens people-search URLs).
+ */
+export function peopleSearchUrl(keywords: string, page = 1, f: { company?: string; school?: string } = {}): string {
+  const q = [`keywords=${encodeURIComponent(keywords)}`];
+  if (f.company) q.push(`company=${encodeURIComponent(f.company)}`);
+  if (f.school) q.push(`school=${encodeURIComponent(f.school)}`);
+  if (page > 1) q.push(`page=${page}`);
+  return `https://www.linkedin.com/search/results/people/?${q.join("&")}`;
 }
 
 export interface PeopleQuery {
@@ -60,9 +78,67 @@ export function peopleQueries(bank: string, office: { office: string; team: stri
   return hooks
     .filter((h) => h.on)
     .map((h) => {
-      const keywords = [`"${bank.trim()}"`, "investment banking", city ? quote(city) : "", h.keywords ? quote(h.keywords) : ""].filter(Boolean).join(" ");
-      return { hookId: h.id, label: h.label, keywords, url: peopleSearchUrl(keywords) };
+      const school = h.keywords && hookField(h) === "school" ? h.keywords.trim() : "";
+      const keywords = ["investment banking", city ? quote(city) : "", h.keywords && !school ? quote(h.keywords) : ""].filter(Boolean).join(" ");
+      const shown = [`company: ${bank.trim()}`, school && `school: ${school}`, keywords].filter(Boolean).join(" · ");
+      return { hookId: h.id, label: h.label, keywords: shown, url: peopleSearchUrl(keywords, 1, { company: bank.trim(), school }) };
     });
+}
+
+/* ---------------- who qualifies ---------------- */
+
+export type Seniority = "intern" | "analyst" | "associate" | "vp" | "senior";
+export const SENIORITY_LABEL: Record<Seniority, string> = { intern: "Interns", analyst: "Analysts", associate: "Associates", vp: "VPs", senior: "Directors and up" };
+
+/** The level a title reads as. Undefined = can't tell (kept for you to review, never added on its own). */
+export function seniorityOf(title: string): Seniority | undefined {
+  const t = title.toLowerCase();
+  if (/\b(managing director|head of|partner|chair(man)?|executive director|principal)\b|\bmd\b/.test(t)) return "senior";
+  if (/\bdirector\b/.test(t) && !/\bassociate director\b/.test(t)) return "senior";
+  if (/\b(vice president|vp|svp)\b/.test(t)) return "vp";
+  if (/\bintern\b|summer (analyst|associate)/.test(t)) return "intern";
+  if (/\bassociate\b/.test(t)) return "associate";
+  if (/\banalyst\b/.test(t)) return "analyst";
+  return undefined;
+}
+
+/**
+ * The company of the first job in a profile's Experience section, and whether it's current ("Present"). LinkedIn
+ * shows a single role as "Title / Company · Full-time / Jul 2025 - Present", and several roles at one company as
+ * "Company / Full-time · 2 yrs / Title / Jul 2025 - Present". Undefined = couldn't read it (never guessed).
+ */
+const EMPLOYMENT = /^(.+?)\s*·\s*(full-time|part-time|internship|contract|self-employed|seasonal|apprenticeship|freelance)\b/i;
+const DURATION_LINE = /^(full-time|part-time|internship|contract|self-employed|seasonal|apprenticeship|freelance)?\s*·?\s*\d+\s*(yrs?|mos?)\b/i;
+const DATE_LINE = /\b(19|20)\d\d\b|present/i;
+
+export function currentEmployerFromProfile(text: string): { company: string; current: boolean } | undefined {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const at = lines.findIndex((l) => /^experience$/i.test(l));
+  if (at < 0) return undefined;
+  const block = lines.slice(at + 1, at + 9);
+  const dateAt = block.findIndex((l) => DATE_LINE.test(l) && /[-–]/.test(l));
+  if (dateAt < 0) return undefined;
+  const current = /present/i.test(block[dateAt]);
+  const head = block.slice(0, dateAt);
+  for (const l of head) {
+    const m = l.match(EMPLOYMENT);
+    if (m) return { company: m[1].trim(), current };
+  }
+  // Grouped roles: the company is the line right above "Full-time · 2 yrs".
+  const d = head.findIndex((l) => DURATION_LINE.test(l));
+  if (d > 0) return { company: head[d - 1], current };
+  // "Title / Company / dates": the second line.
+  if (head.length >= 2) return { company: head[1].split(" · ")[0], current };
+  return undefined;
+}
+
+/** Does this profile say they work at `bank` now? ok = undefined when the profile couldn't be read. */
+export function worksAtNow(profileText: string, bank: string): { ok: boolean | undefined; company?: string } {
+  const e = currentEmployerFromProfile(profileText);
+  if (!e) return { ok: undefined };
+  const want = canonBank(bank);
+  const got = canonBank(e.company);
+  return { ok: e.current && !!got && (got === want || got.includes(want) || want.includes(got)), company: e.company };
 }
 
 /* ---------------- LinkedIn result cards ---------------- */

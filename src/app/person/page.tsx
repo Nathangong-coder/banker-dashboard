@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "@/components/Link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Building2, CalendarDays, CalendarPlus, Coffee, ExternalLink, Mail, MessageSquareText, NotebookPen, StickyNote, UserRound } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Building2, CalendarDays, CalendarPlus, Coffee, ExternalLink, Mail, MessageSquareText, NotebookPen, Send, StickyNote, UserRound } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { chatRecords, type ChatRecord } from "@/lib/chatEvidence";
@@ -93,10 +93,11 @@ function Person() {
               <Coffee className="size-4" /> Prep
             </Link>
             {c.email && (
-              <a href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`from:${c.email} OR to:${c.email}`)}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded bg-brass-strong px-3 text-[13px] font-medium text-white hover:bg-brass-hover">
+              <a href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`from:${c.email} OR to:${c.email}`)}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded border border-line-2 bg-panel px-3 text-[13px] font-medium text-brass-ink hover:bg-hover">
                 <Mail className="size-4" /> Open in Gmail
               </a>
             )}
+            <EmailThem c={c} />
           </>
         }
         fields={[
@@ -321,5 +322,42 @@ function ChatsList({ c, chats }: { c: Contact; chats: ChatRecord[] }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * Draft & schedule this one person (owner, 2026-11-28: "can't auto-draft & auto-email directly on a contact"):
+ * lib/outreachRun.ts#draftAndSchedule. Only for people you haven't emailed; a template that needs a fact opens
+ * Email drafts to ask.
+ */
+function EmailThem({ c }: { c: Contact }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  if (c.sentAt || (c.status !== "new" && c.status !== "drafted")) return null;
+  const queued = !!c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "scheduled";
+  if (queued) return <span className="inline-flex h-8 items-center text-[12px] text-muted">Scheduled</span>;
+  const go = async () => {
+    setBusy(true);
+    try {
+      const { draftAndSchedule } = await import("@/lib/outreachRun");
+      const r = await draftAndSchedule([c.id]);
+      if (r.needs.length) {
+        toast.info("The template needs a fact first (like their school). Opening Email drafts.");
+        router.push(`/drafts?ids=${encodeURIComponent(c.id)}`);
+        return;
+      }
+      r.err.forEach((m) => toast.err(m));
+      r.info.forEach((m) => toast.info(m));
+      r.ok.forEach((m) => toast.ok(m));
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="primary" icon={<Send className="size-4" />} loading={busy} onClick={() => void go()} title={c.draft ? "Put the draft in Gmail and schedule it" : "Write the first email, put it in Gmail, schedule it"}>
+      {c.draft ? "Schedule email" : "Draft & schedule"}
+    </Button>
   );
 }

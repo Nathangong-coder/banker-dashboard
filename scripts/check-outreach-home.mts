@@ -4,7 +4,7 @@
  *   npm run check:outreachhome
  */
 import { outreachBoard, shadeFor } from "../src/lib/outreachBoard";
-import { cardToCandidate, defaultSearchHooks, parsePeopleCard, peopleQueries, peopleSearchUrl } from "../src/lib/peopleSearch";
+import { cardToCandidate, currentEmployerFromProfile, defaultSearchHooks, parsePeopleCard, peopleQueries, peopleSearchUrl, seniorityOf, worksAtNow } from "../src/lib/peopleSearch";
 import { templateCheck } from "../src/lib/templateCheck";
 import { replyState } from "../src/lib/engagement";
 import { DEFAULT_OUTREACH_RULES } from "../src/lib/outreach";
@@ -59,7 +59,16 @@ check("default hooks start with your school, end with a no-hook search", hooks[0
 check("no heritage hook by default (never searched by ethnicity)", !hooks.some((h) => /chinese|heritage/i.test(h.label + h.keywords)));
 const qs = peopleQueries("Goldman Sachs", { office: "SF", team: "Tech" }, hooks.map((h, i) => ({ ...h, on: i !== 1 })));
 check("one query per hook that's on, in your order", qs.length === hooks.length - 1 && qs[0].hookId === hooks[0].id, qs.map((q) => q.hookId));
-check("query names the bank in quotes, investment banking and the office city", /"Goldman Sachs"/.test(qs[0].keywords) && /investment banking/.test(qs[0].keywords) && /San Francisco/.test(qs[0].keywords), qs[0].keywords);
+check("bank goes in LinkedIn's Company filter (current employer), school hook in the School filter", qs[0].url.includes("company=Goldman%20Sachs") && qs[0].url.includes("school=UCLA") && /San%20Francisco/.test(qs[0].url), qs[0].url);
+check("hometown hook stays a keyword", (() => { const h = hooks.find((x) => x.id === "hometown"); if (!h) return true; const q = peopleQueries("Evercore", { office: "NY", team: "Generalist" }, [h])[0]; return !q.url.includes("school=") && q.url.includes(encodeURIComponent(h.keywords.split(" ")[0])); })());
+check("seniority: analyst / associate / VP / MD / associate director", seniorityOf("Investment Banking Analyst") === "analyst" && seniorityOf("Associate, TMT") === "associate" && seniorityOf("Vice President") === "vp" && seniorityOf("Managing Director") === "senior" && seniorityOf("Associate Director") === "associate" && seniorityOf("Summer Analyst") === "intern");
+const gage = "Gage Weingart\nInvestment Banking Analyst at J.P. Morgan\nSan Francisco Bay Area\nAbout\nExperience\nInvestment Banking Analyst\nJ.P. Morgan · Full-time\nJul 2025 - Present · 5 mos\nSan Francisco, California\nSummer Analyst\nBaird · Internship\nJun 2024 - Aug 2024";
+check("profile: current employer = J.P. Morgan (not Baird)", worksAtNow(gage, "JP Morgan").ok === true && worksAtNow(gage, "Baird").ok === false, currentEmployerFromProfile(gage));
+const grouped = "Experience\nEvercore\nFull-time · 2 yrs 3 mos\nAssociate\nJan 2025 - Present\nAnalyst\nSep 2023 - Jan 2025";
+check("profile: several roles at one firm → that firm", currentEmployerFromProfile(grouped)?.company === "Evercore" && currentEmployerFromProfile(grouped)?.current === true, currentEmployerFromProfile(grouped));
+const left = "Experience\nFounder\nStealth Startup · Full-time\nMar 2026 - Present\nAnalyst\nLazard · Full-time\n2023 - 2026";
+check("profile: left banking → not at Lazard now", worksAtNow(left, "Lazard").ok === false);
+check("profile without Experience → can't tell (undefined, never a guess)", worksAtNow("Name\nHeadline", "Lazard").ok === undefined);
 check("LinkedIn people search URL, page 2 = &page=2", peopleSearchUrl("a b").startsWith("https://www.linkedin.com/search/results/people/?keywords=a%20b") && peopleSearchUrl("a", 2).includes("page=2"));
 
 /* ---- LinkedIn result cards (live layout checked 2026-11-27) ---- */

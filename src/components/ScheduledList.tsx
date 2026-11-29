@@ -1,0 +1,113 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { CalendarClock, RefreshCw, Send } from "lucide-react";
+import Link from "@/components/Link";
+import { useStore } from "@/lib/store";
+import { scheduledRows } from "@/lib/scheduledRows";
+import { handoffItems } from "@/lib/handoff";
+import { useExtension } from "@/lib/applyBridge";
+import { Button, Card, Empty, toast } from "@/components/ui";
+
+/**
+ * Every email waiting to go out, in one list (owner, 2026-11-28: "can't see my scheduled emails"): Gmail's own
+ * Scheduled folder (read by the background sync; "Refresh" reads it now), Coverage's sends, and drafts with a time
+ * that are still waiting to be put on Gmail's Schedule send. With the extension's "schedule my drafts in Gmail" on,
+ * "Schedule in Gmail" does that now.
+ */
+const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+export function ScheduledList() {
+  const contacts = useStore((s) => s.contacts);
+  const gmail = useStore((s) => s.offSheet.scheduled);
+  const checkedAt = useStore((s) => s.offSheet.scheduledCheckedAt);
+  const canSchedule = useExtension((s) => !!s.features.gmailSchedule);
+  const [busy, setBusy] = useState<"refresh" | "gmail" | null>(null);
+  const rows = useMemo(() => scheduledRows(gmail, contacts), [gmail, contacts]);
+  const waiting = useMemo(() => handoffItems(contacts), [contacts]);
+
+  const refresh = async () => {
+    setBusy("refresh");
+    try {
+      const { applyGmailScheduled } = await import("@/lib/gmailScheduled");
+      await applyGmailScheduled();
+      toast.ok("Read Gmail's Scheduled folder.");
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const toGmail = async () => {
+    setBusy("gmail");
+    try {
+      const { runGmailSchedule } = await import("@/lib/gmailScheduleRun");
+      toast.ok(await runGmailSchedule());
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+        <div>
+          <h3 className="text-[14px] font-semibold">Scheduled</h3>
+          <p className="text-[12px] text-muted">
+            {rows.length} going out{waiting.length ? ` · ${waiting.length} waiting to be scheduled in Gmail` : ""}
+            {checkedAt ? ` · Gmail read ${new Date(checkedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" variant="ghost" icon={<RefreshCw className="size-3.5" />} loading={busy === "refresh"} onClick={() => void refresh()}>
+            Refresh from Gmail
+          </Button>
+          {waiting.length > 0 &&
+            (canSchedule ? (
+              <Button size="sm" variant="primary" icon={<Send className="size-3.5" />} loading={busy === "gmail"} onClick={() => void toGmail()}>
+                Schedule {waiting.length} in Gmail
+              </Button>
+            ) : (
+              <span className="self-center text-[12px] text-muted" title="Extension Options → Let Coverage schedule my drafts in Gmail (test build)">
+                Turn on the extension&apos;s Gmail scheduling to do this for you
+              </span>
+            ))}
+        </div>
+      </div>
+      {rows.length || waiting.length ? (
+        <div className="divide-y divide-line text-[13px]">
+          {waiting.map((w) => (
+            <div key={`w:${w.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+              <span className="num w-36 shrink-0 text-ink-2">{when(w.at)}</span>
+              <Link href={`/person?id=${encodeURIComponent(w.id)}`} className="font-semibold hover:underline">
+                {w.name}
+              </Link>
+              <span className="min-w-0 flex-1 truncate text-muted">{w.subject || (w.step ? `Follow-up #${w.step}` : "First email")}</span>
+              <span className="text-[12px] text-amber">Waiting: not in Gmail&apos;s Scheduled yet</span>
+            </div>
+          ))}
+          {rows.map((r) => (
+            <div key={r.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+              <span className="num w-36 shrink-0 text-ink-2">{when(r.at)}</span>
+              {r.contact ? (
+                <Link href={`/person?id=${encodeURIComponent(r.contact.id)}`} className="font-semibold hover:underline">
+                  {r.contact.name}
+                </Link>
+              ) : (
+                <span className="font-semibold">{r.to}</span>
+              )}
+              <span className="min-w-0 flex-1 truncate text-muted">{r.subject ?? (r.step ? `Follow-up #${r.step}` : "First email")}</span>
+              <span className={r.stop ? "text-[12px] text-red" : "text-[12px] text-ink-2"}>{r.stop ? "Labelled hold / do not send" : r.via === "gmail" ? "Gmail Schedule send" : "Coverage sends it"}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Empty icon={<CalendarClock className="size-5" />} title="Nothing scheduled">
+          Schedule drafts from the steps above. If you scheduled some in Gmail, press Refresh from Gmail.
+        </Empty>
+      )}
+    </Card>
+  );
+}

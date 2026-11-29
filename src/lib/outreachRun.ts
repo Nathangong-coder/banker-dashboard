@@ -15,8 +15,9 @@ import { normalizeBody, normalizeSubject, withSignature } from "./emailFormat";
 import { ORIGINAL_BASE } from "./defaults";
 import { aiReady, googleClientId } from "./keys";
 import { addSmartMention } from "./mentionDrafts";
-import { gmailScheduledOverlap, queueSends } from "./serverSync";
+import { gmailScheduledOverlap, queueSends, sendableDraft } from "./serverSync";
 import { addToHandoff } from "./handoffActions";
+import { useExtension } from "./applyBridge";
 
 /**
  * First cold emails, start to finish, shared by Email drafts and the Outreach home (owner, 2026-11-27: "within the
@@ -210,8 +211,13 @@ export function gmailNotes(r: GmailResult): { ok?: string; info: string[]; err: 
 /** Coverage sends them (automatic sending on, not Gmail mode), or they go on your "to schedule in Gmail" list. */
 export const sendModeOf = (s: Settings): "coverage" | "gmail" => (s.server?.email && s.sendMode !== "gmail" ? "coverage" : "gmail");
 
-/** Schedule Gmail drafts (first emails or follow-ups) at each person's next slot in your send window. */
-export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: "coverage" | "gmail"; overlap: string[]; why: Map<string, string> }> {
+/**
+ * Schedule Gmail drafts (first emails or follow-ups) at each person's next slot in your send window. Gmail mode
+ * (owner, 2026-11-28: "they should live on Gmail's native schedule send"): each one gets its time on the "To
+ * schedule in Gmail" list, and when the extension's "schedule my drafts in Gmail" is on it uses Gmail's own Schedule
+ * send right away, so they sit in Gmail's Scheduled folder. `note` = what the extension reported.
+ */
+export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: "coverage" | "gmail"; overlap: string[]; why: Map<string, string>; note?: string }> {
   const s = useStore.getState();
   const people = s.contacts.filter((c) => ids.includes(c.id));
   const mode = sendModeOf(s.settings);
@@ -221,5 +227,45 @@ export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: 
   // Gmail mode: anyone already in Gmail's Scheduled folder stays out (the hand-off list skips them too).
   const inGmail = await gmailScheduledOverlap(people).catch(() => new Map<string, string>());
   overlap.push(...people.filter((c) => inGmail.has(c.id)).map((c) => c.name));
-  return { n: await addToHandoff(people.filter((c) => !inGmail.has(c.id))), mode, overlap, why };
+  const n = await addToHandoff(people.filter((c) => !inGmail.has(c.id)));
+  let note: string | undefined;
+  if (n && useExtension.getState().features.gmailSchedule) {
+    const { runGmailSchedule } = await import("./gmailScheduleRun");
+    note = await runGmailSchedule().catch((e) => `Couldn't schedule them in Gmail: ${(e as Error).message}`);
+  }
+  return { n, mode, overlap, why, note };
+}
+
+/**
+ * One click for anyone (owner, 2026-11-28: "can't auto-draft & auto-email directly on a contact"): write the first
+ * email if there's no draft, put it in Gmail, then schedule it at their next slot. Your rules still hold (verified
+ * email, VP+ without a tie, required facts). Returns the lines to show; `needs` = a template wants a fact first.
+ */
+export async function draftAndSchedule(ids: string[], opts: { allowSenior?: boolean } = {}): Promise<{ ok: string[]; info: string[]; err: string[]; needs: Needs[] }> {
+  const out = { ok: [] as string[], info: [] as string[], err: [] as string[], needs: [] as Needs[] };
+  const toDraft = useStore.getState().contacts.filter((c) => ids.includes(c.id) && !c.draft && !c.sentAt).map((c) => c.id);
+  if (toDraft.length) {
+    const d = await draftFirstEmails(toDraft, opts);
+    if (d.needs.length) return { ...out, needs: d.needs };
+    const n = draftNotes(d);
+    out.err.push(...n.err);
+    out.info.push(...n.info);
+  }
+  const st = useStore.getState();
+  const toGmail = st.contacts.filter((c) => ids.includes(c.id) && c.draft && !c.draft.gmailDraftId).map((c) => c.id);
+  if (toGmail.length) {
+    const g = await gmailDrafts(toGmail, opts);
+    out.err.push(...gmailNotes(g).err);
+  }
+  const ready = useStore.getState().contacts.filter((c) => ids.includes(c.id) && sendableDraft(c)).map((c) => c.id);
+  if (!ready.length) {
+    if (!out.err.length && !out.info.length) out.err.push("Nothing to schedule: they need a draft in Gmail and a verified email.");
+    return out;
+  }
+  const s = await scheduleDrafts(ready);
+  if (s.overlap.length) out.info.push(`Left out (already in Gmail's Scheduled folder): ${s.overlap.slice(0, 4).join(", ")}`);
+  out.ok.push(
+    s.mode === "coverage" ? `Scheduled ${s.n}: Coverage sends each at a random time in your send window.` : s.note ?? `${s.n} on "To schedule in Gmail" with their times. Turn on the extension's "schedule my drafts in Gmail" to have them scheduled in Gmail itself.`,
+  );
+  return out;
 }

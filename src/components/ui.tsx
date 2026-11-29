@@ -493,3 +493,28 @@ export function Toaster() {
     </div>
   );
 }
+
+/** An on/off switch (role=switch): settings that are a yes/no, not a choice from a list. */
+export function Switch({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; hint?: ReactNode; disabled?: boolean }) {
+  return (
+    <label className={cn("flex cursor-pointer items-start justify-between gap-3 py-1.5", disabled && "cursor-not-allowed opacity-50")}>
+      <span className="min-w-0">
+        <span className="block text-[13px] text-ink">{label}</span>
+        {hint && <span className="block text-[12px] text-muted">{hint}</span>}
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          "relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass-strong",
+          checked ? "bg-brass-strong" : "bg-line-2",
+        )}
+      >
+        <span className={cn("absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform", checked && "translate-x-4")} />
+      </button>
+    </label>
+  );
+}
