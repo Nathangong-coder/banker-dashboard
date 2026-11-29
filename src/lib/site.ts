@@ -15,6 +15,8 @@ export const SITE = {
     chromeUrl: "https://chromewebstore.google.com/detail/hjmfcaldipgcjffmcemcljllmlpjlnlp",
     version: "1.21.0",
   },
+  /** The landing page demo (components/landing/DemoVideo.tsx): a YouTube / Vimeo link or an .mp4 / .webm URL. Empty = mocks. */
+  demoVideo: "",
   /** Last time the privacy policy / terms were changed (shown on the pages). */
   legalUpdated: "November 28, 2026",
 };

@@ -309,7 +309,10 @@ export function ArmTable({ arms, fontOf }: { arms: Arm[]; fontOf?: (id: string) 
                 </td>
                 <td className="num px-2 text-right">{a.drafted}</td>
                 <td className="num px-2 text-right">{a.sent}</td>
-                <td className="num px-2 text-right text-green">{a.replied}</td>
+                <td className="num px-2 text-right text-green">
+                  {a.replied}
+                  {a.quiet > 0 && <span className="ml-1 text-[11.5px] text-muted">+{a.quiet} quiet</span>}
+                </td>
                 <td className="num px-2 text-right font-medium">{a.sent ? `${Math.round(a.rate * 100)}%` : "—"}</td>
                 <td className="px-4">
                   <div className="relative h-2 w-40 rounded-full bg-hover" title={`95% range ${Math.round(a.lo * 100)}–${Math.round(a.hi * 100)}%`}>

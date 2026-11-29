@@ -1,3 +1,4 @@
+import { replyState } from "./engagement";
 import type { Contact, EmailBase, EmailFont, Experiment, Settings, Template } from "./types";
 import { BASE_PLACEHOLDERS, ORIGINAL_BASE } from "./defaults";
 import { OUTREACH_EXPERIMENT_IDS, pickWeighted } from "./outreach";
@@ -79,7 +80,9 @@ export interface Arm {
   label: string;
   drafted: number;
   sent: number;
+  /** Replies that stayed engaged (lib/engagement.ts); `quiet` = replied, then went quiet (not counted in `rate`). */
   replied: number;
+  quiet: number;
   rate: number;
   lo: number;
   hi: number;
@@ -89,7 +92,9 @@ export interface Arm {
 
 export function arm(id: string, label: string, list: Contact[]): Arm {
   const sent = list.filter(wasSent);
-  const replied = sent.filter(gotReply);
+  const now = Date.now();
+  const replied = sent.filter((c) => replyState(c, now) === "engaged");
+  const quiet = sent.filter((c) => replyState(c, now) === "quiet").length;
   const days = replied
     .map((c) => (c.repliedAt && c.sentAt ? (Date.parse(c.repliedAt) - Date.parse(c.sentAt)) / 86_400_000 : NaN))
     .filter((d) => d >= 0)
@@ -101,6 +106,7 @@ export function arm(id: string, label: string, list: Contact[]): Arm {
     drafted: list.length,
     sent: sent.length,
     replied: replied.length,
+    quiet,
     rate: sent.length ? replied.length / sent.length : 0,
     lo,
     hi,

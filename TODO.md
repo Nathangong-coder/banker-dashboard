@@ -6,13 +6,16 @@
 - **Live check:** a custom text actually arriving at 9 PM; the To-do / Cold / Warm pages on your real data.
 - **Live checks for the 2026-11-23 Follow-ups work:** extension 1.20.0 "Schedule in Gmail" on one real draft (Gmail
   selectors unverified); Claude in Chrome via the `schedule-in-gmail` skill; the overviews at 390 px.
-- **Landing page by product** (after the above; owner will add a demo video later): sign-up pitch, product categories.
+- ✅ 2026-11-28 **Landing page by product**: sign-up pitch, 4 products (= the app's categories) with pages at
+  /welcome/<product>, demo slot (`SITE.demoVideo`: paste a YouTube / Vimeo / .mp4 link when the video exists).
+- ✅ 2026-11-28 **Outreach home** (/outreach) + LinkedIn people search (extension 1.21.0, test build) + Email settings.
+  Live check still needed: one real LinkedIn search run, Draft → Schedule on real accounts, 390 px.
 
 ## 00. Owner's reminders (2026-11-22, "remind me")
 
-- **Re-bundle the site by feature**: organize the products and regroup the navigation / landing around features
+- ✅ 2026-11-28 (landing products = the app's Outreach / Follow-ups / Bank coverage / Prep categories) **Re-bundle the site by feature**: organize the products and regroup the navigation / landing around features
   (Outreach, Tracking, Insights, …) instead of today's Follow-ups / Banks / Outreach / Prep categories.
-- **Location accuracy**: offices / regions read wrong for some people (sheet text, LinkedIn, Apollo disagree); audit
+- ✅ 2026-11-28 (shown; the detectRegion audit itself is still open: send examples of wrong offices) **Location accuracy**: offices / regions read wrong for some people (sheet text, LinkedIn, Apollo disagree); audit
   `detectRegion`, `officeOf`, the enrichment city check, and show where each location came from (like teams).
 - **Email labelling + organization** for manual users: Gmail labels that mirror state (outreach-rules A5:
   Outreach/SEND NOW, HOLD, Sent - waiting, Replied, Bounced, CHECK), a visible log of what Coverage changed and why,
@@ -43,7 +46,7 @@
 - G. **Analytics under Prep & reminders** (reply rate by send time etc.). Later.
 - H. **Finish email open tracking** (extension pixel). Last.
 
-1. **Reply rate is inflated (owner):** "replied" counts anyone who ever wrote back, including people who replied once and
+1. ✅ 2026-11-28 (`lib/engagement.ts`: firm score, Analytics, Email lab) **Reply rate is inflated (owner):** "replied" counts anyone who ever wrote back, including people who replied once and
    then ghosted (no call, no answer to your next email). Split replied → engaged vs. went quiet, and use it in the firm
    score, Analytics and the lab's reply rates.
 2. **Sync upgrades #3–#5 belong to the mobile app (owner):** per-tab sheet sync, files straight to storage (presigned
@@ -53,7 +56,7 @@
 
 ## 00. Owner's list (2026-10-19, after the redesign)
 
-1. **Coffee chat prep page (/prep):** not redesigned yet (the owner couldn't give feedback while the redesign was in
+1. ✅ 2026-11-28 (layout: one column of numbered steps, one primary action; deals already had size / date / role / source) **Coffee chat prep page (/prep):** not redesigned yet (the owner couldn't give feedback while the redesign was in
    progress). Give it the new layout (one column of steps, less text, one primary action), make it accessible and easy to
    use. **Bank brief deals need more detail:** today each deal is one line. Add size, date, target/acquirer, what the bank did
    (sell-side / buy-side / financing), why it matters, and the source link.

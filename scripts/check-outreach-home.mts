@@ -6,6 +6,7 @@
 import { outreachBoard, shadeFor } from "../src/lib/outreachBoard";
 import { cardToCandidate, defaultSearchHooks, parsePeopleCard, peopleQueries, peopleSearchUrl } from "../src/lib/peopleSearch";
 import { templateCheck } from "../src/lib/templateCheck";
+import { replyState } from "../src/lib/engagement";
 import { DEFAULT_OUTREACH_RULES } from "../src/lib/outreach";
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES } from "../src/lib/defaults";
 import { fillPlaceholders, followUpTemplate } from "../src/lib/template";
@@ -91,6 +92,16 @@ check("unchanged follow-up → word for word", ok.exact, ok);
 check("the filled-in parts are marked (their first name)", ok.parts.some((p) => p.filled && p.text.includes("Varsha")), ok.parts.filter((p) => p.filled));
 const tweaked = templateCheck(t.body, exact.replace("Varsha", "Varsha, I loved your post on AI"), c, settings);
 check("an edited follow-up → not word for word", !tweaked.exact, tweaked);
+
+/* ---- Replies: engaged vs went quiet (TODO 000.1, lib/engagement.ts) ---- */
+const D = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+const replied = (patch: Partial<Contact>) => person("UBS", "SF", { status: "replied", email: "r@ubs.com", sentAt: D(30), repliedAt: D(25), ...patch });
+check("they wrote last → engaged", replyState(replied({ lastHeardAt: D(25), lastEmailedAt: D(30) })) === "engaged");
+check("you answered 10 days ago, nothing since → quiet", replyState(replied({ lastHeardAt: D(25), lastEmailedAt: D(10) })) === "quiet");
+check("you answered 3 days ago → still engaged (not quiet yet)", replyState(replied({ lastHeardAt: D(25), lastEmailedAt: D(3) })) === "engaged");
+check("a referral is engaged even if quiet since", replyState(replied({ lastHeardAt: D(25), lastEmailedAt: D(10), referral: { at: D(20) } as Contact["referral"] })) === "engaged");
+check("a call scheduled is engaged", replyState(replied({ status: "call_scheduled", lastHeardAt: D(25), lastEmailedAt: D(10) })) === "engaged");
+check("no reply → none", replyState(person("UBS", "SF", { status: "sent", sentAt: D(9) })) === "none");
 
 console.log(failed ? `\n${failed} failed` : "\nall outreach-home checks passed");
 process.exit(failed ? 1 : 0);

@@ -92,3 +92,18 @@ export function officePatch(c: Contact, myPhone?: string): Partial<Contact> | nu
   if (b.region !== c.region || b.source !== (c.regionSource ?? "default")) return { region: b.region, regionSource: b.source };
   return null;
 }
+
+/**
+ * Where a person's office came from, for display next to it (owner, 2026-11-22 reminder: "show where each location
+ * came from, like teams"). `confirmed` = a real clue (you, the Location column, their signature, phone or LinkedIn);
+ * a guess shows as "SF?" in amber. `conflict` = a weaker clue that says something else ("signature says NY").
+ */
+export function officeSourceLabel(c: Parameters<typeof officeClues>[0], myPhone?: string): { office: string; source: string; confirmed: boolean; conflict?: string } {
+  const b = bestOffice(c, myPhone);
+  return {
+    office: b.region,
+    source: SOURCE_LABEL[b.source],
+    confirmed: b.source !== "default",
+    conflict: b.conflict ? `${SOURCE_LABEL[b.conflict.source]} says ${b.conflict.region}` : undefined,
+  };
+}

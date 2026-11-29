@@ -543,6 +543,14 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   unset = the Outreach page's reminder (onboarding step).
 - **Email settings:** Templates, Gmail labels, Email lab left the Outreach bar: profile menu → Email settings
   (`navData.ts#EMAIL_PAGES` / `EMAIL_SETTINGS`, sidebar on those pages), linked from Settings → Email's sub-tabs.
+- **Same day, the to-do list:** replies = engaged vs went quiet (`lib/engagement.ts#replyState`: chat / call / referral
+  / they wrote last = engaged; you wrote after their reply 7+ days ago = quiet) → firm score + Analytics (`FirmStats.
+  engaged/quiet`, rate = engaged ÷ emailed) and the lab (`Arm.replied` = engaged, `Arm.quiet`). Office source shown
+  like teams (`officeEvidence.ts#officeSourceLabel`: person page, Bank coverage rows). /prep = one column of numbered
+  steps, one primary "Prep me", the rest in ⋯. **Landing by product:** `landing/features.ts#PRODUCTS` (Outreach,
+  Follow-ups, Bank coverage, Prep = the app's categories; `Feature.product`), pages `app/welcome/[product]` (static,
+  bare + public in Shell by the `/welcome/` prefix), demo slot `SITE.demoVideo` (`landing/DemoVideo.tsx`: YouTube /
+  Vimeo / .mp4; empty = mocks). Public copy must stay true to accounts (encrypted in your account, not "browser only").
 
 ## Follow-ups round 2 + the 9 PM text builder (owner, 2026-11-24; `check:followups`, `check:night`, `check:moveon`)
 

@@ -1,3 +1,4 @@
+import { replyState } from "./engagement";
 import type { Contact } from "./types";
 import { canonBank } from "./banks";
 import { teamOf } from "./locationTeam";
@@ -14,8 +15,13 @@ export interface FirmStats {
   name: string;
   contacts: Contact[];
   emailed: number;
+  /** Anyone who ever wrote back. */
   replied: number;
-  /** replied ÷ emailed (0 when nothing was emailed). */
+  /** Replied and still engaged (lib/engagement.ts): a chat, a referral, or the conversation is alive. */
+  engaged: number;
+  /** Replied once, then went quiet after your next email. */
+  quiet: number;
+  /** engaged ÷ emailed (0 when nothing was emailed): a reply that went quiet doesn't count (owner, TODO 000.1). */
   replyRate: number;
   /** People you've had a call with (past call, a logged chat, or status done). */
   calls: number;
@@ -89,6 +95,9 @@ export function firmStats(contacts: Contact[], now = Date.now()): FirmStats[] {
     const name = [...spellings].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0];
     const emailed = list.filter(wasEmailed).length;
     const replied = list.filter(gotReplied).length;
+    const states = list.map((c) => replyState(c, now));
+    const engaged = states.filter((x) => x === "engaged").length;
+    const quiet = states.filter((x) => x === "quiet").length;
     const grades = list.flatMap((c) => (c.chats ?? []).map((x) => x.grade?.score)).filter((s): s is number => typeof s === "number");
     let lastActivity: string | undefined;
     for (const c of list) lastActivity = latest(lastActivity, lastActivityOf(c, now));
@@ -98,7 +107,9 @@ export function firmStats(contacts: Contact[], now = Date.now()): FirmStats[] {
       contacts: list,
       emailed,
       replied,
-      replyRate: emailed ? replied / emailed : 0,
+      engaged,
+      quiet,
+      replyRate: emailed ? engaged / emailed : 0,
       calls: list.filter((c) => hadCall(c, now)).length,
       upcomingCalls: list.filter((c) => !hadCall(c, now) && c.call?.at && Date.parse(c.call.at) > now).length,
       referrals: list.filter((c) => !!c.referral).length,
@@ -115,10 +126,10 @@ export function firmStats(contacts: Contact[], now = Date.now()): FirmStats[] {
   return out;
 }
 
-/** Reply rate across every firm (replied ÷ emailed), the prior the per-firm rate is pulled toward. */
+/** Engaged-reply rate across every firm (engaged ÷ emailed), the prior the per-firm rate is pulled toward. */
 export function overallReplyRate(stats: FirmStats[]): number {
   const emailed = stats.reduce((n, s) => n + s.emailed, 0);
-  const replied = stats.reduce((n, s) => n + s.replied, 0);
+  const replied = stats.reduce((n, s) => n + s.engaged, 0);
   return emailed ? replied / emailed : 0.15;
 }
 
@@ -133,7 +144,8 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 
 /**
  * 0–100 from four parts (undefined = "Not started": nobody emailed yet):
- * - Reply rate, 35: smoothed rate (replied + 5 × overall) ÷ (emailed + 5), full points at 50%.
+ * - Reply rate, 35: smoothed rate (engaged + 5 × overall) ÷ (emailed + 5), full points at 50%. Replies that went
+ *   quiet don't count.
  * - Calls, 25: 12.5 per person you've spoken with, up to 2.
  * - Referrals, 25: one referral = full points.
  * - Chat grade, 15: average grade ÷ 100 × 15; half points (7.5) when no chat was graded.
@@ -141,7 +153,7 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 export function firmScore(s: FirmStats, overall: number): FirmScore | undefined {
   if (!s.emailed) return undefined;
   const W = SCORE_WEIGHTS;
-  const smoothed = (s.replied + PRIOR_SENDS * overall) / (s.emailed + PRIOR_SENDS);
+  const smoothed = (s.engaged + PRIOR_SENDS * overall) / (s.emailed + PRIOR_SENDS);
   const reply = W.reply * Math.min(1, smoothed / FULL_REPLY_RATE);
   const calls = W.calls * Math.min(1, s.calls / 2);
   const referrals = W.referrals * Math.min(1, s.referrals);
@@ -152,7 +164,7 @@ export function firmScore(s: FirmStats, overall: number): FirmScore | undefined 
       label: "Replies",
       points: round1(reply),
       max: W.reply,
-      detail: `${s.replied} of ${s.emailed} replied (${pct(s.replyRate)}); smoothed toward your ${pct(overall)} average → ${pct(smoothed)}. Full points at ${pct(FULL_REPLY_RATE)}.`,
+      detail: `${s.engaged} of ${s.emailed} replied and stayed engaged (${pct(s.replyRate)})${s.quiet ? `; ${s.quiet} more replied, then went quiet (not counted)` : ""}; smoothed toward your ${pct(overall)} average → ${pct(smoothed)}. Full points at ${pct(FULL_REPLY_RATE)}.`,
     },
     { id: "calls", label: "Calls", points: round1(calls), max: W.calls, detail: `${s.calls} call${s.calls === 1 ? "" : "s"} had. Full points at 2.` },
     { id: "referrals", label: "Referrals", points: round1(referrals), max: W.referrals, detail: s.referrals ? `${s.referrals} referral${s.referrals === 1 ? "" : "s"}.` : "No referral yet." },

@@ -4,7 +4,7 @@ import Link from "@/components/Link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 import { cn } from "@/lib/util";
-import { FEATURES, INTEGRATIONS, type Feature } from "./features";
+import { FEATURES, INTEGRATIONS, PRODUCTS, type Feature } from "./features";
 import { StartLink } from "./StartLink";
 import { Logo } from "../Logo";
 
@@ -24,7 +24,6 @@ const RESOURCES = [
   { label: "Terms", line: "The short version", href: "/terms" },
 ];
 
-const GROUPS: Feature["group"][] = ["Track", "Reach out", "Prep & follow up"];
 
 function Item({ href, icon: Icon, label, line, onClick }: { href: string; icon?: Feature["icon"]; label: string; line: string; onClick: () => void }) {
   return (
@@ -88,7 +87,7 @@ export function LandingNav() {
       {/* Utility strip */}
       <div className="hidden bg-top text-top-muted sm:block">
         <div className="mx-auto flex h-8 max-w-6xl items-center justify-between px-4 text-[12px]">
-          <span>Free for students · your contacts stay in your browser</span>
+          <span>Free for students · your data encrypted in your own account</span>
           <nav aria-label="Utility" className="flex items-center gap-4">
             <Link href="/privacy" className="hover:text-top-ink">
               Privacy
@@ -148,11 +147,13 @@ export function LandingNav() {
           {/* Mega menus */}
           {open === "products" && (
             <div id="menu-products" className="absolute inset-x-4 top-full z-50 mt-px rounded-b-xl border border-t-0 border-line bg-panel p-5 shadow-lg">
-              <div className="grid gap-6 lg:grid-cols-3">
-                {GROUPS.map((g) => (
-                  <div key={g}>
-                    <div className="mb-1.5 px-2.5 text-[11px] font-medium tracking-[0.08em] text-muted uppercase">{g}</div>
-                    {FEATURES.filter((f) => f.group === g).map((f) => (
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {PRODUCTS.map((g) => (
+                  <div key={g.id}>
+                    <Link href={`/welcome/${g.id}`} onClick={close} className="mb-1.5 flex items-center gap-1 px-2.5 text-[13px] font-semibold text-ink hover:text-brass-ink">
+                      {g.name} <ArrowRight className="size-3.5" />
+                    </Link>
+                    {FEATURES.filter((f) => f.product === g.id).map((f) => (
                       <Item key={f.slug} href={f.href} icon={f.icon} label={f.label} line={f.line} onClick={close} />
                     ))}
                   </div>
@@ -184,10 +185,12 @@ export function LandingNav() {
 
         {drawer && (
           <nav id="landing-drawer" aria-label="Primary" className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-line bg-panel px-4 pt-3 pb-5 lg:hidden">
-            {GROUPS.map((g) => (
-              <div key={g} className="mb-3">
-                <div className="mb-1 px-2.5 text-[11px] font-medium tracking-[0.08em] text-muted uppercase">{g}</div>
-                {FEATURES.filter((f) => f.group === g).map((f) => (
+            {PRODUCTS.map((g) => (
+              <div key={g.id} className="mb-3">
+                <Link href={`/welcome/${g.id}`} onClick={close} className="mb-1 block px-2.5 text-[13px] font-semibold text-ink">
+                  {g.name}
+                </Link>
+                {FEATURES.filter((f) => f.product === g.id).map((f) => (
                   <Item key={f.slug} href={f.href} icon={f.icon} label={f.label} line={f.line} onClick={close} />
                 ))}
               </div>

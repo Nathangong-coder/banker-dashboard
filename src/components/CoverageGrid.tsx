@@ -8,6 +8,7 @@ import { cn } from "@/lib/util";
 import { DEFAULT_TEAMS } from "@/lib/locationTeam";
 import { STATUS_LABEL, type Contact } from "@/lib/types";
 import { ALL_VIEW, GRID_OFFICES, LEVEL_LABEL, gridCell, teamSourceLabel, viewOffices, viewSummary, viewsOf, type CoverageView, type GridCell } from "@/lib/coverageGrid";
+import { officeSourceLabel } from "@/lib/officeEvidence";
 import { IconToggleGroup, MenuRow, NeutralButton, ObjectHeader, ViewSwitcher } from "./crm";
 import { toast } from "./ui";
 import type { BankView } from "./useBankViews";
@@ -350,6 +351,7 @@ function BankRowDetail({ v, rank, cells }: { v: BankView; rank: number; cells: G
 
 function PersonRow({ c }: { c: Contact }) {
   const t = teamSourceLabel(c);
+  const o = officeSourceLabel(c, useStore.getState().settings.profile.phone);
   const [changing, setChanging] = useState(false);
   const setTeam = (team: string) => {
     useStore.getState().updateContact(c.id, { team, teamSource: "manual" }, { at: new Date().toISOString(), type: "note", note: `Team set to ${team} (Bank coverage)` });
@@ -375,7 +377,10 @@ function PersonRow({ c }: { c: Contact }) {
         ) : (
           <>
             <span className={t.confirmed ? "text-ink" : "text-amber italic"}>{t.team ? `${t.team}${t.confirmed ? "" : "?"}` : "No team"}</span>{" "}
-            <span className="text-[12px] text-muted">{c.location || c.region} · {t.source}</span>
+            <span className="text-[12px] text-muted">
+              {t.source} · <span className={o.confirmed ? "" : "text-amber italic"} title={o.conflict}>{c.location || o.office}{o.confirmed ? "" : "?"}</span> ({o.source}
+              {o.conflict ? `; ${o.conflict}` : ""})
+            </span>
             {!t.confirmed && t.team && (
               <button type="button" onClick={() => setTeam(t.team)} className="ml-2 text-[12px] font-medium text-brass-ink hover:underline">
                 Confirm

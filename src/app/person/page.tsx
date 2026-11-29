@@ -8,6 +8,7 @@ import { useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { chatRecords, type ChatRecord } from "@/lib/chatEvidence";
 import { teamSourceLabel } from "@/lib/coverageGrid";
+import { officeSourceLabel } from "@/lib/officeEvidence";
 import { STATUS_LABEL, type Contact } from "@/lib/types";
 import { Path, RecordHeader, RelatedCard, Tabs, Timeline, type TimelineItem } from "@/components/crm";
 import { Badge, Button, Card, Empty, Modal, toast } from "@/components/ui";
@@ -49,6 +50,7 @@ function stageOf(c: Contact, chats: ChatRecord[]): Stage {
 function Person() {
   const id = useSearchParams().get("id") ?? "";
   const contacts = useStore((s) => s.contacts);
+  const settingsPhone = useStore((s) => s.settings.profile.phone);
   const c = contacts.find((x) => x.id === id);
   const [tab, setTab] = useState<"activity" | "chats" | "history">("activity");
   const [inviting, setInviting] = useState(false);
@@ -65,6 +67,7 @@ function Person() {
     );
 
   const team = teamSourceLabel(c);
+  const office = officeSourceLabel(c, settingsPhone);
   const counted = chats.filter((r) => r.state === "confirmed" || r.state === "likely").length;
   const toCheck = chats.filter((r) => r.state === "check").length;
   const bankKey = canonBank(c.bank);
@@ -100,7 +103,15 @@ function Person() {
           { label: "Bank", value: c.bank ? <Link href={`/bank?key=${encodeURIComponent(bankKey)}`} className="text-brass-ink hover:underline">{c.bank}</Link> : "—" },
           { label: "Title", value: c.position || "—" },
           { label: "Team", value: team.team ? <span className={team.confirmed ? "" : "text-amber italic"}>{team.team}{team.confirmed ? "" : "?"} <span className="text-[12px] text-muted not-italic">({team.source})</span></span> : "—" },
-          { label: "Office", value: c.location || c.region || "—" },
+          {
+            label: "Office",
+            value: (
+              <span className={office.confirmed ? "" : "text-amber italic"} title={office.conflict}>
+                {c.location || office.office}
+                {office.confirmed ? "" : "?"} <span className="text-[12px] text-muted not-italic">({office.source}{office.conflict ? `; ${office.conflict}` : ""})</span>
+              </span>
+            ),
+          },
           { label: "Status", value: STATUS_LABEL[c.status] },
           { label: "Chats", value: <>{counted}{toCheck > 0 && <span className="text-amber"> (+{toCheck} to confirm)</span>}</> },
         ]}

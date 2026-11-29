@@ -15,7 +15,8 @@ import { hookFor } from "@/lib/hooks";
 import { bodyToPlain } from "@/lib/emailFormat";
 import { STATUS_LABEL, type CoffeePrep, type Contact } from "@/lib/types";
 import { cn, fmtDate, linkedinSlug, relDays } from "@/lib/util";
-import { Button, Card, Checkbox, Empty, Input, PageHeader, StatusBadge, Textarea, toast } from "@/components/ui";
+import { Button, Card, Checkbox, Empty, Input, Menu, StatusBadge, Textarea, toast } from "@/components/ui";
+import { ObjectHeader } from "@/components/crm";
 import { AddContactModal } from "@/components/AddContact";
 import { ChatGrades } from "@/components/ChatGrades";
 import { BankBrief } from "@/components/BankBrief";
@@ -124,11 +125,16 @@ function PrepInner() {
 
   return (
     <>
-      <PageHeader title="Coffee chat prep" sub="Caught off guard by a “free to hop on a call now?” Pick the person and you'll have a brief, your intro, and questions in a few seconds." />
+      <ObjectHeader
+        icon={<Coffee className="size-[18px]" />}
+        title="Coffee chat prep"
+        meta={<>{list.filter((c) => rank(c) < 2).length} with a reply or a call · {contacts.filter((c) => c.prep).length} prepped</>}
+      />
+      <div className="h-3" />
 
       {capture && (
         <Card className="mb-4 flex flex-wrap items-center gap-3 border-brass/40 bg-brass-soft/60 p-3 text-[13px]">
-          <UserSearch className="size-4 text-[#0a66c2]" />
+          <UserSearch className="size-4 text-blue" />
           <span>
             Got <b>{capture.name}</b>&apos;s profile from LinkedIn, but they&apos;re not in your contacts yet.
           </span>
@@ -155,7 +161,7 @@ function PrepInner() {
               <li key={c.id}>
                 <button
                   onClick={() => select(c.id)}
-                  className={cn("w-full px-3 py-2 text-left hover:bg-subtle", c.id === id && "bg-blue-soft/50")}
+                  className={cn("w-full px-3 py-2 text-left hover:bg-subtle", c.id === id && "bg-brass-soft shadow-[inset_2px_0_0_var(--color-brass-strong)]")}
                 >
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-[13px] font-medium">{c.name}</span>
@@ -311,90 +317,90 @@ function PrepView({ c }: { c: Contact }) {
 
   const others = contacts.filter((o) => o.bank === c.bank && o.id !== c.id && (o.sentAt || o.status !== "new")).slice(0, 4);
 
+  const step = (n: number, title: string, right?: React.ReactNode) => (
+    <div className="mb-2 flex items-center gap-2">
+      <span className="num grid size-5 shrink-0 place-items-center rounded-full bg-brass-soft text-[11px] font-semibold text-brass-ink">{n}</span>
+      <h3 className="text-[14px] font-semibold">{title}</h3>
+      {right && <div className="ml-auto print:hidden">{right}</div>}
+    </div>
+  );
+
   return (
-    <div className="min-w-0 space-y-4 print:space-y-3">
-      {/* Who */}
+    <div className="min-w-0 max-w-[880px] space-y-3 print:space-y-3">
+      {/* Who (L-2 header: name, key fields, one primary action) */}
       <Card className="p-4">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
+            <div className="text-[12px] text-muted">Person</div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-serif text-[26px] leading-tight">{c.name}</h2>
+              <h2 className="text-[20px] leading-tight font-bold">
+                <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="hover:underline">
+                  {c.name}
+                </Link>
+              </h2>
               <StatusBadge status={c.status} />
-              {c.linkedin && (
-                <a href={c.linkedin} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[12.5px] text-[#0a66c2] hover:underline">
-                  LinkedIn <ExternalLink className="size-3" />
-                </a>
-              )}
             </div>
-            <div className="mt-0.5 text-[13.5px] text-ink-2">{[c.position, c.bank, [c.location, c.team].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")}</div>
-            <div className="mt-1 text-[12px] text-muted">
-              {[c.sentAt && `emailed ${relDays(c.sentAt)}`, c.repliedAt && `replied ${relDays(c.repliedAt)}`, c.school, c.comment && `“${c.comment.slice(0, 120)}”`].filter(Boolean).join(" · ")}
+            <div className="mt-0.5 text-[13px] text-ink-2">{[c.position, c.bank, [c.location, c.team].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")}</div>
+            <div className="mt-0.5 text-[12px] text-muted">
+              {[c.sentAt && `Emailed ${relDays(c.sentAt)}`, c.repliedAt && `replied ${relDays(c.repliedAt)}`, c.school, others.length > 0 && `also at ${c.bank}: ${others.map((o) => o.name).join(", ")}`].filter(Boolean).join(" · ")}
             </div>
-            {others.length > 0 && (
-              <div className="mt-1 text-[12px] text-muted">Also contacted at {c.bank}: {others.map((o) => o.name).join(", ")}</div>
-            )}
           </div>
-          <div className="flex shrink-0 gap-1.5 print:hidden">
-            {prep && (
-              <>
-                <Button size="sm" icon={<ClipboardCopy className="size-3.5" />} onClick={copyAll}>
-                  Copy
-                </Button>
-                <Button size="sm" icon={<Printer className="size-3.5" />} onClick={() => window.print()}>
-                  Print
-                </Button>
-              </>
-            )}
+          <div className="flex shrink-0 items-center gap-2 print:hidden">
+            <Button variant="primary" loading={busy} icon={prep ? <RefreshCw className="size-3.5" /> : <Sparkles className="size-3.5" />} onClick={generate}>
+              {prep ? "Redo prep" : "Prep me"}
+            </Button>
+            <Menu
+              items={[
+                prep && { label: "Copy prep", icon: <ClipboardCopy className="size-3.5" />, onClick: copyAll },
+                prep && { label: "Print", icon: <Printer className="size-3.5" />, onClick: () => window.print() },
+                !!c.linkedin && { label: "Open LinkedIn", icon: <ExternalLink className="size-3.5" />, onClick: () => window.open(c.linkedin, "_blank", "noreferrer") },
+                { label: c.profile ? "Update their profile" : "Add their profile", onClick: () => setPasting(!pasting) },
+                c.status !== "call_scheduled" && c.status !== "done" && { label: "Mark call scheduled", onClick: () => useStore.getState().setStatus([c.id], "call_scheduled", "Coffee chat") },
+              ]}
+            />
           </div>
         </div>
 
-        {/* Sources */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-[12.5px] print:hidden">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-[12px] print:hidden">
           {c.profile ? (
-            <span className="flex items-center gap-1.5 text-green">
-              <Check className="size-3.5" /> LinkedIn profile {c.profile.source === "paste" ? "pasted" : "captured"} {relDays(c.profile.capturedAt)}
-              <span className="text-muted">({Math.round(c.profile.text.length / 100) / 10}k chars)</span>
+            <span className="flex items-center gap-1.5 text-ink-2">
+              <Check className="size-3.5 text-green" /> LinkedIn profile {c.profile.source === "paste" ? "pasted" : "read"} {relDays(c.profile.capturedAt)}
             </span>
           ) : (
-            <span className="text-amber">No LinkedIn profile yet: questions will be more generic.</span>
+            <button type="button" className="text-amber hover:underline" onClick={() => setPasting(true)}>
+              No LinkedIn profile yet, so questions will be generic. Add it
+            </button>
           )}
-          <button className="text-navy hover:underline" onClick={() => setPasting(!pasting)}>
-            {c.profile ? "Update profile" : "Add their profile"}
-          </button>
-          <div className="flex-1" />
-          <label className={cn("flex items-center gap-1.5", !canSearch && "opacity-50")} title={canSearch ? "Looks for bank bios, news and deal announcements (not LinkedIn)" : "Add a Serper or Brave key in Settings"}>
+          <label className={cn("flex items-center gap-1.5 text-ink-2", !canSearch && "opacity-50")} title={canSearch ? "Bank bios, news and deal announcements (not LinkedIn)" : "Add a Serper or Brave key in Settings"}>
             <Checkbox checked={searchWeb && canSearch} onChange={setSearchWeb} /> Also search the web
           </label>
-          <Button variant="brass" loading={busy} icon={prep ? <RefreshCw className="size-3.5" /> : <Sparkles className="size-3.5" />} onClick={generate}>
-            {prep ? "Redo prep" : "Prep me"}
-          </Button>
+          {prep && <span className="text-muted">Prepped {relDays(prep.generatedAt)}</span>}
         </div>
 
         {pasting && (
-          <div className="mt-3 space-y-2 rounded-lg bg-subtle p-3 text-[12.5px] text-ink-2 print:hidden">
+          <div className="mt-3 space-y-2 rounded border border-line bg-subtle p-3 text-[12.5px] text-ink-2 print:hidden">
             <p>
-              <b>Fastest:</b> open{" "}
+              Open{" "}
               {c.linkedin ? (
-                <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-[#0a66c2] underline">
+                <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-blue underline">
                   their profile
                 </a>
               ) : (
                 "their LinkedIn profile"
-              )}{" "}
-              (scroll once so Experience loads), then click the{" "}
+              )}
+              , scroll once so Experience loads, then click the{" "}
               <a
                 ref={bookmarkRef}
                 onClick={(e) => {
                   e.preventDefault();
                   toast.info("Drag it to your bookmarks bar, then click it while on their LinkedIn profile.");
                 }}
-                className="inline-flex cursor-grab items-center gap-1 rounded-md bg-[#0a66c2] px-2 py-0.5 text-[12px] font-medium text-white"
+                className="inline-flex cursor-grab items-center gap-1 rounded bg-blue px-2 py-0.5 text-[12px] font-medium text-white"
               >
                 <Bookmark className="size-3" /> Send to Coverage
               </a>{" "}
-              bookmark (drag it to your bookmarks bar once). It reads only the page you have open.
+              bookmark. Or press Ctrl+A, Ctrl+C on their profile and paste it here:
             </p>
-            <p>Or on their profile press Ctrl+A, Ctrl+C and paste here:</p>
             <Textarea rows={5} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="Paste their LinkedIn profile text…" />
             <div className="flex gap-2">
               <Button size="sm" variant="primary" onClick={savePaste} disabled={!paste.trim()}>
@@ -408,103 +414,93 @@ function PrepView({ c }: { c: Contact }) {
         )}
       </Card>
 
-      {prep ? (
-        <>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[1.3fr_1fr]">
-            <Card className="p-4">
-              <SectionTitle>The 30-second brief</SectionTitle>
-              <p className="text-[14px] leading-relaxed">{prep.brief}</p>
-              {prep.path.length > 0 && (
-                <ol className="mt-3 space-y-1 border-l-2 border-line pl-3 text-[12.5px]">
-                  {prep.path.map((p, i) => (
-                    <li key={i}>
-                      <span className="font-medium">{p.role}</span>
-                      {p.org && <span className="text-ink-2"> · {p.org}</span>}
-                      {p.when && <span className="num text-muted"> · {p.when}</span>}
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {prep.commonGround.length > 0 && (
-                <div className="mt-3">
-                  <SectionTitle>Common ground</SectionTitle>
-                  <ul className="space-y-1 text-[13px]">
-                    {prep.commonGround.map((x, i) => (
-                      <li key={i} className="flex gap-1.5">
-                        <span className="text-green">●</span> {x}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </Card>
-            <Card className="p-4">
-              <SectionTitle>Your intro (if they say “tell me about yourself”)</SectionTitle>
-              <p className="text-[13.5px] leading-relaxed text-ink-2">{prep.intro}</p>
-              {!hookFor(c, settings).text && (
-                <p className="mt-2 text-[11.5px] text-muted">No hook for {c.firstName || c.name}&apos;s team ({hookFor(c, settings).name}). Hooks are on Email drafts.</p>
-              )}
-            </Card>
-          </div>
+      {/* 1. Who they are */}
+      <Card className="p-4">
+        {step(1, "Who they are")}
+        {prep ? (
+          <>
+            <p className="text-[13.5px] leading-relaxed">{prep.brief}</p>
+            {prep.path.length > 0 && (
+              <ol className="mt-2 space-y-0.5 border-l-2 border-line pl-3 text-[12.5px]">
+                {prep.path.map((p, i) => (
+                  <li key={i}>
+                    <span className="font-medium">{p.role}</span>
+                    {p.org && <span className="text-ink-2"> · {p.org}</span>}
+                    {p.when && <span className="num text-muted"> · {p.when}</span>}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {prep.commonGround.length > 0 && (
+              <div className="mt-2 text-[13px]">
+                <span className="text-muted">In common: </span>
+                {prep.commonGround.join(" · ")}
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="text-[13px] text-muted">Press Prep me for a 30-second brief, their path and what you have in common.</p>
+        )}
+      </Card>
 
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
-            <Card className="p-4">
-              <SectionTitle>Tailored for {c.firstName || c.name}</SectionTitle>
-              <QuestionList items={prep.tailored.map((t, i) => ({ key: `t${i}`, text: t.question, why: t.why }))} asked={prep.asked ?? []} onToggle={toggleAsked} />
-            </Card>
-            <Card className="p-4">
-              <GeneralHeader general={general} onSave={(qs) => setSettings((s) => ({ ...s, prep: { ...s.prep, generalQuestions: qs } }))} />
-              <QuestionList items={general.map((g, i) => ({ key: `g${i}`, text: g }))} asked={prep.asked ?? []} onToggle={toggleAsked} />
-            </Card>
-          </div>
-
-          <Card className="p-4 print:hidden">
-            <SectionTitle>Call notes</SectionTitle>
-            <Textarea
-              rows={4}
-              defaultValue={prep.notes ?? ""}
-              placeholder="What they said, names they mentioned, what to put in your thank-you email…"
-              onBlur={(e) => e.target.value !== (prep.notes ?? "") && updateContact(c.id, { prep: { ...prep, notes: e.target.value } })}
-            />
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-[11.5px] text-muted">
-              <span>Prepped {relDays(prep.generatedAt)}. Notes save when you click away.</span>
-              {c.status !== "call_scheduled" && c.status !== "done" && (
-                <button className="text-navy hover:underline" onClick={() => useStore.getState().setStatus([c.id], "call_scheduled", "Coffee chat")}>
-                  Mark as call scheduled
-                </button>
-              )}
-              {prep.sources.length > 0 && (
-                <span className="flex flex-wrap gap-x-2">
-                  Web sources:
-                  {prep.sources.map((s) => (
-                    <a key={s.link} href={s.link} target="_blank" rel="noreferrer" className="max-w-56 truncate text-navy hover:underline" title={s.title}>
-                      {s.title}
-                    </a>
-                  ))}
-                </span>
-              )}
-            </div>
-          </Card>
-        </>
-      ) : (
+      {/* 2. Your intro */}
+      {prep && (
         <Card className="p-4">
-          <GeneralHeader general={general} onSave={(qs) => setSettings((s) => ({ ...s, prep: { ...s.prep, generalQuestions: qs } }))} />
-          <QuestionList items={general.map((g, i) => ({ key: `g${i}`, text: g }))} asked={[]} />
-          <p className="mt-3 text-[12px] text-muted">
-            These work for anyone, even with no prep. Hit <b>Prep me</b> for a brief, your intro, and 3–5 questions tailored to {c.firstName || c.name}.
-          </p>
+          {step(2, "Your intro", <span className="text-[12px] text-muted">If they say “tell me about yourself”</span>)}
+          <p className="text-[13.5px] leading-relaxed text-ink-2">{prep.intro}</p>
+          {!hookFor(c, settings).text && (
+            <p className="mt-2 text-[12px] text-muted">
+              No hook for {c.firstName || c.name}&apos;s team ({hookFor(c, settings).name}). Hooks are under Email settings → Templates.
+            </p>
+          )}
         </Card>
       )}
 
-      <BankBrief bank={c.bank} contact={c} />
+      {/* 3. Questions */}
+      <Card className="p-4">
+        {step(prep ? 3 : 2, "Questions", <span className="text-[12px] text-muted">Tick them as you ask</span>)}
+        {prep && prep.tailored.length > 0 && (
+          <div className="mb-3">
+            <div className="mb-1 text-[12px] font-semibold text-ink-2">For {c.firstName || c.name}</div>
+            <QuestionList items={prep.tailored.map((t, i) => ({ key: `t${i}`, text: t.question, why: t.why }))} asked={prep.asked ?? []} onToggle={toggleAsked} />
+          </div>
+        )}
+        <GeneralHeader general={general} onSave={(qs) => setSettings((s) => ({ ...s, prep: { ...s.prep, generalQuestions: qs } }))} />
+        <QuestionList items={general.map((g, i) => ({ key: `g${i}`, text: g }))} asked={prep?.asked ?? []} onToggle={prep ? toggleAsked : undefined} />
+      </Card>
 
+      {/* 4. Notes during the call */}
+      {prep && (
+        <Card className="p-4 print:hidden">
+          {step(4, "Notes during the call", <span className="text-[12px] text-muted">Saved when you click away</span>)}
+          <Textarea
+            rows={4}
+            defaultValue={prep.notes ?? ""}
+            placeholder="What they said, names they mentioned, what to put in your thank-you…"
+            onBlur={(e) => e.target.value !== (prep.notes ?? "") && updateContact(c.id, { prep: { ...prep, notes: e.target.value } })}
+          />
+          {prep.sources.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-x-2 text-[12px] text-muted">
+              Web sources:
+              {prep.sources.map((src) => (
+                <a key={src.link} href={src.link} target="_blank" rel="noreferrer" className="max-w-56 truncate text-brass-ink hover:underline" title={src.title}>
+                  {src.title}
+                </a>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Know the bank, then after the call: grade it */}
+      <BankBrief bank={c.bank} contact={c} />
       <ChatGrades c={c} />
     </div>
   );
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-muted">{children}</div>;
+  return <div className="mb-1 text-[12px] font-semibold text-ink-2">{children}</div>;
 }
 
 function QuestionList({ items, asked, onToggle }: { items: { key: string; text: string; why?: string }[]; asked: string[]; onToggle?: (k: string) => void }) {
