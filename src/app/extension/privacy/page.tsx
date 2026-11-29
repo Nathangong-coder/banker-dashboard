@@ -169,6 +169,17 @@ export default function ExtensionPrivacyPage() {
           tells your dashboard only whether each one worked. Nothing goes to any other site.
         </p>
 
+        <H2>5c. LinkedIn people search (test build only, off by default)</H2>
+        <p>
+          Not in the store version. If you turn on <b>LinkedIn people search</b> (this asks for access to <code>www.linkedin.com</code>) and press &ldquo;Find
+          people on LinkedIn&rdquo; in your dashboard, the extension opens LinkedIn people searches in a background tab of your browser, made of the bank,
+          the office and the search hooks you picked, and reads each result&apos;s name, headline, location, summary line and profile address. When you ask
+          it to read profiles, it opens those people&apos;s profiles and reads the text shown. All of it goes only to your dashboard, which adds the people
+          who match to your tracker and keeps a profile&apos;s text with that person, in your account. It never connects, messages, follows or endorses
+          anyone, runs at most 60 searches and 40 profiles a day, and stops at any LinkedIn sign-in or security check. LinkedIn&apos;s User Agreement
+          forbids automated access, so turning it on is at your own risk to your LinkedIn account.
+        </p>
+
         <H2>6. Removing it</H2>
         <p>
           Remove the extension from <code>chrome://extensions</code> (or <code>edge://extensions</code>) and its one setting is deleted with it. To delete profiles you

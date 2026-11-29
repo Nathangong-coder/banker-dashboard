@@ -37,7 +37,8 @@
     "check:agent": "node scripts/check-agent.mjs",
     "db:setup": "tsx --conditions=react-server scripts/pg-setup.mts",
     "check:store": "tsx --conditions=react-server scripts/check-store.mts",
-    "db:migrate": "tsx --conditions=react-server scripts/migrate-to-pg.mts"
+    "db:migrate": "tsx --conditions=react-server scripts/migrate-to-pg.mts",
+    "check:outreachhome": "tsx scripts/check-outreach-home.mts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.62",

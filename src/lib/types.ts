@@ -114,7 +114,7 @@ export interface Contact {
    */
   chatEvidence?: { at: string; source: "calendar" | "thanks"; ref: string }[];
   /** The next follow-up, waiting as a Gmail draft (made from Follow-ups). Stale once `followUps` reaches `step`. */
-  followUpDraft?: { gmailDraftId: string; messageId: string; step: number; createdAt: string };
+  followUpDraft?: { gmailDraftId: string; messageId: string; step: number; createdAt: string; /** What went into Gmail (Outreach home check: word for word your template?). */ body?: string; subject?: string };
   /**
    * A Gmail draft the server will send at `sendAt` (api/server). step 0 = the first email, n = follow-up #n.
    * Cleared when the server reports it sent (then status / dates move on) or when it's cancelled.

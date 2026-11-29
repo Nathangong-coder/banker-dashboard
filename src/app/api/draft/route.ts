@@ -30,6 +30,8 @@ const Body = z.discriminatedUnion("mode", [
     sender: z.record(z.string(), z.string()),
     subject: z.string().max(500),
     body: z.string().max(10000),
+    /** The sender's own tailored emails (Settings → Email → Search hooks): how to personalize, never facts. */
+    examples: z.array(z.string().max(4000)).max(4).optional(),
   }),
 ]);
 
@@ -75,7 +77,12 @@ export async function POST(req: Request) {
         "Write job titles in lowercase mid-sentence (\"an associate\", \"a vice president\"); acronyms like MD or VP stay capitalized.",
       prompt:
         `CONTACT FACTS\n${JSON.stringify(input.contact)}\n\nSENDER\n${JSON.stringify(input.sender)}\n\n` +
-        `DRAFT SUBJECT\n${input.subject}\n\nDRAFT BODY\n${input.body}`,
+        `DRAFT SUBJECT\n${input.subject}\n\nDRAFT BODY\n${input.body}` +
+        (input.examples?.length
+          ? `\n\nTHE SENDER'S OWN TAILORED EMAILS TO OTHER PEOPLE (match how they personalize the slots: which detail of the ` +
+            `person's path they pick and how they phrase it. These are about OTHER people: never copy a name, firm, school or ` +
+            `fact from them; only this contact's facts and profile count)\n${input.examples.map((x, i) => `--- example ${i + 1} ---\n${x}`).join("\n")}`
+          : ""),
       }),
     );
     return aiJson(req, output);

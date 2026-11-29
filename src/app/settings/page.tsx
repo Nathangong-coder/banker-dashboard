@@ -14,6 +14,8 @@ import { AiVault, KeyVault, testKey } from "@/components/KeyVault";
 import { aiReady, googleClientId, hasKey } from "@/lib/keys";
 import { GmailSetup } from "@/components/GmailSetup";
 import { LabSetup } from "@/components/LabSetup";
+import { SearchHooksEditor } from "@/components/SearchHooks";
+import { EMAIL_PAGES } from "@/components/navData";
 import { SchedulingSettingsEditor } from "@/components/SchedulingSettings";
 import { AutoSendCard, SendModeSwitch } from "@/components/AutoSend";
 import { SendWindowEditor } from "@/components/SendWindowEditor";
@@ -150,7 +152,7 @@ function TestedFields<K extends string>({
 }
 
 type Tab = "account" | "profile" | "email" | "outreach" | "data" | "reminders" | "appearance" | "backup";
-type Sub = "writing" | "sending" | "scheduling" | "experiments";
+type Sub = "writing" | "sending" | "scheduling" | "experiments" | "search";
 const TABS: [Tab, string][] = [
   ["account", "Account"],
   ["profile", "Profile"],
@@ -166,6 +168,7 @@ const SUBS: [Sub, string, string][] = [
   ["sending", "Sending", "Send window, who sends, follow-up rules"],
   ["scheduling", "Scheduling", "Your call availability, and the reply / calendar invite templates"],
   ["experiments", "Experiments", "A/B tests, shared wording, new angles (results: Email lab)"],
+  ["search", "Search hooks", "What Find people types into LinkedIn, and your tailored emails"],
 ];
 
 function readTab(): { tab: Tab; sub: Sub } {
@@ -201,6 +204,13 @@ function SettingsTabs({ tab, sub, onTab }: { tab: Tab; sub: Sub; onTab: (t: Tab,
             >
               {label}
             </button>
+          ))}
+          {/* The rest of Email settings are their own pages (profile menu → Email settings). */}
+          <span className="mx-1 self-center text-line-2" aria-hidden="true">|</span>
+          {EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings")).map((p) => (
+            <Link key={p.href} href={p.href} title={p.hint} className="rounded-full border border-line-2 px-3 py-1 text-[12.5px] text-brass-ink hover:border-navy/40">
+              {p.label} →
+            </Link>
           ))}
         </div>
       )}
@@ -358,6 +368,7 @@ export default function SettingsPage() {
         )}
         {tab === "email" && sub === "scheduling" && <SchedulingSettingsEditor />}
         {tab === "email" && sub === "experiments" && <LabSetup />}
+        {tab === "email" && sub === "search" && <SearchHooksEditor />}
         {tab === "outreach" && <OutreachRulesEditor />}
         {tab === "data" && (
           <>

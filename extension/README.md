@@ -54,6 +54,13 @@ are what the browser runs. Built one part at a time (owner, 2026-10-21):
      list (`readLinkedInJobs`), then each job page (`captureLinkedInJob`) 6-14 s apart, max 25 a run and 60 a day,
      stops at any sign-in / checkpoint page, and sends each to the dashboard's finds (`foundJob`). The owner
      accepted the account risk (LinkedIn's User Agreement forbids automated access, even from your own browser).
+   - **LinkedIn people search** (1.21, test build only, its own Options switch `linkedinPeople`, same optional
+     LinkedIn access; owner 2026-11-27): the Outreach home's "Find people on LinkedIn" sends `findPeople` (people
+     search URLs only, `cleanSearches`) → one search per bank × office × search hook in a background tab, 5-12 s
+     apart, ≤ 60 searches a day (`liPeopleDay`) → `sites/linkedin.js#readLinkedInPeople` (cards as {slug, lines}) →
+     the dashboard's `peopleFound` (src/lib/peopleRun.ts), whose `enough` answer skips that office's remaining
+     searches. `readProfiles` reads `/in/<slug>/` pages (`readLinkedInProfile`, ≤ 40 a day) into `profileRead`.
+     `stopPeople` stops either. Never clicks Connect / Message / Follow; stops at any sign-in or checkpoint.
 
 ## How an extension "controls" a website
 

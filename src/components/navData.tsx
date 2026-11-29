@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { BellRing, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { BellRing, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -48,12 +48,10 @@ export const NAV: NavCategory[] = [
     label: "Outreach",
     icon: Mail,
     pages: [
+      { href: "/outreach", label: "Outreach home", icon: Send, hint: "Banks missing people: find, draft and schedule in a few clicks" },
       { href: "/find", label: "Find people", icon: Search, hint: "Search LinkedIn results for bankers to email" },
       { href: "/drafts", label: "Email drafts", icon: Mail, hint: "Write and send first emails" },
       { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails" },
-      { href: "/labels", label: "Gmail labels", icon: Tags, hint: "Label banker threads in Gmail to match your tracker" },
-      { href: "/templates", label: "Templates", icon: FileText, hint: "Your email templates, hooks and resume" },
-      { href: "/lab", label: "Email lab", icon: FlaskConical, hint: "What wording gets replies" },
     ],
   },
   {
@@ -75,9 +73,22 @@ export const PROFILE_PAGES: NavPage[] = [
   { href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to" },
 ];
 
+/**
+ * Email settings (owner, 2026-11-27): templates, Gmail labels and the Email lab moved off the Outreach bar into the
+ * profile menu, next to Settings → Email. On these pages the sidebar lists them, so they're one click apart.
+ */
+export const EMAIL_PAGES: NavPage[] = [
+  { href: "/settings?tab=email", label: "Writing & sending", icon: Settings2, hint: "Hooks, signature, send window, search hooks" },
+  { href: "/templates", label: "Templates", icon: FileText, hint: "Your email templates, hooks and resume" },
+  { href: "/labels", label: "Gmail labels", icon: Tags, hint: "Label banker threads in Gmail to match your tracker" },
+  { href: "/lab", label: "Email lab", icon: FlaskConical, hint: "What wording gets replies" },
+];
+export const EMAIL_SETTINGS: NavCategory = { label: "Email settings", icon: Mail, pages: EMAIL_PAGES };
+
 /** Every page once, for search and the phone menu. */
-export const ALL_PAGES: NavPage[] = [...NAV.flatMap((c) => c.pages), ...PROFILE_PAGES];
+export const ALL_PAGES: NavPage[] = [...NAV.flatMap((c) => c.pages), ...PROFILE_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
 
 export const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
-export const categoryOf = (path: string) => NAV.find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
+export const categoryOf = (path: string) =>
+  [...NAV, EMAIL_SETTINGS].find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
 

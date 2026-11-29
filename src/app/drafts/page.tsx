@@ -1,6 +1,6 @@
 "use client";
 
-import { addSmartMention } from "@/lib/mentionDrafts";
+import { draftFirstEmails, draftNotes, factsOf, gmailDrafts, gmailNotes } from "@/lib/outreachRun";
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "@/components/Link";
@@ -8,24 +8,23 @@ import { FileText, Mail, Send, Sparkles, Wand2 } from "lucide-react";
 import { blobs, useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { callApi } from "@/lib/api";
-import { connectGmail, deleteDraft, upsertDraft } from "@/lib/gmail";
+import { deleteDraft, upsertDraft } from "@/lib/gmail";
 import { notePixelDraft, pixelFor, trackedKindOf } from "@/lib/trackingActions";
-import { fillPlaceholders, hasAiSlots, missingPlaceholders, ruleAssign, AI_SLOT } from "@/lib/template";
+import { ruleAssign } from "@/lib/template";
 import { EMAIL_FONTS, type Contact, type RequiredFact, type Template } from "@/lib/types";
-import { chunk, cn, pool } from "@/lib/util";
+import { chunk, cn } from "@/lib/util";
 import { teamOf } from "@/lib/locationTeam";
 import { overCapDesks } from "@/lib/desks";
-import { assignTrial, pickBase, pickVariant, trialTally, usageTally } from "@/lib/experiments";
-import { assignOutreachArms, composeOutreach, emailVerified, leftFirm, rulesOf, settleOutreachArms } from "@/lib/outreach";
+import { assignTrial, trialTally } from "@/lib/experiments";
+import { emailVerified, leftFirm, rulesOf } from "@/lib/outreach";
 import { vpPlusWarning } from "@/lib/seniority";
 import { windowLabel, windowOf } from "@/lib/sendWindow";
 import { autoHook, hookFor, hooksOf } from "@/lib/hooks";
-import { REQUIRED_FACTS, guessSchool, missingFacts } from "@/lib/template";
-import { bodyToPlain, normalizeBody, normalizeSubject, signOffIssues, withSignature } from "@/lib/emailFormat";
+import { REQUIRED_FACTS, guessSchool } from "@/lib/template";
+import { bodyToPlain, normalizeBody, signOffIssues, withSignature } from "@/lib/emailFormat";
 import { Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, PageHeader, Progress, Select, StatusBadge, Textarea, toast } from "@/components/ui";
 import { FilterBar, useContactFilter, type Filters } from "@/components/ContactsTable";
 import { FirmSheet, FirmSummary, useFirmRows } from "@/components/FirmContext";
-import { ORIGINAL_BASE } from "@/lib/defaults";
 import { aiReady, googleClientId } from "@/lib/keys";
 
 export default function DraftsPage() {
@@ -40,8 +39,10 @@ function DraftsInner() {
   const params = useSearchParams();
   const s = useStore();
   const { settings, templates, contacts } = s;
-  const [f, setF] = useState<Filters>(() => ({ q: "", bank: params.get("bank") ?? "", region: "", status: params.get("status") ?? "new", email: "" }));
-  const [sel, setSel] = useState<Set<string>>(new Set());
+  // From the Outreach home: `?ids=a,b,c` = the people it just found / drafted, already ticked (any status).
+  const [picked] = useState(() => (params.get("ids") ?? "").split(",").filter(Boolean));
+  const [f, setF] = useState<Filters>(() => ({ q: "", bank: params.get("bank") ?? "", region: "", status: params.get("status") ?? (picked.length ? "" : "new"), email: "" }));
+  const [sel, setSel] = useState<Set<string>>(() => new Set(picked));
   const [preview, setPreview] = useState<Contact | null>(null);
   const [phase, setPhase] = useState<null | { label: string; done: number; total: number }>(null);
   // VP and above are skipped unless this is ticked (your rule: don't email VP+; exception ties only soften the warning).
@@ -89,7 +90,7 @@ function DraftsInner() {
           {
             mode: "assign",
             templates: initialTemplates.map(({ id, name, whenToUse }) => ({ id, name, whenToUse })),
-            contacts: b.map(facts),
+            contacts: b.map(factsOf),
           },
           settings,
         );
@@ -108,159 +109,43 @@ function DraftsInner() {
   const [needs, setNeeds] = useState<{ c: Contact; t: Template; missing: RequiredFact[] }[] | null>(null);
 
   const generate = async (skip: Set<string> = new Set()) => {
-    const eligible = chosen.filter((c) => (c.templateId || initialTemplates[0]) && !skip.has(c.id));
-    // Outreach rule: no verified address = "needs email", no draft.
-    const unverified = eligible.filter((c) => !emailVerified(c));
-    const verifiedList = eligible.filter((c) => emailVerified(c));
-    const heldBack = verifiedList.filter(seniorBlocked);
-    if (heldBack.length)
-      toast.err(
-        `Skipped ${heldBack.length} VP or above (${heldBack.slice(0, 3).map((c) => `${c.name}, ${c.position}`).join("; ")}${heldBack.length > 3 ? "…" : ""}). Tick "Include VP+" to draft them anyway.`,
-      );
-    const list = verifiedList.filter((c) => !seniorBlocked(c));
-    if (unverified.length)
-      toast.info(
-        `${unverified.length} skipped: no verified email (${unverified.slice(0, 3).map((c) => c.firstName || c.name).join(", ")}${unverified.length > 3 ? "…" : ""}). Enrich them, or add an address you've confirmed.`,
-      );
-    if (!list.length) return toast.err(skip.size || unverified.length ? "Nothing left to draft." : "Select contacts first.");
-    const senior = list.filter((c) => vpPlusWarning(c, rulesOf(settings)));
-    if (senior.length)
-      toast.info(`Heads up: ${senior.map((c) => `${c.name} (${c.position})`).join(", ")} ${senior.length > 1 ? "are" : "is"} VP or above. Double-check before sending.`);
-    // Templates like "Non-target school" can't be written without a fact (their university): ask instead of guessing.
-    const latest = useStore.getState().contacts;
-    const blocked = list
-      .map((c0) => {
-        const c = latest.find((x) => x.id === c0.id) ?? c0;
-        const t = templates.find((x) => x.id === c.templateId) ?? ruleAssign(c, templates)!;
-        return { c, t, missing: t ? missingFacts(t, c) : [] };
-      })
-      .filter((x) => x.missing.length);
-    if (blocked.length) {
-      setNeeds(blocked);
-      return;
-    }
+    if (!chosen.length) return toast.err("Select contacts first.");
     // The cap is per desk (bank + office + team): SF Tech and NY Generalist at the same bank don't crowd each other.
-    const over = overCapDesks(contacts, list, settings.followUp.livePerBank);
-    if (over.length)
-      toast.info(
-        `Heads up: this puts ${over.map((d) => `${d.bank} ${d.label} at ${d.live}`).join(", ")} live contacts (your cap is ${settings.followUp.livePerBank} per team).`,
-      );
+    const over = overCapDesks(contacts, chosen.filter((c) => emailVerified(c) && !skip.has(c.id)), settings.followUp.livePerBank);
+    if (over.length) toast.info(`Heads up: this puts ${over.map((d) => `${d.bank} ${d.label} at ${d.live}`).join(", ")} live contacts (your cap is ${settings.followUp.livePerBank} per team).`);
     if (profileMissing) toast.info("Tip: fill in your name and school in Settings so {{my_*}} placeholders work.");
-    setPhase({ label: "Writing drafts", done: 0, total: list.length });
-    let failed = 0;
-    // A/B tests (Email lab): each draft gets the least-used active base and template variant, recorded on the contact.
-    const tally = usageTally(useStore.getState().contacts);
-    // Outreach experiments (E1–E4) shape the wording, so their arms are assigned here, by target share.
-    const outreachTally = trialTally(useStore.getState().contacts);
-    await pool(
-      list,
-      4,
-      async (c) => {
-        const assigned = templates.find((x) => x.id === c.templateId) ?? ruleAssign(c, templates)!;
-        const t = pickVariant(assigned, templates, tally.template);
-        // Word-for-word templates keep the Original wording and stay out of base tests.
-        const base = t.lockBase ? (settings.emailBases?.find((b) => b.id === ORIGINAL_BASE.id) ?? ORIGINAL_BASE) : pickBase(settings, tally.base);
-        let cc = c;
-        if (/\{\{\s*outreach_/.test(t.subject + t.body + base.ask + base.close)) {
-          const assigned = assignOutreachArms(c, settings, outreachTally);
-          cc = { ...c, trial: { ...(c.trial ?? { at: new Date().toISOString() }), arms: assigned } };
-          const plan = composeOutreach(cc, settings);
-          cc = { ...cc, trial: { ...cc.trial!, arms: settleOutreachArms(assigned, plan.arms, outreachTally) } };
-        }
-        let subject = fillPlaceholders(t.subject, cc, settings, {}, base);
-        let body = fillPlaceholders(t.body, cc, settings, {}, base);
-        // A good chat with someone else at this bank: name them and what they shared (lib/smartMention.ts).
-        const smart = await addSmartMention(cc, body, t.kind === "follow_up" ? "follow_up" : "initial", aiReady(settings));
-        body = withSignature(smart.body, settings.profile);
-        const needsAi = hasAiSlots(subject + body) || missingPlaceholders(subject + body).length > 0;
-        if (needsAi && aiReady(settings)) {
-          try {
-            const r = await callApi<{ subject: string; body: string }>(
-              "/api/draft",
-              { mode: "fill", contact: facts(c), sender: senderFacts(), subject, body },
-              settings,
-            );
-            subject = r.subject;
-            body = r.body;
-          } catch (e) {
-            failed++;
-            toast.err(`${c.name}: ${(e as Error).message}`);
-            return;
-          }
-        } else if (needsAi) {
-          body = body.replace(new RegExp(AI_SLOT.source, "g"), "").replace(/\n{3,}/g, "\n\n");
-        }
-        // Again after the AI step, which sometimes re-joins the sign-off, first name and signature.
-        body = withSignature(body, settings.profile);
-        const createdAt = new Date().toISOString();
-        s.updateContact(c.id, {
-          templateId: t.id,
-          draft: { subject: normalizeSubject(subject), body: normalizeBody(body), createdAt, gmailDraftId: c.draft?.gmailDraftId },
-          draftMeta: { templateId: t.id, baseId: base.id, hookId: hookFor(c, settings).id, createdAt, ...(smart.mention ? { mention: smart.mention.name } : {}) },
-          ...(cc.trial !== c.trial ? { trial: cc.trial } : {}),
-        });
-      },
-      (done) => setPhase({ label: "Writing drafts", done, total: list.length }),
+    const senior = chosen.filter((c) => emailVerified(c) && !seniorBlocked(c) && vpPlusWarning(c, rulesOf(settings)));
+    if (senior.length) toast.info(`Heads up: ${senior.map((c) => `${c.name} (${c.position})`).join(", ")} ${senior.length > 1 ? "are" : "is"} VP or above. Double-check before sending.`);
+    setPhase({ label: "Writing drafts", done: 0, total: chosen.length });
+    // lib/outreachRun.ts: the same steps as the Outreach home's "Draft" button.
+    const r = await draftFirstEmails(
+      chosen.map((c) => c.id),
+      { allowSenior, skip, onProgress: (done, total) => setPhase({ label: "Writing drafts", done, total }) },
     );
     setPhase(null);
-    toast.ok(`Drafted ${list.length - failed} emails. Review them, then send to Gmail.`);
-  };
-
-  const senderFacts = () => {
-    const p = settings.profile;
-    return { name: p.name, school: p.school, year: p.year, major: p.major, hometown: p.hometown, linkedin: p.linkedin, phone: p.phone };
+    if (r.needs.length) return setNeeds(r.needs);
+    const notes = draftNotes(r);
+    notes.err.forEach((m) => toast.err(m));
+    notes.info.forEach((m) => toast.info(m));
+    if (notes.ok) toast.ok(`${notes.ok} Review them, then send to Gmail.`);
+    else if (!notes.err.length && !notes.info.length) toast.err(skip.size ? "Nothing left to draft." : "Select contacts first.");
   };
 
   const toGmail = async () => {
-    // Only verified addresses (outreach rule); older drafts may predate the check.
-    const held = chosen.filter((c) => c.draft && c.email && emailVerified(c) && seniorBlocked(c));
-    if (held.length) toast.err(`Not sent to Gmail: ${held.length} VP or above (${held.slice(0, 3).map((c) => c.name).join(", ")}${held.length > 3 ? "…" : ""}). Tick "Include VP+" if you really mean to.`);
-    const list = chosen.filter((c) => c.draft && c.email && emailVerified(c) && !seniorBlocked(c));
-    const skipped = chosen.length - list.length - held.length;
-    if (!list.length) return toast.err("None of the selected contacts have both a draft and a verified email.");
+    setPhase({ label: "Creating Gmail drafts", done: 0, total: chosen.length });
     try {
-      await connectGmail(googleClientId(settings));
+      const r = await gmailDrafts(
+        chosen.map((c) => c.id),
+        { allowSenior, onProgress: (done, total) => setPhase({ label: "Creating Gmail drafts", done, total }) },
+      );
+      const notes = gmailNotes(r);
+      notes.err.forEach((m) => toast.err(m));
+      if (notes.ok) toast.ok(notes.ok);
+      else if (!notes.err.length) toast.err("None of the selected contacts have both a draft and a verified email.");
     } catch (e) {
-      return toast.err((e as Error).message);
+      toast.err((e as Error).message);
     }
-    const resume = await blobs.resume();
-    setPhase({ label: "Creating Gmail drafts", done: 0, total: list.length });
-    let ok = 0;
-    // Running experiments (Email lab): font + arm per draft, balanced across the batch.
-    const trials = trialTally(useStore.getState().contacts);
-    await pool(
-      list,
-      3,
-      async (c) => {
-        const t = templates.find((x) => x.id === c.templateId);
-        const trial = assignTrial(c, settings, trials);
-        try {
-          // Drafts written before the sign-off / signature split get the current ending (never touches sent mail).
-          const body = normalizeBody(withSignature(c.draft!.body, settings.profile));
-          // Already in Gmail → update that draft in place (or recreate it if it was deleted), never a duplicate.
-          const pixel = await pixelFor({ to: c.email, subject: c.draft!.subject, ...trackedKindOf(t, c), contactId: c.id, gmailDraftId: c.draft!.gmailDraftId });
-          const r = await upsertDraft(googleClientId(settings), c.draft!.gmailDraftId, {
-            to: c.email,
-            subject: c.draft!.subject,
-            body,
-            // Resume on first cold emails only.
-            attachment: t?.kind === "initial" && t.attachResume && resume ? resume : undefined,
-            font: EMAIL_FONTS[trial.font]?.css,
-            pixel,
-          });
-          notePixelDraft(pixel, r);
-          ok++;
-          const st = useStore.getState();
-          st.updateContact(c.id, { draft: { ...c.draft!, body, gmailDraftId: r.id }, trial });
-          if (c.status === "new") st.setStatus([c.id], "drafted", "Gmail draft created");
-        } catch (e) {
-          toast.err(`${c.name}: ${(e as Error).message}`);
-        }
-      },
-      (done) => setPhase({ label: "Creating Gmail drafts", done, total: list.length }),
-    );
     setPhase(null);
-    toast.ok(`${ok} drafts are waiting in Gmail (existing ones were updated, not duplicated).${skipped ? ` ${skipped} skipped (no draft, or no verified email).` : ""}`);
   };
 
 
@@ -537,21 +422,6 @@ function RowChecks({ c, onLeft }: { c: Contact; onLeft: (employer: string) => vo
   );
 }
 
-function facts(c: Contact) {
-  return {
-    id: c.id,
-    name: c.name,
-    bank: c.bank,
-    position: c.position,
-    location: [c.location, c.team].filter(Boolean).join(" · "),
-    region: c.region,
-    school: c.school,
-    headline: c.headline,
-    comment: c.comment,
-    // The captured LinkedIn profile: the only source for "your path from X to Y" (never web snippets).
-    profile: c.profile?.text.slice(0, 6000),
-  };
-}
 
 function DraftModal({ contact, onClose }: { contact: Contact | null; onClose: () => void }) {
   return (
