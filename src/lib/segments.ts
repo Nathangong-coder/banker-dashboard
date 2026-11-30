@@ -4,7 +4,8 @@ import { STARTER_TARGETS, canonBank, type TargetBank } from "./banks";
 import { hooksOf } from "./hooks";
 import { fillPlaceholders } from "./template";
 import { ORIGINAL_BASE } from "./defaults";
-import { gotReply, wasSent } from "./experiments";
+import { wasSent } from "./experiments";
+import { replyState } from "./engagement";
 import { teamOf } from "./locationTeam";
 
 /**
@@ -187,7 +188,9 @@ export function experimentArmOf(c: Contact, e: Experiment): { key: string; label
 
 export interface Cell {
   sent: number;
+  /** Replies that stayed engaged (lib/engagement.ts); `quiet` = replied, then went quiet. */
   replied: number;
+  quiet: number;
   /** Of those, first emails sent with open tracking on, and how many of them were opened (a person open). */
   tracked: number;
   opened: number;
@@ -217,9 +220,11 @@ export function crossTab(contacts: Contact[], dim: Dimension, seg: Segment, ctx:
       [row, v.key],
       [totals, v.key],
     ] as const) {
-      const cell = m.get(key) ?? { sent: 0, replied: 0, tracked: 0, opened: 0 };
+      const cell = m.get(key) ?? { sent: 0, replied: 0, quiet: 0, tracked: 0, opened: 0 };
       cell.sent++;
-      if (gotReply(c)) cell.replied++;
+      const rs = replyState(c);
+      if (rs === "engaged") cell.replied++;
+      else if (rs === "quiet") cell.quiet++;
       const o = opens?.get(c.id);
       if (o !== undefined) {
         cell.tracked++;

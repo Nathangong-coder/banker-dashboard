@@ -262,8 +262,18 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   in the sync response, `applyFinished` moves the contact on (sent / followed_up, dates, threadId) and acks them. `nextAction` treats a
   future `serverSend.sendAt` like Gmail Schedule send (`queuedAt`).
 - **Send mode** (`settings.sendMode`, switch above "Follow-ups due"): "Coverage sends them" (server queue) or "Gmail Schedule
-  send (I click)" (drafts only; the user schedules each in Gmail, since the Gmail API has no Schedule send). Undefined = Coverage
-  when connected. Switching modes doesn't cancel sends already queued (they keep their Cancel button under Scheduled).
+  send (I click)" (drafts only; the user schedules each in Gmail, since the Gmail API has no Schedule send). **Undefined =
+  Gmail since 2026-11-29** (owner: "native in Gmail"; `outreachRun.ts#sendModeOf`, every `sendMode === "coverage"` check);
+  the extension's Gmail scheduling does the clicking. `/outgoing` (drafts → scheduled → sent 14 days) has "Move N to Gmail's
+  Schedule send" (`moveCoverageSendsToGmail`, keeps future times). Person page = `components/PersonEmail.tsx` (edit
+  subject / body, Put in Gmail, Schedule in Gmail, Discard; a Gmail-scheduled email is read-only: edit in Gmail).
+  Switching modes doesn't cancel sends already queued (they keep their Cancel button under Scheduled).
+- **Analytics + AI usage (owner, 2026-11-29):** `/analytics` (Home): Outreach (`lib/analytics.ts`: `funnel`,
+  `weekly`, `rateBy` over `segments.ts#dimensionOf` / `segmentOf`, engaged vs quiet, open rate from
+  `firstEmailOpens`), Email opens (`trackingKpis`), AI usage. Usage: `server/ai.ts#counting` wraps every model in
+  `withAi` (wrapGenerate → tokens; V3 usage is `{ total, cacheRead }`), `x-ai-usage` header → `api.ts` →
+  `store.noteAiUsage` → `state.aiUsage` (`lib/aiUsage.ts`: day|route|provider/model cells, 120 days, synced as
+  `s:aiUsage`; `PRICES` = approximate list prices, labelled estimates). Calls not through `withAi` (Jev) aren't counted.
 - **9am text:** QStash hourly schedule → `tick`: accounts at local 9:00–20:59 without today's text get `digestMessages` (shared
   `lib/digestFormat.ts`) of the synced plan minus people the server followed up since, via CallMeBot. `getset` on `digestday` prevents doubles;
   failures roll back and show on the card. With the server on, the browser's own 9am send (`useDailyWhatsApp`) stands down.

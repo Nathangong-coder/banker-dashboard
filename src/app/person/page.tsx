@@ -13,6 +13,7 @@ import { STATUS_LABEL, type Contact } from "@/lib/types";
 import { Path, RecordHeader, RelatedCard, Tabs, Timeline, type TimelineItem } from "@/components/crm";
 import { Badge, Button, Card, Empty, Modal, toast } from "@/components/ui";
 import { CallInvite } from "@/components/Scheduling";
+import { PersonEmail } from "@/components/PersonEmail";
 
 /**
  * A person (docs/DESIGN.md L-2, HubSpot's record layout): About on the left, activity in the middle, related records
@@ -119,6 +120,8 @@ function Person() {
       >
         <Path steps={STAGES} current={stageOf(c, chats)} label="Relationship" />
       </RecordHeader>
+
+      <PersonEmail c={c} />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[280px_minmax(0,1fr)_280px]">
         <RelatedCard title="About" icon={<UserRound />}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { addUsage } from "./aiUsage";
 import type { SentRecipient } from "./offSheet";
 import { EMPTY_APPLY, type ApplyState } from "./apply";
 import { create } from "zustand";
@@ -164,6 +165,9 @@ interface State {
   lastGmailSync?: string;
   /** AI model+key pairs out of quota, skipped until the time given (see keys.ts#aiHeader). */
   aiCooldowns: Record<string, string>;
+  /** AI tokens per day × feature × model (lib/aiUsage.ts), from each response's x-ai-usage. Synced like settings. */
+  aiUsage: import("./aiUsage").AiUsageLog;
+  noteAiUsage: (route: string, rows: import("./aiUsage").UsageRow[]) => void;
   /** Grid undo history (this session only, not persisted). */
   gridUndo: GridState[];
   /** Info sessions (app/info-sessions): read from Google Calendar or added by hand, with who you met at each. */
@@ -389,6 +393,7 @@ export const useStore = create<State>()(
       coverage: { hidden: [], added: [], includeStarter: false },
       sheetOps: EMPTY_OPS,
       aiCooldowns: {},
+      aiUsage: {},
       infoSessions: [],
       offSheet: { seen: [], recipients: [], ignored: [] },
       setOffSheet: (patch) => set({ offSheet: { ...get().offSheet, ...patch } }),
@@ -672,6 +677,7 @@ export const useStore = create<State>()(
 
       setCoverage: (fn) => set({ coverage: fn(get().coverage) }),
       setLastGmailSync: (lastGmailSync) => set({ lastGmailSync }),
+      noteAiUsage: (route, rows) => set({ aiUsage: addUsage(get().aiUsage ?? {}, route, rows) }),
       noteAiCooldowns: (list) => {
         const now = Date.now();
         // Drop expired entries while we're here so the map doesn't grow forever.

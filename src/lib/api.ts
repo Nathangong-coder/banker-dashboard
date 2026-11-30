@@ -4,6 +4,7 @@ import type { Settings } from "./types";
 import { aiHeader, usableKeys } from "./keys";
 import { useStore } from "./store";
 import { requireAccount } from "./session";
+import { parseUsageHeader } from "./aiUsage";
 
 /**
  * POST to one of our API routes. Every usable key for each service rides along as a JSON array
@@ -27,6 +28,8 @@ export async function callApi<T>(path: string, body: unknown, s: Settings): Prom
     // Only the explanation is lost.
   }
   if (fallback && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ai-fallback", { detail: { model: fallback, skipped: skippedModels } }));
+  const usage = parseUsageHeader(res.headers.get("x-ai-usage"));
+  if (usage.length) useStore.getState().noteAiUsage(path, usage);
   const spent = res.headers.get("x-ai-exhausted");
   if (spent) {
     try {

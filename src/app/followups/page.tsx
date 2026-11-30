@@ -118,7 +118,7 @@ function SendModeMenu({ onAuto }: { onAuto: () => void }) {
   const connected = useStore((s) => !!s.settings.server?.email);
   const mode = useStore((s) => s.settings.sendMode);
   const setSettings = useStore((s) => s.setSettings);
-  const current = connected && mode !== "gmail" ? "coverage" : "gmail";
+  const current = connected && mode === "coverage" ? "coverage" : "gmail";
   const pick = (m: "coverage" | "gmail") => {
     if (m === "coverage" && !connected) return onAuto();
     setSettings((x) => ({ ...x, sendMode: m }));
@@ -250,7 +250,7 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
   const { draftFollowUp } = act;
 
   // Automatic sending (the server sends queued Gmail drafts at each person's slot; lib/serverSync.ts).
-  const auto = !!settings.server?.email && settings.sendMode !== "gmail";
+  const auto = !!settings.server?.email && settings.sendMode === "coverage";
   const toSchedule = behindPick.filter(({ c, a }) => a.kind === "follow_up" && c.email);
   const draftAndSchedule = async (only?: { c: Contact }[], pick?: boolean) => {
     const list = only ?? toSchedule;

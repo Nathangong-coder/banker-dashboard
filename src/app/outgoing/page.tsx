@@ -1,0 +1,190 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowRightLeft, Inbox, Send } from "lucide-react";
+import Link from "@/components/Link";
+import { ObjectHeader } from "@/components/crm";
+import { Button, Card, Checkbox, Empty, toast } from "@/components/ui";
+import { ScheduledList } from "@/components/ScheduledList";
+import { useStore } from "@/lib/store";
+import { useExtension } from "@/lib/applyBridge";
+import { pendingFollowUpDraft } from "@/lib/followups";
+import { emailVerified } from "@/lib/outreach";
+import { sendModeOf } from "@/lib/outreachRun";
+import type { Contact } from "@/lib/types";
+
+/**
+ * Outgoing (owner, 2026-11-29: "I can't see scheduled emails / don't have a dashboard for outgoing emails"): every
+ * email on its way out, in order. Drafts (in Coverage or Gmail, not scheduled yet) → Scheduled (Gmail's own
+ * Scheduled folder, waiting for Gmail, or Coverage's queue) → Sent in the last 14 days. Click a name to edit the email
+ * on their page. docs/DESIGN.md L-3.
+ */
+const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+const DAY = 86_400_000;
+
+const queued = (c: Contact) =>
+  !!c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "scheduled" || (!!c.scheduledAt && Date.parse(c.scheduledAt) > Date.now());
+
+export default function OutgoingPage() {
+  const router = useRouter();
+  const contacts = useStore((s) => s.contacts);
+  const settings = useStore((s) => s.settings);
+  const canGmailSchedule = useExtension((s) => !!s.features.gmailSchedule);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
+
+  const drafts = useMemo(
+    () =>
+      contacts
+        .filter((c) => !queued(c) && ((c.draft && !c.sentAt) || pendingFollowUpDraft(c)))
+        .sort((a, b) => (b.draft?.createdAt ?? "").localeCompare(a.draft?.createdAt ?? "")),
+    [contacts],
+  );
+  const coverageQueued = useMemo(() => contacts.filter((c) => c.serverSend), [contacts]);
+  const sent = useMemo(
+    () =>
+      contacts
+        .map((c) => ({ c, at: c.lastEmailedAt ?? c.lastTouchAt ?? c.sentAt }))
+        .filter((x): x is { c: Contact; at: string } => !!x.at && now - Date.parse(x.at) < 14 * DAY && Date.parse(x.at) <= now)
+        .sort((a, b) => b.at.localeCompare(a.at)),
+    [contacts, now],
+  );
+  const pickable = drafts.filter((c) => emailVerified(c));
+  const allOn = pickable.length > 0 && pickable.every((c) => sel.has(c.id));
+
+  const run = async (label: string, fn: () => Promise<void>) => {
+    setBusy(label);
+    try {
+      await fn();
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const schedule = () =>
+    run("schedule", async () => {
+      const { draftAndSchedule } = await import("@/lib/outreachRun");
+      const r = await draftAndSchedule([...sel]);
+      if (r.needs.length) {
+        toast.info("A template needs a fact first (like their school). Opening Email drafts.");
+        router.push(`/drafts?ids=${[...sel].join(",")}`);
+        return;
+      }
+      r.err.forEach((m) => toast.err(m));
+      r.info.forEach((m) => toast.info(m));
+      r.ok.forEach((m) => toast.ok(m));
+      setSel(new Set());
+    });
+  const moveToGmail = () =>
+    run("move", async () => {
+      const { moveCoverageSendsToGmail } = await import("@/lib/outreachRun");
+      toast.ok(await moveCoverageSendsToGmail());
+    });
+
+  return (
+    <div className="space-y-3">
+      <ObjectHeader
+        icon={<Send className="size-[18px]" />}
+        title="Outgoing"
+        actions={
+          coverageQueued.length > 0 ? (
+            <Button icon={<ArrowRightLeft className="size-4" />} loading={busy === "move"} onClick={() => void moveToGmail()} title="Cancel Coverage's queue and use Gmail's own Schedule send, same times">
+              Move {coverageQueued.length} to Gmail&apos;s Schedule send
+            </Button>
+          ) : undefined
+        }
+        meta={
+          <>
+            {drafts.length} draft{drafts.length === 1 ? "" : "s"} not scheduled · {sent.length} sent in the last 14 days ·{" "}
+            {sendModeOf(settings) === "gmail" ? (canGmailSchedule ? "scheduled with Gmail's own Schedule send" : "scheduled in Gmail (turn on the extension's Gmail scheduling to do it for you)") : "Coverage sends them"}
+          </>
+        }
+      />
+
+      {/* 1. Drafts, not scheduled */}
+      <Card>
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
+          <h3 className="text-[14px] font-semibold">Drafts</h3>
+          {pickable.length > 0 && (
+            <label className="flex items-center gap-1.5 text-[12px] text-ink-2">
+              <Checkbox checked={allOn} onChange={(on) => setSel(on ? new Set(pickable.map((c) => c.id)) : new Set())} label="Select all drafts" /> Select all
+            </label>
+          )}
+          <Button size="sm" variant="primary" className="ml-auto" icon={<Send className="size-3.5" />} loading={busy === "schedule"} disabled={!sel.size || !!busy} onClick={() => void schedule()}>
+            {canGmailSchedule && sendModeOf(settings) === "gmail" ? "Schedule in Gmail" : "Schedule"} {sel.size || ""}
+          </Button>
+        </div>
+        {drafts.length ? (
+          <ul className="divide-y divide-line text-[13px]">
+            {drafts.map((c) => {
+              const fu = pendingFollowUpDraft(c);
+              const subject = fu ? fu.subject || "Re: (their thread)" : c.draft?.subject;
+              return (
+                <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+                  {pickable.includes(c) ? (
+                    <Checkbox
+                      checked={sel.has(c.id)}
+                      onChange={() =>
+                        setSel((x) => {
+                          const n = new Set(x);
+                          if (n.has(c.id)) n.delete(c.id);
+                          else n.add(c.id);
+                          return n;
+                        })
+                      }
+                      label={`Schedule ${c.name}`}
+                    />
+                  ) : (
+                    <span className="w-3.5" />
+                  )}
+                  <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline" title="Open their page to edit the email">
+                    {c.name}
+                  </Link>
+                  <span className="text-[12px] text-muted">{c.bank}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink-2">{subject}</span>
+                  <span className="text-[12px] text-muted">{fu ? `Follow-up #${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailVerified(c) ? "Only in Coverage" : "Needs a verified email"}</span>
+                  <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="text-[12px] font-medium text-brass-ink hover:underline">
+                    Edit
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Empty icon={<Inbox className="size-5" />} title="No drafts waiting">
+            Write them from <Link href="/outreach" className="text-brass-ink hover:underline">Outreach</Link> or a person&apos;s page.
+          </Empty>
+        )}
+      </Card>
+
+      {/* 2. Scheduled */}
+      <ScheduledList />
+
+      {/* 3. Sent recently */}
+      <Card>
+        <div className="border-b border-line px-4 py-2.5">
+          <h3 className="text-[14px] font-semibold">Sent in the last 14 days</h3>
+        </div>
+        {sent.length ? (
+          <ul className="divide-y divide-line text-[13px]">
+            {sent.map(({ c, at }) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+                <span className="num w-36 shrink-0 text-ink-2">{when(at)}</span>
+                <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+                  {c.name}
+                </Link>
+                <span className="text-[12px] text-muted">{c.bank}</span>
+                <span className="ml-auto text-[12px] text-ink-2">{c.followUps ? `Follow-up #${c.followUps}` : "First email"}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty icon={<Send className="size-5" />} title="Nothing sent in the last 14 days" />
+        )}
+      </Card>
+    </div>
+  );
+}

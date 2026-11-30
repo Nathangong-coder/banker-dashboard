@@ -549,7 +549,7 @@ export interface Settings {
   /**
    * How drafts made on Follow-ups go out: "coverage" = the server sends them at each person's slot (needs `server`);
    * "gmail" = you open each draft and use Gmail's Schedule send (the Gmail API can't schedule for you).
-   * undefined = coverage when automatic sending is on, else gmail.
+   * undefined = gmail (owner, 2026-11-29: scheduled emails live in Gmail's own Scheduled folder by default).
    */
   sendMode?: "coverage" | "gmail";
   /** When sends go out (lib/sendWindow.ts). undefined = 9–11 AM the recipient's time, weekdays. */

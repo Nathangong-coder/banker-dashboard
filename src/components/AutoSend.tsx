@@ -120,7 +120,7 @@ export function SendModeSwitch({ onAuto }: { onAuto: () => void }) {
   const connected = useStore((s) => !!s.settings.server?.email);
   const mode = useStore((s) => s.settings.sendMode);
   const setSettings = useStore((s) => s.setSettings);
-  const current = connected && mode !== "gmail" ? "coverage" : "gmail";
+  const current = connected && mode === "coverage" ? "coverage" : "gmail";
   const pick = (m: "coverage" | "gmail") => {
     if (m === "coverage" && !connected) return onAuto();
     setSettings((x) => ({ ...x, sendMode: m }));

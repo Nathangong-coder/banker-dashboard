@@ -165,6 +165,42 @@ export interface AiExhausted {
   daily: boolean;
 }
 
+/**
+ * AI usage per request (owner, 2026-11-29: "AI usage would be really good"): every model call's tokens, counted by
+ * a middleware around the model and sent back as `x-ai-usage` (the browser tallies them: lib/aiUsage.ts). Nothing is
+ * stored on the server. Usage is nested ({ total, cacheRead }) in newer providers and a plain number in older ones.
+ */
+export interface AiUsage {
+  provider: string;
+  model: string;
+  in: number;
+  out: number;
+  cached: number;
+}
+const usageLog = new WeakMap<Request, AiUsage[]>();
+const tokens = (v: unknown, part: "total" | "cacheRead" = "total"): number => {
+  if (typeof v === "number") return part === "total" ? v : 0;
+  if (v && typeof v === "object") {
+    const n = (v as Record<string, unknown>)[part];
+    return typeof n === "number" ? n : 0;
+  }
+  return 0;
+};
+function counting(model: LanguageModel, provider: string, modelId: string, log: AiUsage[]): LanguageModel {
+  if (typeof model === "string") return model;
+  return wrapLanguageModel({
+    model: model as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware: {
+      wrapGenerate: async ({ doGenerate }) => {
+        const r = await doGenerate();
+        const u = (r as { usage?: { inputTokens?: unknown; outputTokens?: unknown; cachedInputTokens?: unknown } }).usage;
+        log.push({ provider, model: modelId, in: tokens(u?.inputTokens), out: tokens(u?.outputTokens), cached: tokens(u?.inputTokens, "cacheRead") || tokens(u?.cachedInputTokens) });
+        return r;
+      },
+    },
+  });
+}
+
 /** Per request: which model answered, which model+keys to rest, and what was skipped on the way (reported as headers). */
 const used = new WeakMap<Request, string>();
 const exhausted = new WeakMap<Request, AiExhausted[]>();
@@ -200,6 +236,8 @@ export async function withAi<T>(req: Request, fn: (model: LanguageModel, opts: {
   skipped.set(req, passed);
   const attempts: AiAttempt[] = [];
   attemptLog.set(req, attempts);
+  const usage = usageLog.get(req) ?? [];
+  usageLog.set(req, usage);
   const route = new URL(req.url).pathname;
   const total = chain.reduce((n, s) => n + s.keys.length, 0);
   let attempt = 0;
@@ -211,7 +249,7 @@ export async function withAi<T>(req: Request, fn: (model: LanguageModel, opts: {
       const t0 = Date.now();
       const keyLabel = `${k + 1}/${spec.keys.length}`;
       try {
-        const out = await fn(makeModel(spec.provider, key, spec.model, spec.baseURL), { maxRetries: attempt === total ? 2 : 0 });
+        const out = await fn(counting(makeModel(spec.provider, key, spec.model, spec.baseURL), spec.provider, spec.model, usage), { maxRetries: attempt === total ? 2 : 0 });
         if (i > 0 || passed.length) used.set(req, `${spec.provider}/${spec.model}`);
         attempts.push({ model: spec.model, provider: spec.provider, key: keyLabel, ok: true, ms: Date.now() - t0 });
         if (attempts.length > 1) console.info(`[ai] ${route} answered by ${spec.provider}/${spec.model} after ${attempts.length - 1} skip(s)`);
@@ -273,6 +311,8 @@ function aiHeaders(req: Request) {
   if (spent?.length) h["x-ai-exhausted"] = JSON.stringify(spent);
   const passed = skipped.get(req);
   if (passed?.length) h["x-ai-skipped"] = JSON.stringify(passed);
+  const u = usageLog.get(req);
+  if (u?.length) h["x-ai-usage"] = JSON.stringify(u.slice(0, 40));
   return h;
 }
 

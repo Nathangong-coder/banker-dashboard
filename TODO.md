@@ -1,5 +1,15 @@
 # TODO
 
+## 00000. Top of the list (owner, 2026-11-28)
+
+- **Screenshot computer use for LinkedIn people search** ("start using screenshot-LLM, real computer use"): the
+  extension already takes CDP screenshots and does real clicks (`agent.js#runFill`, `trustedInput`, `click_xy`). Give
+  Find people a computer-use mode that drives the LinkedIn search by screenshot (pick a provider's computer-use model
+  in Settings), with the rules + profile check (`peopleRun.ts`) still deciding who is added. Log every decision with
+  your Add / Left out as labels, toward a small Jev-like judge later.
+- **Live checks for 2026-11-28:** Find people v2 with extension 1.22.0 (one bank, verify on), Draft & schedule on one
+  person, Schedule in Gmail via the extension.
+
 ## 0000. Next (owner, 2026-11-23)
 
 - ✅ 2026-11-24 **9 PM text builder** (Reminders → Your text).
@@ -43,7 +53,7 @@
 - F. **Gmail add-on proof of concept** (design in progress): sidebar + no-mistakes thank-you first (locked template,
   name "First Last", To/firm/domain check, the bank's email pattern vs the stored first/last name escalated to the
   user, thread check, sign-off check, draft only), then calendar invites, then forwarded intros.
-- G. **Analytics under Prep & reminders** (reply rate by send time etc.). Later.
+- G. ✅ 2026-11-29 (/analytics under Home: funnel, 12 weeks, engaged-reply rate by send time / day / template / hook / tier / team / office with open rates; Email opens; AI usage by feature / model / day with estimated cost) **Analytics**.
 - H. **Finish email open tracking** (extension pixel). Last.
 
 1. ✅ 2026-11-28 (`lib/engagement.ts`: firm score, Analytics, Email lab) **Reply rate is inflated (owner):** "replied" counts anyone who ever wrote back, including people who replied once and
