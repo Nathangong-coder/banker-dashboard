@@ -552,6 +552,8 @@ export interface Settings {
    * undefined = gmail (owner, 2026-11-29: scheduled emails live in Gmail's own Scheduled folder by default).
    */
   sendMode?: "coverage" | "gmail";
+  /** Find people: your last setup (app/find, owner 2026-11-29: "the second time, ask \"use existing settings?\""). */
+  findPeople?: { banks: Record<string, Record<string, number>>; levels: import("./peopleSearch").Seniority[]; verify: boolean; findEmails: boolean; watch?: boolean; at: string };
   /** When sends go out (lib/sendWindow.ts). undefined = 9–11 AM the recipient's time, weekdays. */
   sendWindow?: import("./sendWindow").SendWindow;
   /** Open tracking: `on` adds an invisible image to emails Coverage makes (lib/trackingActions.ts). undefined = off. */

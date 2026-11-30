@@ -7,6 +7,7 @@ import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
 import { Button, Card, Checkbox, Empty, toast } from "@/components/ui";
 import { ScheduledList } from "@/components/ScheduledList";
+import { SendModeSwitch } from "@/components/AutoSend";
 import { useStore } from "@/lib/store";
 import { useExtension } from "@/lib/applyBridge";
 import { pendingFollowUpDraft } from "@/lib/followups";
@@ -90,16 +91,13 @@ export default function OutgoingPage() {
         icon={<Send className="size-[18px]" />}
         title="Outgoing"
         actions={
-          coverageQueued.length > 0 ? (
-            <Button icon={<ArrowRightLeft className="size-4" />} loading={busy === "move"} onClick={() => void moveToGmail()} title="Cancel Coverage's queue and use Gmail's own Schedule send, same times">
-              Move {coverageQueued.length} to Gmail&apos;s Schedule send
-            </Button>
-          ) : undefined
-        }
-        meta={
           <>
-            {drafts.length} draft{drafts.length === 1 ? "" : "s"} not scheduled · {sent.length} sent in the last 14 days ·{" "}
-            {sendModeOf(settings) === "gmail" ? (canGmailSchedule ? "scheduled with Gmail's own Schedule send" : "scheduled in Gmail (turn on the extension's Gmail scheduling to do it for you)") : "Coverage sends them"}
+            <SendModeSwitch compact onAuto={() => router.push("/reminders")} />
+            {coverageQueued.length > 0 && (
+              <Button icon={<ArrowRightLeft className="size-4" />} loading={busy === "move"} onClick={() => void moveToGmail()} title="Cancel Coverage's queue and use Gmail's own Schedule send, same times">
+                Move {coverageQueued.length} to Gmail
+              </Button>
+            )}
           </>
         }
       />
