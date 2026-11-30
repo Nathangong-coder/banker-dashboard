@@ -38,6 +38,22 @@ export function ScheduledList() {
       setBusy(null);
     }
   };
+  const cancel = async (kind: "coverage" | "waiting", id: string) => {
+    const c = useStore.getState().contacts.find((x) => x.id === id);
+    if (!c) return;
+    try {
+      if (kind === "coverage") {
+        const { cancelSend } = await import("@/lib/serverSync");
+        await cancelSend(c);
+      } else {
+        const { removeFromHandoff } = await import("@/lib/handoffActions");
+        removeFromHandoff([id]);
+      }
+      toast.ok(`${c.name}: cancelled. The draft stays in Gmail.`);
+    } catch (e) {
+      toast.err((e as Error).message);
+    }
+  };
   const toGmail = async () => {
     setBusy("gmail");
     try {
@@ -86,6 +102,9 @@ export function ScheduledList() {
               </Link>
               <span className="min-w-0 flex-1 truncate text-muted">{w.subject || (w.step ? `Follow-up #${w.step}` : "First email")}</span>
               <span className="text-[12px] text-amber">Waiting: not in Gmail&apos;s Scheduled yet</span>
+              <button type="button" onClick={() => void cancel("waiting", w.id)} className="text-[12px] font-medium text-red hover:underline">
+                Cancel
+              </button>
             </div>
           ))}
           {rows.map((r) => (
@@ -100,6 +119,21 @@ export function ScheduledList() {
               )}
               <span className="min-w-0 flex-1 truncate text-muted">{r.subject ?? (r.step ? `Follow-up #${r.step}` : "First email")}</span>
               <span className={r.stop ? "text-[12px] text-red" : "text-[12px] text-ink-2"}>{r.stop ? "Labelled hold / do not send" : r.via === "gmail" ? "Gmail Schedule send" : "Coverage sends it"}</span>
+              {r.via === "coverage" && r.contact ? (
+                <button type="button" onClick={() => void cancel("coverage", r.contact!.id)} className="text-[12px] font-medium text-red hover:underline">
+                  Cancel
+                </button>
+              ) : (
+                <a
+                  href="https://mail.google.com/mail/u/0/#scheduled"
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Gmail only lets you cancel a scheduled email yourself: open it and press Cancel send"
+                  className="text-[12px] font-medium text-red hover:underline"
+                >
+                  Cancel in Gmail
+                </a>
+              )}
             </div>
           ))}
         </div>
