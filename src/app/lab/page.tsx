@@ -99,7 +99,10 @@ function ArmTable({ arms, empty }: { arms: Arm[]; empty: string }) {
             <td className="px-4 py-1.5 font-medium">{a.label}</td>
             <td className="num px-2 text-right">{a.drafted}</td>
             <td className="num px-2 text-right">{a.sent}</td>
-            <td className="num px-2 text-right text-green">{a.replied}</td>
+            <td className="num px-2 text-right text-green">
+              {a.replied}
+              {a.quiet > 0 && <span className="ml-1 text-[11.5px] text-muted">+{a.quiet} quiet</span>}
+            </td>
             <td className="num px-2 text-right font-medium">
               {a.sent ? `${Math.round(a.rate * 100)}%` : "—"}
             </td>
@@ -148,7 +151,7 @@ function Results({
             template results
           </span>
         }
-        sub="Reply rate = replied ÷ sent. The bar shows the likely range; overlapping ranges mean it's too early to pick a winner."
+        sub="Reply rate = replied and still engaged ÷ sent (a reply that went quiet after your next email doesn't count). The bar shows the likely range; overlapping ranges mean it's too early to pick a winner."
       />
       <div className="border-b border-line px-4 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted">
         Shared wording versions

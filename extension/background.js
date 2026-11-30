@@ -1063,6 +1063,7 @@ async function findPeople({ searches, perSearch, watch }) {
     let done = 0;
     let cards = 0;
     let why = "";
+    let final = { text: "Stopped.", done: true, error: true };
     // Offices the dashboard says have enough people: their remaining searches are skipped (no wasted searches).
     const full = new Set();
     try {
@@ -1089,12 +1090,14 @@ async function findPeople({ searches, perSearch, watch }) {
         if (ans?.enough) full.add(`${s.bank}|${s.office}`);
         await sleep(5000 + Math.random() * 7000); // a person's pace between searches
       }
-      peopleStatus({ text: `Done: ${done} search${done === 1 ? "" : "es"}, ${cards} people read${why ? ` (stopped: ${why})` : ""}.`, done: true, searched: done, total: n, cards, stopped: why || undefined });
+      final = { text: `Done: ${done} search${done === 1 ? "" : "es"}, ${cards} people read${why ? ` (stopped: ${why})` : ""}.`, done: true, searched: done, total: n, cards, stopped: why || undefined };
     } catch (e) {
-      peopleStatus({ text: `LinkedIn search stopped after ${done} of ${n}: ${e instanceof Error ? e.message : String(e)}.`, done: true, searched: done, total: n, cards, error: true });
+      final = { text: `LinkedIn search stopped after ${done} of ${n}: ${e instanceof Error ? e.message : String(e)}.`, done: true, searched: done, total: n, cards, error: true };
     } finally {
+      // Free first: the dashboard answers "done" by asking for the matches' profiles straight away.
       peopleRunning = false;
-      chrome.tabs.remove(tab.id).catch(() => {});
+      await chrome.tabs.remove(tab.id).catch(() => {});
+      peopleStatus(final);
     }
   })();
   return { started: true, total: n };
@@ -1114,6 +1117,7 @@ async function readProfiles(people, watch) {
   peopleRunning = true;
   (async () => {
     let got = 0;
+    let final = { text: "Stopped.", done: true, profiles: true, error: true };
     try {
       for (const [i, p] of people.slice(0, n).entries()) {
         if (peopleStop) break;
@@ -1130,12 +1134,13 @@ async function readProfiles(people, watch) {
         }
         await sleep(6000 + Math.random() * 8000);
       }
-      peopleStatus({ text: `Read ${got} LinkedIn profile${got === 1 ? "" : "s"}.`, done: true, profiles: true, read: got });
+      final = { text: `Read ${got} LinkedIn profile${got === 1 ? "" : "s"}.`, done: true, profiles: true, read: got };
     } catch (e) {
-      peopleStatus({ text: `Profile reading stopped after ${got}: ${e instanceof Error ? e.message : String(e)}.`, done: true, profiles: true, read: got, error: true });
+      final = { text: `Profile reading stopped after ${got}: ${e instanceof Error ? e.message : String(e)}.`, done: true, profiles: true, read: got, error: true };
     } finally {
       peopleRunning = false;
-      chrome.tabs.remove(tab.id).catch(() => {});
+      await chrome.tabs.remove(tab.id).catch(() => {});
+      peopleStatus(final);
     }
   })();
   return { started: true, total: n };

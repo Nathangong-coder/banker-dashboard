@@ -96,7 +96,7 @@ export function FirmsRanking() {
     const cmp: Record<Sort, (a: Row, b: Row) => number> = {
       score: (a, b) => (b.result?.score ?? -1) - (a.result?.score ?? -1) || b.emailed - a.emailed || byName(a, b),
       stars: (a, b) => (b.rating?.stars ?? 0) - (a.rating?.stars ?? 0) || (b.result?.score ?? -1) - (a.result?.score ?? -1) || byName(a, b),
-      replies: (a, b) => b.replied - a.replied || b.replyRate - a.replyRate || byName(a, b),
+      replies: (a, b) => b.engaged - a.engaged || b.replyRate - a.replyRate || byName(a, b),
       name: byName,
     };
     const z = ZOOMS.find((x) => x.id === zoom);
@@ -110,6 +110,7 @@ export function FirmsRanking() {
       started: started.length,
       firms: stats.length,
       replied: stats.filter((s) => s.replied > 0).length,
+      quiet: stats.reduce((n, s) => n + s.quiet, 0),
       calls: stats.reduce((n, s) => n + s.calls, 0),
       referrals: stats.reduce((n, s) => n + s.referrals, 0),
       chatted: stats.filter((s) => s.contacts.some(chatted)).length,
@@ -141,7 +142,7 @@ export function FirmsRanking() {
         {(
           [
             ["emailed", totals.started, `of ${totals.firms} with contacts · ${totals.people.emailed} people`],
-            ["replied", totals.replied, `${totals.people.replied} people · ${Math.round(overall * 100)}% of emails get a reply`],
+            ["replied", totals.replied, `${totals.people.replied} people · ${Math.round(overall * 100)}% of emails get a reply that stays engaged${totals.quiet ? ` · ${totals.quiet} went quiet` : ""}`],
             ["chatted", totals.chatted, `${totals.people.chatted} ${totals.people.chatted === 1 ? "person" : "people"} talked to or booked · ${totals.calls} calls had`],
             ["referral", totals.referralFirms, `${totals.referrals} referral${totals.referrals === 1 ? "" : "s"}`],
           ] as const
@@ -275,7 +276,8 @@ export function FirmsRanking() {
                         </td>
                         <td className="num px-2 py-2.5 text-right">{r.emailed}</td>
                         <td className="num px-2 py-2.5 text-right">
-                          {r.replied}
+                          <span title={r.quiet ? `${r.replied} replied; ${r.quiet} of them went quiet after your next email` : undefined}>{r.engaged}</span>
+                          {r.quiet > 0 && <span className="ml-1 text-[11.5px] text-muted">+{r.quiet} quiet</span>}
                           {r.emailed > 0 && <span className="ml-1 text-[11.5px] text-muted">({Math.round(r.replyRate * 100)}%)</span>}
                         </td>
                         <td className="num px-2 py-2.5 text-right">

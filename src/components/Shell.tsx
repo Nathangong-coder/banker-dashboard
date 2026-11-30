@@ -219,7 +219,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { ready: booted, move, finishMove } = useBoot();
   const mode = useSession((s) => s.mode);
   const ready = booted && mode !== "blocked";
-  const isPublic = PUBLIC_PATHS.includes(path);
+  const isPublic = PUBLIC_PATHS.includes(path) || path.startsWith("/welcome/");
   useSaveShortcut();
   const contacts = useStore((s) => s.contacts);
   const banks = useStore((s) => s.banks);
@@ -288,7 +288,7 @@ export function Shell({ children }: { children: ReactNode }) {
   );
   const badge = (href: string) => (href === "/todo" ? todoDue : href === "/followups" ? due : href === "/info-sessions" ? toReview : 0);
 
-  if (BARE_PATHS.includes(path))
+  if (BARE_PATHS.includes(path) || path.startsWith("/welcome/"))
     return (
       <>
         {children}

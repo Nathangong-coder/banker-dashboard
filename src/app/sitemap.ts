@@ -6,6 +6,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const pages: [string, number][] = [
     ["", 1],
     ["/welcome", 0.9],
+    ["/welcome/outreach", 0.8],
+    ["/welcome/followups", 0.8],
+    ["/welcome/coverage", 0.8],
+    ["/welcome/prep", 0.8],
+    ["/outreach", 0.6],
     ["/extension", 0.8],
     ["/extension/privacy", 0.5],
     ["/extension/support", 0.4],

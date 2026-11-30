@@ -51,6 +51,8 @@ export interface ExtensionFeatures {
   handshakeJobs?: boolean;
   /** LinkedIn people search (Outreach home; test build, its own Options switch). */
   linkedinPeople?: boolean;
+  /** "Let Coverage schedule my drafts in Gmail" (test build): Gmail's own Schedule send. */
+  gmailSchedule?: boolean;
 }
 
 export const useExtension = create<{
@@ -896,7 +898,7 @@ export function useExtensionBridge(ready: boolean) {
       if (!m || m.channel !== CHANNEL) return;
       if (m.kind === "stale") useExtension.setState({ stale: true });
       if (m.kind === "hello" && typeof m.version === "string")
-        useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true });
+        useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true, gmailSchedule: m.features?.gmailSchedule === true });
       if (m.kind !== "request" || typeof m.id !== "string" || typeof m.type !== "string") return;
       // peopleRun.ts imports this module too: its handlers are looked up now, not spread in at load (an import cycle).
       const handler = HANDLERS[m.type] ?? PEOPLE_HANDLERS[m.type];
