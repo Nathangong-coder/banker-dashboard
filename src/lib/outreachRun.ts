@@ -15,7 +15,7 @@ import { normalizeBody, normalizeSubject, withSignature } from "./emailFormat";
 import { ORIGINAL_BASE } from "./defaults";
 import { aiReady, googleClientId } from "./keys";
 import { addSmartMention } from "./mentionDrafts";
-import { gmailScheduledOverlap, queueSends, sendableDraft } from "./serverSync";
+import { gmailScheduledOverlap, queueSends, sendableDraft, syncServer } from "./serverSync";
 import { addToHandoff } from "./handoffActions";
 import { useExtension } from "./applyBridge";
 
@@ -209,7 +209,8 @@ export function gmailNotes(r: GmailResult): { ok?: string; info: string[]; err: 
 }
 
 /** Coverage sends them (automatic sending on, not Gmail mode), or they go on your "to schedule in Gmail" list. */
-export const sendModeOf = (s: Settings): "coverage" | "gmail" => (s.server?.email && s.sendMode !== "gmail" ? "coverage" : "gmail");
+/** Gmail's own Schedule send unless you picked "Coverage sends them" (owner, 2026-11-29: "native in Gmail"). */
+export const sendModeOf = (s: Settings): "coverage" | "gmail" => (s.server?.email && s.sendMode === "coverage" ? "coverage" : "gmail");
 
 /**
  * Schedule Gmail drafts (first emails or follow-ups) at each person's next slot in your send window. Gmail mode
@@ -268,4 +269,31 @@ export async function draftAndSchedule(ids: string[], opts: { allowSenior?: bool
     s.mode === "coverage" ? `Scheduled ${s.n}: Coverage sends each at a random time in your send window.` : s.note ?? `${s.n} on "To schedule in Gmail" with their times. Turn on the extension's "schedule my drafts in Gmail" to have them scheduled in Gmail itself.`,
   );
   return out;
+}
+
+/**
+ * Coverage's own queued sends → Gmail's Schedule send (owner, 2026-11-29: "scheduled send is still on Coverage vs
+ * native in Gmail"). Each keeps its time when that's still ahead (else the next slot), goes on the "To schedule in
+ * Gmail" list, and the extension schedules them in Gmail when its switch is on. Returns a line to show.
+ */
+export async function moveCoverageSendsToGmail(): Promise<string> {
+  const st = useStore.getState();
+  const queued = st.contacts.filter((c) => c.serverSend);
+  if (!queued.length) return "Nothing is queued in Coverage.";
+  const times = new Map(queued.map((c) => [c.id, c.serverSend!.sendAt]));
+  st.updateContacts(queued.map((c) => ({ id: c.id, patch: { serverSend: undefined } })));
+  await syncServer().catch(() => undefined);
+  const n = await addToHandoff(useStore.getState().contacts.filter((c) => times.has(c.id)));
+  const soon = Date.now() + 5 * 60_000;
+  const s2 = useStore.getState();
+  s2.updateContacts(
+    s2.contacts
+      .filter((c) => c.gmailSchedule?.state === "waiting" && times.has(c.id) && Date.parse(times.get(c.id)!) > soon)
+      .map((c) => ({ id: c.id, patch: { gmailSchedule: { ...c.gmailSchedule!, at: times.get(c.id)! } } })),
+  );
+  if (n && useExtension.getState().features.gmailSchedule) {
+    const { runGmailSchedule } = await import("./gmailScheduleRun");
+    return runGmailSchedule().catch((e) => `${n} moved to "To schedule in Gmail", but the extension couldn't schedule them: ${(e as Error).message}`);
+  }
+  return `${n} of ${queued.length} moved to "To schedule in Gmail" with their times. Turn on the extension's Gmail scheduling to put them in Gmail's Scheduled folder.`;
 }

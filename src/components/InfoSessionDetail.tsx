@@ -692,7 +692,7 @@ function ThankYous({ session, people }: { session: InfoSession; people: Contact[
   const [progress, setProgress] = useState<string | null>(null);
   const todo = useMemo(() => thankYouList(session, contacts), [session, contacts]);
   const ready = todo.filter((c) => emailVerified(c));
-  const auto = serverOn({ settings }) && settings.sendMode !== "gmail";
+  const auto = serverOn({ settings }) && settings.sendMode === "coverage";
   const choose = auto && timingOf(session) === "choose";
   const queued = people.filter((c) => c.serverSend && c.serverSend.step === 0).length;
   const sent = people.filter((c) => c.sentAt).length;

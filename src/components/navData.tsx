@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { BellRing, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -22,7 +22,14 @@ export type NavPage = { href: string; label: string; icon: ComponentType<{ class
 export type NavCategory = { label: string; icon: NavPage["icon"]; pages: NavPage[]; /** Other paths that belong here (record pages). */ also?: string[] };
 
 export const NAV: NavCategory[] = [
-  { label: "Home", icon: Home, pages: [{ href: "/", label: "Dashboard", icon: LayoutGrid, hint: "Tonight's list, this week's numbers" }] },
+  {
+    label: "Home",
+    icon: Home,
+    pages: [
+      { href: "/", label: "Dashboard", icon: LayoutGrid, hint: "Tonight's list, this week's numbers" },
+      { href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" },
+    ],
+  },
   {
     label: "Follow-ups",
     icon: IceCube,
@@ -51,6 +58,7 @@ export const NAV: NavCategory[] = [
       { href: "/outreach", label: "Outreach home", icon: Send, hint: "Banks missing people: find, draft and schedule in a few clicks" },
       { href: "/find", label: "Find people", icon: Search, hint: "Pick banks and who qualifies; Coverage searches LinkedIn in your browser" },
       { href: "/drafts", label: "Email drafts", icon: Mail, hint: "Write and send first emails" },
+      { href: "/outgoing", label: "Outgoing", icon: Inbox, hint: "Every email on its way out: drafts, scheduled in Gmail, sent" },
       { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails" },
     ],
   },

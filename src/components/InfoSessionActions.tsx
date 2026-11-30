@@ -667,7 +667,7 @@ export async function draftThankYous(sessionId: string, when: ThankYouWhen, onPr
   const made: { c: Contact; draftId: string }[] = [];
   let done = 0;
   // "yesterday" etc. as of when it goes out: tonight / a Gmail draft = today, next week = next Monday.
-  const later = when === "next_week" && serverOn(st0) && settings.sendMode !== "gmail";
+  const later = when === "next_week" && serverOn(st0) && settings.sendMode === "coverage";
   const extra = { session: sessionName(s), session_when: sessionWhenWord(s.start, later ? nextMonday() : new Date()) };
   for (const c of list) {
     try {
@@ -731,7 +731,7 @@ export async function draftThankYous(sessionId: string, when: ThankYouWhen, onPr
   }
 
   const st = useStore.getState();
-  const auto = serverOn(st) && st.settings.sendMode !== "gmail";
+  const auto = serverOn(st) && st.settings.sendMode === "coverage";
   if (!auto || !made.length) return { drafted: made.length, queued: 0, mode: "gmail", skipped, errors };
 
   const queuedAt = new Date().toISOString();
