@@ -86,7 +86,7 @@ export function applyTracking(states: Record<string, TrackStateWire>) {
     // A follow-up that went out by itself (Gmail Schedule send) moves the follow-up clock, not only the count.
     if (!r.repliedAt && le && r.outreachCount - 1 > c.followUps) p.lastTouchAt = le;
     if (!r.repliedAt && r.outreachCount > 1 && r.outreachCount - 1 > c.followUps) p.followUps = r.outreachCount - 1;
-    const aliases = r.aliases.filter((a) => a !== c.email.toLowerCase() && !(c.aliases ?? []).includes(a));
+    const aliases = r.aliases.filter((a) => a !== c.email.toLowerCase() && !(c.aliases ?? []).includes(a) && !c.notAliases?.includes(a));
     if (aliases.length) p.aliases = [...(c.aliases ?? []), ...aliases];
     // Intros (someone new cc'd): a suggestion each, unless you already recorded that person as their referral.
     const signals = [...(c.signals ?? [])];

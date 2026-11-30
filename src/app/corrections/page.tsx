@@ -14,19 +14,20 @@ import { SpecialtyPicker } from "@/components/RecruitingPlan";
 import { setFirmKind } from "@/components/useBankViews";
 import { OfficeFactsTable } from "@/components/OfficeFactsTable";
 import { ChatsTab, PeopleTab } from "@/components/CorrectionsPeople";
+import { AddressesTab, ReferralsTab } from "@/components/CorrectionsLinks";
 
 /**
  * Corrections (owner, 2026-11-21: "super manual… override any info that the program/AI automatically assumed"). Every
  * guess Coverage makes about a firm, a program or an office can be set by hand here, and what you set wins everywhere
  * (Process tracker, Bank coverage, the 9 PM text). Each change shows "set by you" with a way back to automatic.
  */
-type Tab = "people" | "chats" | "firms" | "programs" | "offices";
+type Tab = "people" | "addresses" | "referrals" | "chats" | "firms" | "programs" | "offices";
 const KIND_LABEL: Record<ProgramKind, string> = { sa: "Summer Analyst", insight: "Insight / early program", other: "Other" };
 const STARTER_TIER = new Map(STARTER_TARGETS.map((t) => [canonBank(t.name), t.tier]));
 
 function initialTab(): Tab {
   const t = new URLSearchParams(window.location.search).get("tab");
-  return t === "programs" || t === "offices" || t === "people" || t === "chats" ? t : "firms";
+  return t === "programs" || t === "offices" || t === "people" || t === "chats" || t === "addresses" || t === "referrals" ? t : "firms";
 }
 
 export default function CorrectionsPage() {
@@ -37,24 +38,23 @@ export default function CorrectionsPage() {
   };
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <PageHeader
-        title="Corrections"
-        sub="Fix anything Coverage guessed wrong. What you set here wins everywhere: the Process tracker, Bank coverage and the 9 PM text."
-        right={
-          <Segmented
-            value={tab}
-            onChange={setTab}
-            options={[
-              ["people", "People"],
-              ["chats", "Chats & calendar"],
-              ["firms", "Firms"],
-              ["programs", "Programs & applications"],
-              ["offices", "Offices"],
-            ]}
-          />
-        }
+      <PageHeader title="Corrections" sub="Fix anything Coverage guessed wrong. What you set here wins everywhere: the Process tracker, Bank coverage and the 9 PM text." />
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        options={[
+          ["people", "People"],
+          ["addresses", "Email addresses"],
+          ["referrals", "Referrals"],
+          ["chats", "Chats & calendar"],
+          ["firms", "Firms"],
+          ["programs", "Programs & applications"],
+          ["offices", "Offices"],
+        ]}
       />
       {tab === "people" && <PeopleTab />}
+      {tab === "addresses" && <AddressesTab />}
+      {tab === "referrals" && <ReferralsTab />}
       {tab === "chats" && <ChatsTab />}
       {tab === "firms" && <FirmsTab />}
       {tab === "programs" && <ProgramsTab />}

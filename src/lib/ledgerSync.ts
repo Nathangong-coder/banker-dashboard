@@ -74,7 +74,7 @@ export function syncLedgers(opts: { ids?: string[]; force?: boolean; max?: numbe
           lastOut: p.lastOut?.text !== undefined && msgAt(p.lastOut.id) ? { id: p.lastOut.id, at: msgAt(p.lastOut.id)!, text: p.lastOut.text } : undefined,
           otherPerson: otherPersonOnAddress(cur.name, cur.email, p.namesOnFile),
         };
-        useStore.getState().updateContact(cur.id, { ...ledgerPatch(cur, mail), ...(aliasesChanged(cur, b.aliases, p.aliases) ? { aliases: [...new Set([...b.aliases, ...p.aliases])] } : {}) });
+        useStore.getState().updateContact(cur.id, { ...ledgerPatch(cur, mail), ...(aliasesChanged(cur, b.aliases, p.aliases) ? { aliases: [...new Set([...b.aliases, ...p.aliases])].filter((a) => !cur.notAliases?.includes(a.toLowerCase())) } : {}) });
         n++;
       }
       // Out of time on the server: the rest wait for the next run.

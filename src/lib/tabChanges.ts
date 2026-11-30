@@ -79,7 +79,7 @@ function styleRows(snaps: SheetSnapshot[], rowStyles: SheetOps["rowStyles"]) {
  * the cell patches for new tabs / OVERVIEW rows separately (`planPatches`, applied as grid edits so contacts sync),
  * what changed, and whether anything did.
  */
-export function computeTabChanges(input: TabState, banks: { name: string; tier?: string; hidden?: boolean; applied?: Application[] }[], skip: string[] = []) {
+export function computeTabChanges(input: TabState, banks: { name: string; tier?: string; hidden?: boolean; applied?: Application[]; unknown?: boolean }[], skip: string[] = []) {
   const ops = opsOf(structuredClone(input.ops));
   const st = { snaps: input.snapshots, patches: input.patches, contacts: input.contacts };
   const blank = (name: string, from: string) => {

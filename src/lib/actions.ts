@@ -15,6 +15,7 @@ import { computeTabChanges, describeTabChanges, type TabChanges } from "./tabCha
 import { planBankTabs } from "./bankTabs";
 import { EMPTY_OPS, opsOf } from "./sheetOps";
 import { buildCoverage } from "./coverage";
+import { isBankFirm } from "./processTracker";
 import type { EnrichResult } from "@/app/api/enrich/route";
 import type { CellRef, Contact, Prospect, Region, SheetSnapshot } from "./types";
 
@@ -62,7 +63,7 @@ function listedBanks() {
     coverage: { ...s.coverage, plan: undefined, includeStarter: false },
     banks: s.banks,
     followUp: s.settings.followUp,
-  }).map((r) => ({ name: r.name, tier: r.tier, hidden: r.bucket === "hidden", applied: r.applied }));
+  }).map((r) => ({ name: r.name, tier: r.tier, hidden: r.bucket === "hidden", applied: r.applied, unknown: !isBankFirm(r, s.coverage) && !r.applied?.length }));
 }
 
 /** Banks on the coverage list with no tab that won't get one automatically, and why (for the Spreadsheet page). */

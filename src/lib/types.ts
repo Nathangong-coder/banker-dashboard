@@ -167,6 +167,8 @@ export interface Contact {
   referredBy?: { contactId?: string; name: string; at: string };
   /** Other addresses they've written from (learned by the server's Gmail tracking: Isaiah iestrella@ → IDeLaCruz@). */
   aliases?: string[];
+  /** Addresses you said aren't theirs (Corrections → Email addresses): never learned as an alias again. */
+  notAliases?: string[];
   /** What their replies said, found in Gmail (lib/replyTracking.ts + api/replies/classify): suggestions to confirm. */
   signals?: ReplySignal[];
   /**

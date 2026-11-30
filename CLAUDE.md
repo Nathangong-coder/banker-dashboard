@@ -278,6 +278,12 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   (Coverage → `cancelSend`, waiting → `removeFromHandoff`, Gmail-scheduled → Gmail's Scheduled folder: the API can't
   cancel those), `SendModeSwitch compact` in the header. `draftAndSchedule` names who it can't schedule and why
   (`whyNotSchedulable`).
+- **Corrections part 2 (owner, 2026-11-29):** tabs Email addresses (`components/CorrectionsLinks.tsx#AddressesTab`:
+  main + aliases with sources, Make main, Not theirs → `contact.notAliases`, which `referrals.ts#applyTracking` and
+  `ledgerSync` never re-learn) and Referrals (`ReferralsTab`: who referred you with `referral.source`, Not a referral,
+  add one by hand, change `referredBy`). **Bank tabs only for known banks:** `actions.ts#listedBanks` marks a firm
+  `unknown` unless `isBankFirm` (tier / known / added / marked a bank) or it has applications; `planBankTabs` skips it
+  ("not a known bank"). A test contact's made-up firm "Sharma" (an off-sheet address's domain word) had got a tab.
 - **Analytics + AI usage (owner, 2026-11-29):** `/analytics` (Home): Outreach (`lib/analytics.ts`: `funnel`,
   `weekly`, `rateBy` over `segments.ts#dimensionOf` / `segmentOf`, engaged vs quiet, open rate from
   `firstEmailOpens`), Email opens (`trackingKpis`), AI usage. Usage: `server/ai.ts#counting` wraps every model in

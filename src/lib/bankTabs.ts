@@ -26,7 +26,9 @@ export const isPrivateEquity = (tier?: string) => tier === "Private Equity";
 
 type Patch = { v: string; link?: string };
 type Patches = Record<string, Record<string, Patch>>;
-type Bank = { name: string; tier?: string; hidden?: boolean; applied?: Application[] };
+/** `unknown`: a firm only a contact names, with no tier, not added by you, not a known bank (a test contact made
+ * "Sharma" a bank tab, owner 2026-11-29). It gets no tab until you add it on Bank coverage or mark it a bank. */
+type Bank = { name: string; tier?: string; hidden?: boolean; applied?: Application[]; unknown?: boolean };
 
 const TRACKER = /application tracker/i;
 const NON_BANK_TAB = /^(sheet\d*|overview|coverage|wall street|active bay|apps?\b.*|app \(.*|prospects)$/i;
@@ -286,6 +288,7 @@ export function planBankTabs(args: { snaps: SheetSnapshot[]; tables: ContactTabl
     else if (isPrivateEquity(b.tier)) plan.skipped.push({ bank: b.name, why: "private equity" });
     else if (b.tier && !IB_TIERS.includes(b.tier)) plan.skipped.push({ bank: b.name, why: `tier "${b.tier}"` });
     else if (skip.has(k)) plan.skipped.push({ bank: b.name, why: "its new tab was undone" });
+    else if (b.unknown) plan.skipped.push({ bank: b.name, why: "not a known bank (add it on Bank coverage, or mark it a bank in Corrections → Firms)" });
     else missing.push(b);
   }
   const tpl = templateTab(snaps, tables);
