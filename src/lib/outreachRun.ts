@@ -7,6 +7,7 @@ import { notePixelDraft, pixelFor, trackedKindOf } from "./trackingActions";
 import { fillPlaceholders, hasAiSlots, missingFacts, missingPlaceholders, ruleAssign, AI_SLOT } from "./template";
 import { EMAIL_FONTS, type Contact, type RequiredFact, type Settings, type Template } from "./types";
 import { pool } from "./util";
+import { pendingFollowUpDraft } from "./followups";
 import { assignTrial, pickBase, pickVariant, trialTally, usageTally } from "./experiments";
 import { assignOutreachArms, composeOutreach, emailVerified, rulesOf, settleOutreachArms } from "./outreach";
 import { vpPlusWarning } from "./seniority";
@@ -244,6 +245,12 @@ export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: 
  */
 export async function draftAndSchedule(ids: string[], opts: { allowSenior?: boolean } = {}): Promise<{ ok: string[]; info: string[]; err: string[]; needs: Needs[] }> {
   const out = { ok: [] as string[], info: [] as string[], err: [] as string[], needs: [] as Needs[] };
+  // Say who can't be scheduled and why, instead of skipping them silently.
+  const st0 = useStore.getState();
+  const blocked = st0.contacts.filter((c) => ids.includes(c.id)).map((c) => ({ c, why: whyNotSchedulable(c, st0.settings, opts.allowSenior) })).filter((x) => x.why);
+  if (blocked.length) out.err.push(`Can't schedule ${blocked.map((x) => `${x.c.name} (${x.why})`).slice(0, 4).join("; ")}${blocked.length > 4 ? ` and ${blocked.length - 4} more` : ""}.`);
+  ids = ids.filter((id) => !blocked.some((x) => x.c.id === id));
+  if (!ids.length) return out;
   const toDraft = useStore.getState().contacts.filter((c) => ids.includes(c.id) && !c.draft && !c.sentAt).map((c) => c.id);
   if (toDraft.length) {
     const d = await draftFirstEmails(toDraft, opts);
@@ -296,4 +303,18 @@ export async function moveCoverageSendsToGmail(): Promise<string> {
     return runGmailSchedule().catch((e) => `${n} moved to "To schedule in Gmail", but the extension couldn't schedule them: ${(e as Error).message}`);
   }
   return `${n} of ${queued.length} moved to "To schedule in Gmail" with their times. Turn on the extension's Gmail scheduling to put them in Gmail's Scheduled folder.`;
+}
+
+/**
+ * Why this person can't get a first email scheduled, in words (owner, 2026-11-29: "can't schedule send some emails";
+ * the steps used to skip people silently). Undefined = nothing stops it.
+ */
+export function whyNotSchedulable(c: Contact, s: Settings, allowSenior = false): string | undefined {
+  if (c.status === "ignored") return "marked as moved on";
+  if (c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "scheduled") return "already scheduled (see Outgoing)";
+  if (c.sentAt && !pendingFollowUpDraft(c)) return `already emailed${c.sentAt ? ` on ${new Date(c.sentAt).toLocaleDateString("en-US", { month: "numeric", day: "numeric" })}` : ""}: their next email is a follow-up (Cold outreach)`;
+  if (!c.email) return "no email address";
+  if (!emailVerified(c)) return `email not verified (${c.emailSource ?? "unknown source"}): confirm it on their page`;
+  if (seniorBlocked(c, s, allowSenior)) return "VP or above without a shared tie (your rule): tick Include VP+";
+  return undefined;
 }

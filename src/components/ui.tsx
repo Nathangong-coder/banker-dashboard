@@ -6,7 +6,7 @@ import Link from "./Link";
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { ALL_PAGES, categoryOf, isActive } from "./navData";
+import { ALL_PAGES, isActive } from "./navData";
 import { cn } from "@/lib/util";
 import { STATUS_LABEL, type Status } from "@/lib/types";
 
@@ -72,21 +72,20 @@ export function CardHeader({ title, sub, right }: { title: ReactNode; sub?: Reac
 export function PageHeader({ title, sub, right }: { title: string; sub?: ReactNode; right?: ReactNode }) {
   const path = usePathname() ?? "";
   const page = [...ALL_PAGES].sort((x, y) => y.href.length - x.href.length).find((p) => isActive(p.href, path));
-  const cat = categoryOf(path);
   const Icon = page?.icon;
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel px-4 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-      <div className="flex min-w-0 items-center gap-3">
+    // One row (owner, 2026-11-29): icon, title, actions. No category eyebrow, no sentence under the title (`sub` is
+    // kept as the title's tooltip so nothing is lost).
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel px-4 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+      <div className="flex min-w-0 items-center gap-2.5">
         {Icon && (
-          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-brass-strong text-white" aria-hidden="true">
-            <Icon className="size-5" />
+          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-brass-soft text-brass-ink" aria-hidden="true">
+            <Icon className="size-[18px]" />
           </span>
         )}
-        <div className="min-w-0">
-          {page && <div className="text-[12px] leading-tight text-muted">{cat?.label ?? "You"}</div>}
-          <h1 className="text-[18px] leading-tight font-bold text-ink">{title}</h1>
-          {sub && <p className="mt-0.5 max-w-3xl text-[12px] text-muted">{sub}</p>}
-        </div>
+        <h1 className="truncate text-[18px] leading-tight font-bold text-ink" title={typeof sub === "string" ? sub : undefined}>
+          {title}
+        </h1>
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
     </div>

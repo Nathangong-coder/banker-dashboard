@@ -116,7 +116,7 @@ export function AutoSendCard() {
  * Who sends the drafts made here: Coverage (the server, at each person's slot) or you, with Gmail's Schedule send.
  * Gmail's API has no Schedule send, so the Gmail option means: drafts land in Gmail and you schedule each one there.
  */
-export function SendModeSwitch({ onAuto }: { onAuto: () => void }) {
+export function SendModeSwitch({ onAuto, compact }: { onAuto: () => void; compact?: boolean }) {
   const connected = useStore((s) => !!s.settings.server?.email);
   const mode = useStore((s) => s.settings.sendMode);
   const setSettings = useStore((s) => s.setSettings);
@@ -130,6 +130,14 @@ export function SendModeSwitch({ onAuto }: { onAuto: () => void }) {
       {label}
     </button>
   );
+  // Outgoing's header (owner, 2026-11-29: "choose how I send emails" there): just the choice.
+  if (compact)
+    return (
+      <div className="inline-flex rounded-md border border-line-2 bg-panel p-0.5" role="group" aria-label="How emails go out" title="Gmail = Gmail's own Schedule send (the extension does the clicking). Coverage = sent by Coverage's server.">
+        {opt("gmail", "Gmail schedules")}
+        {opt("coverage", "Coverage sends")}
+      </div>
+    );
   return (
     <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
       <span className="text-muted">Drafts go out by</span>

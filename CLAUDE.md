@@ -268,6 +268,16 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   Schedule send" (`moveCoverageSendsToGmail`, keeps future times). Person page = `components/PersonEmail.tsx` (edit
   subject / body, Put in Gmail, Schedule in Gmail, Discard; a Gmail-scheduled email is read-only: edit in Gmail).
   Switching modes doesn't cancel sends already queued (they keep their Cancel button under Scheduled).
+- **Headers = one row (owner, 2026-11-29: "remove the eyebrow text below sections, simplify"; HubSpot-style):**
+  `ObjectHeader` / `PageHeader` / `RecordHeader` show icon (soft tile) + title + actions only; `eyebrow`, `meta`, `sub`
+  are accepted but not shown (`sub` = the title's tooltip, `eyebrow` = the record icon's label). Put real controls in
+  `actions` / `controls`, never a sentence. Find people = setup steps (Companies → Who qualifies → Search hooks →
+  Checks with the LinkedIn warning → Review; `settings.findPeople` saved on Run) → "Use your last settings?" next time
+  → Running (progress bar: searches 80% / profile checks 20%, live feed of the last 12 results). No extension →
+  "Search Google instead" = `/find?classic=1&banks=…` (FindSwitch reads the query). Outgoing: Cancel per row
+  (Coverage → `cancelSend`, waiting → `removeFromHandoff`, Gmail-scheduled → Gmail's Scheduled folder: the API can't
+  cancel those), `SendModeSwitch compact` in the header. `draftAndSchedule` names who it can't schedule and why
+  (`whyNotSchedulable`).
 - **Analytics + AI usage (owner, 2026-11-29):** `/analytics` (Home): Outreach (`lib/analytics.ts`: `funnel`,
   `weekly`, `rateBy` over `segments.ts#dimensionOf` / `segmentOf`, engaged vs quiet, open rate from
   `firstEmailOpens`), Email opens (`trackingKpis`), AI usage. Usage: `server/ai.ts#counting` wraps every model in

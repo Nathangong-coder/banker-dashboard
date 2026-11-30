@@ -10,10 +10,8 @@ import { cn } from "@/lib/util";
  */
 export function ObjectHeader({
   icon,
-  eyebrow,
   title,
   actions,
-  meta,
   controls,
 }: {
   icon: ReactNode;
@@ -25,25 +23,24 @@ export function ObjectHeader({
   controls?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-line bg-panel px-4 pt-3 pb-3 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-brass-strong text-white" aria-hidden="true">
+    // One row, HubSpot-style (owner, 2026-11-29: "remove the text below section titles, simplify as much as
+    // possible"): icon, title, actions. `eyebrow` and `meta` are accepted but not shown; `controls` (filters, view
+    // switches) are tools, so they stay.
+    <div className="rounded-lg border border-line bg-panel px-4 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-brass-soft text-brass-ink [&_svg]:size-[18px]" aria-hidden="true">
             {icon}
           </span>
-          <div className="min-w-0">
-            {eyebrow && <div className="text-[12px] leading-tight text-muted">{eyebrow}</div>}
-            <div className="text-[18px] leading-tight font-bold text-ink">{title}</div>
+          <h1 className="truncate text-[18px] leading-tight font-bold text-ink">{title}</h1>
+        </div>
+        {(actions || controls) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {controls}
+            {actions}
           </div>
-        </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        )}
       </div>
-      {(meta || controls) && (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 text-[12px] text-muted">{meta}</div>
-          {controls && <div className="flex flex-wrap items-center gap-2">{controls}</div>}
-        </div>
-      )}
     </div>
   );
 }
@@ -160,6 +157,7 @@ export function RecordHeader({
   children,
 }: {
   icon: ReactNode;
+  /** The object type ("Person", "Bank"): read by screen readers, not shown (owner, 2026-11-29: no eyebrows). */
   eyebrow: ReactNode;
   title: ReactNode;
   actions?: ReactNode;
@@ -171,11 +169,10 @@ export function RecordHeader({
       <div className="px-4 pt-3 pb-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-brass-strong text-white" aria-hidden="true">
+            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-brass-soft text-brass-ink" role="img" aria-label={typeof eyebrow === "string" ? eyebrow : undefined}>
               {icon}
             </span>
             <div className="min-w-0">
-              <div className="text-[12px] leading-tight text-muted">{eyebrow}</div>
               <h1 className="truncate text-[20px] leading-tight font-bold text-ink">{title}</h1>
             </div>
           </div>

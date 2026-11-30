@@ -1,8 +1,8 @@
 "use client";
 
 import { Suspense, useMemo, useState, useSyncExternalStore } from "react";
-import { useSearchParams } from "next/navigation";
-import { Check, ExternalLink, Search, Square, UserPlus, X } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { AlertTriangle, Check, ExternalLink, RotateCcw, Search, Square, UserPlus, X } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
 import { Badge, Button, Card, Empty, Input, Switch, toast } from "@/components/ui";
@@ -14,18 +14,27 @@ import { useExtension } from "@/lib/applyBridge";
 import { rulesOf } from "@/lib/outreach";
 import { boardInputs, outreachBoard, starsOf, type BoardRow } from "@/lib/outreachBoard";
 import { SENIORITY_LABEL, searchHooksOf, type Seniority } from "@/lib/peopleSearch";
-import { addChecked, startSearch, stopPeopleSearch, usePeopleRun, type RunPerson } from "@/lib/peopleRun";
+import { addChecked, startSearch, stopPeopleSearch, usePeopleRun, type RunOptions, type RunPerson } from "@/lib/peopleRun";
 
 /**
- * Find people (owner, 2026-11-28: "super buggy… using Serper to scrape LinkedIn results then AI to filter is a very
- * bad idea"; "interactive: a moving panel when you choose companies, who qualifies as toggle switches, not a text box,
- * not Google queries; run = intelligent search in a headless LinkedIn browser, with a 'Coverage is running' warning").
- * Left: companies (ranked like the Outreach home). Middle: one panel per company you pick, sliding in, with its
- * offices and how many people each still needs. Right: who qualifies, as switches. Run = lib/peopleRun.ts through the
- * extension (LinkedIn's own Company / School filters, rules not AI, each match checked on their profile). A LinkedIn
- * capture from the extension or bookmarklet (#li=…) still opens the classic review screen (components/FindClassic).
+ * Find people (owner, 2026-11-28/29). First time: a short setup, one step at a time (companies → who qualifies →
+ * search hooks → checks → review). After that: "Use your last settings?" (`settings.findPeople`, synced). Running:
+ * a progress bar and a live feed of who was found, then the results. The search itself is lib/peopleRun.ts through
+ * the extension (LinkedIn's Company / School filters, rules not AI, each match checked on their profile). Without
+ * the extension's LinkedIn people search, the old Google search is offered with a warning (components/FindClassic),
+ * which also handles LinkedIn captures (#li=…) and ?classic=1.
  */
 export default function FindPage() {
+  return (
+    <Suspense>
+      <FindSwitch />
+    </Suspense>
+  );
+}
+
+/** Classic page for LinkedIn captures (#li=…) and the Google fallback (?classic=1); the new one otherwise. */
+function FindSwitch() {
+  const params = useSearchParams();
   const hash = useSyncExternalStore(
     (cb) => {
       window.addEventListener("hashchange", cb);
@@ -34,19 +43,19 @@ export default function FindPage() {
     () => window.location.hash,
     () => "",
   );
-  if (hash.startsWith("#li=")) return <FindClassic />;
-  return (
-    <Suspense>
-      <FindInner />
-    </Suspense>
-  );
+  if (hash.startsWith("#li=") || params.get("classic") === "1") return <FindClassic />;
+  return <FindInner />;
 }
 
-type Pick = { offices: Record<string, number> };
+type Picked = Map<string, Record<string, number>>;
+type Stage = "ask" | "setup" | "run";
 const LEVELS: Seniority[] = ["intern", "analyst", "associate", "vp"];
+const STEPS = ["Companies", "Who qualifies", "Search hooks", "Checks", "Review"] as const;
+const DEFAULT_OPTS: RunOptions = { levels: ["analyst", "associate"], verify: true, findEmails: true };
 
 function FindInner() {
   const params = useSearchParams();
+  const router = useRouter();
   const contacts = useStore((s) => s.contacts);
   const tables = useStore((s) => s.tables);
   const targets = useStore((s) => s.targets);
@@ -63,18 +72,228 @@ function FindInner() {
     [contacts, tables, targets, coverage, banks, settings],
   );
   const byKey = useMemo(() => new Map(board.map((r) => [r.key, r])), [board]);
+  const saved = settings.findPeople;
 
-  // Companies picked, each with its offices and how many to find there. ?banks=A|B (from Bank coverage) pre-picks.
-  const [picked, setPicked] = useState<Map<string, Pick>>(() => {
-    const m = new Map<string, Pick>();
-    for (const name of (params.get("banks") ?? "").split("|").filter(Boolean)) {
-      const r = board.find((x) => x.key === canonBank(name));
-      if (r) m.set(r.key, defaultPick(r));
-    }
-    return m;
+  // ?banks=A|B (Bank coverage, Outreach) picks those; else your last setup.
+  const [picked, setPicked] = useState<Picked>(() => {
+    const fromUrl = (params.get("banks") ?? "").split("|").filter(Boolean);
+    if (fromUrl.length) return new Map(board.filter((r) => fromUrl.some((n) => canonBank(n) === r.key)).map((r) => [r.key, defaultPick(r)]));
+    return new Map(Object.entries(saved?.banks ?? {}).filter(([k]) => byKey.has(k)));
   });
+  const [opts, setOpts] = useState<RunOptions>(() => (saved ? { levels: saved.levels, verify: saved.verify, findEmails: saved.findEmails, watch: saved.watch } : DEFAULT_OPTS));
+  const [stage, setStage] = useState<Stage>(() => (run.running || run.results.length ? "run" : saved && !params.get("banks") ? "ask" : "setup"));
+  const [step, setStep] = useState(0);
+
+  const hooks = searchHooksOf(settings, rulesOf(settings));
+  const hooksOn = hooks.filter((h) => h.on);
+  const chosen = [...picked.entries()].map(([key, offices]) => ({ r: byKey.get(key), offices })).filter((x): x is { r: BoardRow; offices: Record<string, number> } => !!x.r);
+  const people = chosen.reduce((n, x) => n + Object.values(x.offices).reduce((a, b) => a + b, 0), 0);
+  const offices = chosen.reduce((n, x) => n + Object.values(x.offices).filter((v) => v > 0).length, 0);
+  const valid = [people > 0, opts.levels.length > 0, hooksOn.length > 0, true, people > 0 && opts.levels.length > 0 && hooksOn.length > 0];
+
+  const go = async () => {
+    setSettings((s) => ({ ...s, findPeople: { banks: Object.fromEntries(picked), levels: opts.levels, verify: opts.verify, findEmails: opts.findEmails, watch: opts.watch, at: new Date().toISOString() } }));
+    if (!linkedinOn) {
+      router.push(`/find?classic=1&banks=${encodeURIComponent(chosen.map((x) => x.r.bank).join("|"))}`);
+      return;
+    }
+    try {
+      await startSearch(
+        chosen.map(({ r, offices: o }) => ({ bank: r.bank, offices: r.offices.map((x) => ({ office: x.office, team: x.team, need: o[x.office] ?? 0 })) })),
+        opts,
+      );
+      setStage("run");
+    } catch (e) {
+      toast.err((e as Error).message);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <ObjectHeader
+        icon={<Search />}
+        title="Find people"
+        actions={
+          stage !== "setup" && !run.running ? (
+            <Button
+              icon={<RotateCcw className="size-4" />}
+              onClick={() => {
+                setStep(0);
+                setStage("setup");
+              }}
+            >
+              {stage === "run" ? "New search" : "Change settings"}
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {stage === "ask" && saved && (
+        <Card className="panel-in mx-auto max-w-2xl p-5">
+          <h2 className="text-[16px] font-semibold">Use your last settings?</h2>
+          <dl className="mt-3 grid grid-cols-[120px_minmax(0,1fr)] gap-y-1.5 text-[13px]">
+            <dt className="text-muted">Companies</dt>
+            <dd>
+              {chosen.length ? chosen.map((x) => x.r.bank).slice(0, 6).join(", ") : "None of them still need people"}
+              {chosen.length > 6 ? ` +${chosen.length - 6}` : ""} <span className="text-muted">({people} people)</span>
+            </dd>
+            <dt className="text-muted">Levels</dt>
+            <dd>{opts.levels.map((l) => SENIORITY_LABEL[l]).join(", ")}</dd>
+            <dt className="text-muted">Search hooks</dt>
+            <dd>{hooksOn.map((h) => h.label).join(", ") || "None on"}</dd>
+            <dt className="text-muted">Checks</dt>
+            <dd>{[opts.verify && "verify on their profile", opts.findEmails && "find emails"].filter(Boolean).join(", ") || "None"}</dd>
+          </dl>
+          {!linkedinOn && <LinkedInWarning extVersion={extVersion} />}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="primary" icon={<Search className="size-4" />} disabled={!valid[4]} onClick={() => void go()}>
+              Run with these
+            </Button>
+            <Button
+              onClick={() => {
+                setStep(0);
+                setStage("setup");
+              }}
+            >
+              Change settings
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {stage === "setup" && (
+        <Card>
+          {/* The steps */}
+          <ol className="flex flex-wrap border-b border-line">
+            {STEPS.map((label, i) => (
+              <li key={label} className="min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => (i <= step || valid.slice(0, i).every(Boolean)) && setStep(i)}
+                  aria-current={i === step ? "step" : undefined}
+                  className={cn("-mb-px flex w-full items-center gap-2 border-b-[3px] px-3 py-2.5 text-left text-[13px]", i === step ? "border-brass-strong font-semibold" : "border-transparent text-ink-2 hover:bg-subtle")}
+                >
+                  <span className={cn("num grid size-5 shrink-0 place-items-center rounded-full text-[11px]", i < step ? "bg-brass-strong text-white" : i === step ? "bg-brass-soft text-brass-ink" : "bg-hover text-muted")}>
+                    {i < step ? <Check className="size-3" /> : i + 1}
+                  </span>
+                  <span className="truncate">{label}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          <div key={step} className="panel-in p-4">
+            {step === 0 && <Companies board={board} picked={picked} setPicked={setPicked} byKey={byKey} />}
+            {step === 1 && (
+              <Question title="Who should Coverage look for?" hint="Your rule is VPs and below; directors and up are always left out.">
+                {LEVELS.map((l) => (
+                  <Switch key={l} label={SENIORITY_LABEL[l]} checked={opts.levels.includes(l)} onChange={(on) => setOpts({ ...opts, levels: on ? [...opts.levels, l] : opts.levels.filter((x) => x !== l) })} />
+                ))}
+              </Question>
+            )}
+            {step === 2 && (
+              <Question title="What do you have in common with them?" hint="Each hook that's on is one LinkedIn search per office, in this order. Schools go in LinkedIn's School filter.">
+                {hooks.map((h) => (
+                  <Switch
+                    key={h.id}
+                    label={h.label}
+                    hint={h.keywords || "Anyone at the bank"}
+                    checked={h.on}
+                    onChange={(on) => setSettings((s) => ({ ...s, outreach: { ...rulesOf(s), searchHooks: searchHooksOf(s, rulesOf(s)).map((x) => (x.id === h.id ? { ...x, on } : x)) } }))}
+                  />
+                ))}
+                <Link href="/settings?tab=email&sub=search" className="mt-2 inline-block text-[12px] text-brass-ink hover:underline">
+                  Reorder, rename or add hooks →
+                </Link>
+              </Question>
+            )}
+            {step === 3 && (
+              <Question title="How careful should it be?">
+                <Switch label="Verify on their profile" hint="Only adds people whose LinkedIn Experience says they work there now (slower, but no ex-employees)" checked={opts.verify} onChange={(verify) => setOpts({ ...opts, verify })} />
+                <Switch label="Then find their emails" hint="Apollo / Hunter, for the people added" checked={opts.findEmails} onChange={(findEmails) => setOpts({ ...opts, findEmails })} />
+                <Switch label="Show the LinkedIn tab" hint="Watch it work (it runs on its own either way)" checked={!!opts.watch} onChange={(watch) => setOpts({ ...opts, watch })} />
+                <div className="mt-3">{linkedinOn ? <p className="flex items-center gap-1.5 text-[12px] text-green"><Check className="size-3.5" /> LinkedIn people search is on.</p> : <LinkedInWarning extVersion={extVersion} />}</div>
+              </Question>
+            )}
+            {step === 4 && (
+              <Question title="Ready">
+                <ul className="space-y-1 text-[13px]">
+                  <li>
+                    <b>{people}</b> people across <b>{offices}</b> office{offices === 1 ? "" : "s"} at {chosen.map((x) => x.r.bank).join(", ") || "no companies yet"}
+                  </li>
+                  <li>{opts.levels.map((l) => SENIORITY_LABEL[l]).join(", ") || "No levels picked"}</li>
+                  <li>
+                    About {offices * hooksOn.length} LinkedIn searches ({hooksOn.map((h) => h.label).join(", ")})
+                    {offices * hooksOn.length > 60 && <span className="text-amber"> · more than the 60 a day it does: it stops at 60 and you run it again tomorrow (offices that fill up early are skipped)</span>}
+                  </li>
+                  <li>{opts.verify ? "Each match checked on their profile before it's added" : "Added straight from the search results"}</li>
+                </ul>
+                {!linkedinOn && <LinkedInWarning extVersion={extVersion} />}
+              </Question>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between border-t border-line px-4 py-2.5">
+            <Button variant="ghost" disabled={step === 0} onClick={() => setStep(step - 1)}>
+              Back
+            </Button>
+            <span className="text-[12px] text-muted">{!valid[step] && (step === 0 ? "Pick at least one company" : step === 1 ? "Pick at least one level" : step === 2 ? "Turn on at least one hook" : "")}</span>
+            {step < STEPS.length - 1 ? (
+              <Button variant="primary" disabled={!valid[step]} onClick={() => setStep(step + 1)}>
+                Next
+              </Button>
+            ) : (
+              <Button variant="primary" icon={<Search className="size-4" />} disabled={!valid[4]} onClick={() => void go()}>
+                {linkedinOn ? `Find ${people} people` : "Search Google instead"}
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {stage === "run" && <Running />}
+      {stage === "run" && <Results results={run.results} running={run.running} added={run.added} />}
+    </div>
+  );
+}
+
+function defaultPick(r: BoardRow): Record<string, number> {
+  return Object.fromEntries(r.offices.map((o) => [o.office, o.missing]));
+}
+
+function Question({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="mx-auto max-w-xl">
+      <h2 className="text-[16px] font-semibold">{title}</h2>
+      {hint && <p className="mt-0.5 text-[12px] text-muted">{hint}</p>}
+      <div className="mt-3 divide-y divide-line">{children}</div>
+    </div>
+  );
+}
+
+function LinkedInWarning({ extVersion }: { extVersion?: string }) {
+  return (
+    <div className="mt-3 rounded border border-amber/30 bg-amber-soft p-3 text-[12.5px] text-ink-2">
+      <div className="flex items-center gap-1.5 font-semibold text-ink">
+        <AlertTriangle className="size-4 text-amber" /> Turn on LinkedIn people search
+      </div>
+      <p className="mt-1">Without it, Coverage can only search Google, whose results are often out of date or the wrong person (someone who left the bank, a different office).</p>
+      <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+        {!extVersion && <li>Install the Coverage extension (test build, 1.22.0 or later).</li>}
+        <li>In its Options, turn on “LinkedIn people search”.</li>
+        <li>Stay signed in to LinkedIn in this browser, then reload this tab.</li>
+      </ol>
+      <p className="mt-1 text-muted">It searches LinkedIn the way you would and never connects with or messages anyone. LinkedIn forbids automated use, so it&apos;s at your own risk.</p>
+    </div>
+  );
+}
+
+/* ---------------- step 1: companies ---------------- */
+
+function Companies({ board, picked, setPicked, byKey }: { board: BoardRow[]; picked: Picked; setPicked: (f: (m: Picked) => Picked) => void; byKey: Map<string, BoardRow> }) {
   const [q, setQ] = useState("");
-  const toggleBank = (r: BoardRow) =>
+  const list = board.filter((r) => !q.trim() || r.bank.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (r: BoardRow) =>
     setPicked((m) => {
       const n = new Map(m);
       if (n.has(r.key)) n.delete(r.key);
@@ -85,141 +304,57 @@ function FindInner() {
     setPicked((m) => {
       const n = new Map(m);
       const p = n.get(key);
-      if (p) n.set(key, { offices: { ...p.offices, [office]: Math.max(0, Math.min(5, need)) } });
+      if (p) n.set(key, { ...p, [office]: Math.max(0, Math.min(5, need)) });
       return n;
     });
-
-  // Who qualifies (kept for the session in the run store; hooks are saved to Settings).
-  const opts = run.opts;
-  const setOpts = (p: Partial<typeof opts>) => run.set({ opts: { ...opts, ...p } });
-  const rules = rulesOf(settings);
-  const hooks = searchHooksOf(settings, rules);
-  const setHook = (id: string, on: boolean) => setSettings((s) => ({ ...s, outreach: { ...rulesOf(s), searchHooks: searchHooksOf(s, rulesOf(s)).map((h) => (h.id === id ? { ...h, on } : h)) } }));
-
-  const list = board.filter((r) => !q.trim() || r.bank.toLowerCase().includes(q.trim().toLowerCase()));
-  const chosen = [...picked.entries()].map(([key, p]) => ({ r: byKey.get(key), p })).filter((x): x is { r: BoardRow; p: Pick } => !!x.r);
-  const offices = chosen.reduce((n, x) => n + Object.values(x.p.offices).filter((v) => v > 0).length, 0);
-  const people = chosen.reduce((n, x) => n + Object.values(x.p.offices).reduce((a, b) => a + b, 0), 0);
-  const searches = offices * hooks.filter((h) => h.on).length;
-
-  const go = async () => {
-    try {
-      const n = await startSearch(
-        chosen.map(({ r, p }) => ({ bank: r.bank, offices: r.offices.map((o) => ({ office: o.office, team: o.team, need: p.offices[o.office] ?? 0 })) })),
-        opts,
-      );
-      toast.ok(`Running ${n} LinkedIn searches in a background tab.`);
-    } catch (e) {
-      toast.err((e as Error).message);
-    }
-  };
-
-  const quick = (f: (r: BoardRow) => boolean) => setPicked(new Map(board.filter(f).map((r) => [r.key, defaultPick(r)])));
-
+  const quick = (f: (r: BoardRow) => boolean) => setPicked(() => new Map(board.filter(f).map((r) => [r.key, defaultPick(r)])));
   return (
-    <div className="space-y-3">
-      <ObjectHeader
-        icon={<Search className="size-[18px]" />}
-        title="Find people"
-        actions={
-          <Button variant="primary" icon={<Search className="size-4" />} disabled={!linkedinOn || !people || run.running} onClick={() => void go()}>
-            {run.running ? "Running…" : `Find ${people || ""} people`}
-          </Button>
-        }
-        meta={
-          <>
-            {chosen.length} compan{chosen.length === 1 ? "y" : "ies"} · {offices} office{offices === 1 ? "" : "s"} · about {searches} LinkedIn search{searches === 1 ? "" : "es"} · runs in your browser, up to 60 searches a day
-          </>
-        }
-      />
-
-      {run.running && (
-        <div role="status" className="sticky top-14 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-brass-strong/40 bg-brass-soft px-3 py-2 text-[13px] md:top-[100px]">
-          <span className="relative flex size-2.5">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-brass-strong opacity-60" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-brass-strong" />
-          </span>
-          <span className="font-semibold">Coverage is running on LinkedIn.</span>
-          <span className="min-w-0 flex-1 truncate text-ink-2">{run.text}</span>
-          {run.total > 0 && run.phase === "searching" && (
-            <span className="num text-muted">
-              {run.searched}/{run.total}
-            </span>
-          )}
-          <span className="hidden text-[12px] text-muted lg:inline">Keep this tab open; don&apos;t use the LinkedIn tab it opened.</span>
-          <Button size="sm" variant="ghost" icon={<Square className="size-3" />} onClick={() => void stopPeopleSearch().catch((e) => toast.err((e as Error).message))}>
-            Stop
-          </Button>
-        </div>
-      )}
-
-      {!linkedinOn && (
-        <Card className="p-4 text-[13px]">
-          <div className="font-semibold">Turn on LinkedIn people search</div>
-          <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-ink-2">
-            {!extVersion && <li>Install the Coverage extension (test build, 1.21.0 or later).</li>}
-            <li>In its Options, turn on “LinkedIn people search”.</li>
-            <li>Stay signed in to LinkedIn in this browser, then reload this tab.</li>
-          </ol>
-          <p className="mt-2 text-[12px] text-muted">
-            It searches LinkedIn the way you would, in a background tab, and never connects with or messages anyone. LinkedIn forbids automated use, so it&apos;s at your own risk.
-          </p>
-        </Card>
-      )}
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)_300px]">
-        {/* Companies */}
-        <Card className="flex max-h-[70vh] flex-col overflow-hidden">
-          <div className="space-y-2 border-b border-line p-2.5">
-            <Input className="h-8" placeholder="Search banks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search banks" />
-            <div className="flex flex-wrap gap-1.5 text-[12px]">
-              <QuickChip onClick={() => quick((r) => r.missing > 0)}>Missing people</QuickChip>
-              <QuickChip onClick={() => quick((r) => r.tier === "Bulge Bracket" && r.missing > 0)}>Bulge bracket</QuickChip>
-              <QuickChip onClick={() => quick((r) => r.tier === "Elite Boutique" && r.missing > 0)}>Elite boutique</QuickChip>
-              {picked.size > 0 && <QuickChip onClick={() => setPicked(new Map())}>Clear</QuickChip>}
-            </div>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="flex max-h-[60vh] flex-col overflow-hidden rounded border border-line">
+        <div className="space-y-2 border-b border-line p-2.5">
+          <Input className="h-8" placeholder="Search banks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search banks" />
+          <div className="flex flex-wrap gap-1.5 text-[12px]">
+            <QuickChip onClick={() => quick((r) => r.missing > 0)}>Missing people</QuickChip>
+            <QuickChip onClick={() => quick((r) => r.tier === "Bulge Bracket" && r.missing > 0)}>Bulge bracket</QuickChip>
+            <QuickChip onClick={() => quick((r) => r.tier === "Elite Boutique" && r.missing > 0)}>Elite boutique</QuickChip>
+            {picked.size > 0 && <QuickChip onClick={() => setPicked(() => new Map())}>Clear</QuickChip>}
           </div>
-          <ul className="flex-1 overflow-y-auto">
-            {list.map((r) => {
-              const on = picked.has(r.key);
-              return (
-                <li key={r.key}>
-                  <button
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => toggleBank(r)}
-                    className={cn("flex w-full items-center gap-2.5 border-b border-line px-3 py-2 text-left hover:bg-subtle", on && "bg-brass-soft shadow-[inset_2px_0_0_var(--color-brass-strong)]")}
-                  >
-                    <span className={cn("grid size-4 shrink-0 place-items-center rounded border", on ? "border-brass-strong bg-brass-strong text-white" : "border-line-2")}>{on && <Check className="size-3" />}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium">{r.bank}</span>
-                      <span className="block text-[12px] text-muted">{r.tier ?? "Bank"}</span>
-                    </span>
-                    <span className="num text-[12px] text-ink-2">{r.missing ? `${r.missing} missing` : "full"}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-
-        {/* The picked companies, as panels that slide in */}
-        <div className="min-w-0 space-y-2">
-          {chosen.length ? (
-            chosen.map(({ r, p }) => (
-              <Card key={r.key} className="panel-in p-3">
+        </div>
+        <ul className="flex-1 overflow-y-auto">
+          {list.map((r) => {
+            const on = picked.has(r.key);
+            return (
+              <li key={r.key}>
+                <button type="button" aria-pressed={on} onClick={() => toggle(r)} className={cn("flex w-full items-center gap-2.5 border-b border-line px-3 py-2 text-left hover:bg-subtle", on && "bg-brass-soft shadow-[inset_2px_0_0_var(--color-brass-strong)]")}>
+                  <span className={cn("grid size-4 shrink-0 place-items-center rounded border", on ? "border-brass-strong bg-brass-strong text-white" : "border-line-2")}>{on && <Check className="size-3" />}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium">{r.bank}</span>
+                    <span className="block text-[12px] text-muted">{r.tier ?? "Bank"}</span>
+                  </span>
+                  <span className="num text-[12px] text-ink-2">{r.missing ? `${r.missing} missing` : "full"}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="max-h-[60vh] min-w-0 space-y-2 overflow-y-auto">
+        {picked.size ? (
+          [...picked.entries()].map(([key, offices]) => {
+            const r = byKey.get(key);
+            if (!r) return null;
+            return (
+              <div key={key} className="panel-in rounded border border-line p-3">
                 <div className="flex items-center gap-2">
-                  <Link href={`/bank?key=${encodeURIComponent(r.key)}`} className="text-[14px] font-semibold hover:underline">
-                    {r.bank}
-                  </Link>
+                  <span className="text-[14px] font-semibold">{r.bank}</span>
                   <span className="text-[12px] text-muted">{r.tier}</span>
-                  <button type="button" aria-label={`Remove ${r.bank}`} onClick={() => toggleBank(r)} className="ml-auto grid size-7 place-items-center rounded text-muted hover:bg-hover hover:text-ink">
+                  <button type="button" aria-label={`Remove ${r.bank}`} onClick={() => toggle(r)} className="ml-auto grid size-7 place-items-center rounded text-muted hover:bg-hover hover:text-ink">
                     <X className="size-4" />
                   </button>
                 </div>
                 <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
                   {r.offices.map((o) => {
-                    const need = p.offices[o.office] ?? 0;
+                    const need = offices[o.office] ?? 0;
                     return (
                       <div key={o.office} className={cn("flex items-center gap-2 rounded border px-2.5 py-1.5 text-[12.5px]", need ? "border-brass-strong/50 bg-brass-soft/50" : "border-line")}>
                         <span className="min-w-0 flex-1">
@@ -229,11 +364,11 @@ function FindInner() {
                           <span className="block text-[11.5px] text-muted">{o.full ? "Someone's live here" : `${o.awaiting} emailed · ${o.found} found`}</span>
                         </span>
                         <span className="flex items-center gap-1" aria-label={`People to find at ${o.office}`}>
-                          <button type="button" aria-label="Fewer" onClick={() => setNeed(r.key, o.office, need - 1)} className="grid size-6 place-items-center rounded border border-line-2 hover:bg-hover">
+                          <button type="button" aria-label="Fewer" onClick={() => setNeed(key, o.office, need - 1)} className="grid size-6 place-items-center rounded border border-line-2 hover:bg-hover">
                             −
                           </button>
                           <span className="num w-4 text-center font-semibold">{need}</span>
-                          <button type="button" aria-label="More" onClick={() => setNeed(r.key, o.office, need + 1)} className="grid size-6 place-items-center rounded border border-line-2 hover:bg-hover">
+                          <button type="button" aria-label="More" onClick={() => setNeed(key, o.office, need + 1)} className="grid size-6 place-items-center rounded border border-line-2 hover:bg-hover">
                             +
                           </button>
                         </span>
@@ -241,51 +376,17 @@ function FindInner() {
                     );
                   })}
                 </div>
-              </Card>
-            ))
-          ) : (
-            <Card>
-              <Empty icon={<Search className="size-5" />} title="Pick companies on the left">
-                Each one opens here with its offices and how many people to find. “Missing people” picks every bank that still needs someone.
-              </Empty>
-            </Card>
-          )}
-        </div>
-
-        {/* Who qualifies */}
-        <Card className="p-3 lg:col-span-2 xl:col-span-1">
-          <h3 className="text-[14px] font-semibold">Who qualifies</h3>
-          <div className="mt-2 text-[12px] font-semibold text-muted">Level</div>
-          <div className="divide-y divide-line">
-            {LEVELS.map((l) => (
-              <Switch key={l} label={SENIORITY_LABEL[l]} checked={opts.levels.includes(l)} onChange={(on) => setOpts({ levels: on ? [...opts.levels, l] : opts.levels.filter((x) => x !== l) })} />
-            ))}
-          </div>
-          <div className="mt-3 text-[12px] font-semibold text-muted">Search hooks, in your order</div>
-          <div className="divide-y divide-line">
-            {hooks.map((h) => (
-              <Switch key={h.id} label={h.label} hint={h.keywords || "Anyone at the bank"} checked={h.on} onChange={(on) => setHook(h.id, on)} />
-            ))}
-          </div>
-          <Link href="/settings?tab=email&sub=search" className="mt-1 inline-block text-[12px] text-brass-ink hover:underline">
-            Reorder or edit hooks →
-          </Link>
-          <div className="mt-3 text-[12px] font-semibold text-muted">Checks</div>
-          <div className="divide-y divide-line">
-            <Switch label="Verify on their profile" hint="Only adds people whose LinkedIn Experience says they work there now" checked={opts.verify} onChange={(verify) => setOpts({ verify })} />
-            <Switch label="Then find their emails" hint="Apollo / Hunter, for the people added" checked={opts.findEmails} onChange={(findEmails) => setOpts({ findEmails })} />
-            <Switch label="Show the LinkedIn tab" hint="Watch it work (it still runs on its own)" checked={!!opts.watch} onChange={(watch) => setOpts({ watch })} />
-          </div>
-        </Card>
+              </div>
+            );
+          })
+        ) : (
+          <Empty icon={<Search className="size-5" />} title="Pick companies on the left">
+            Each one opens here with its offices and how many people to find. “Missing people” picks every bank that still needs someone.
+          </Empty>
+        )}
       </div>
-
-      <Results results={run.results} running={run.running} added={run.added} />
     </div>
   );
-}
-
-function defaultPick(r: BoardRow): Pick {
-  return { offices: Object.fromEntries(r.offices.map((o) => [o.office, o.missing])) };
 }
 
 function QuickChip({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
@@ -296,6 +397,77 @@ function QuickChip({ onClick, children }: { onClick: () => void; children: React
   );
 }
 
+/* ---------------- running: progress + live feed ---------------- */
+
+const STATE_MARK: Record<RunPerson["state"], { mark: string; cls: string }> = {
+  added: { mark: "✓", cls: "text-green" },
+  verifying: { mark: "…", cls: "text-brass-ink" },
+  check: { mark: "?", cls: "text-amber" },
+  skipped: { mark: "–", cls: "text-muted" },
+};
+
+function Running() {
+  const run = usePeopleRun();
+  const n = (s: RunPerson["state"]) => run.results.filter((r) => r.state === s).length;
+  const verifying = n("verifying");
+  // Searching is most of the work; checking profiles is the rest.
+  const searchPart = run.total ? run.searched / run.total : 0;
+  const checked = run.results.filter((r) => r.state !== "skipped" && r.state !== "verifying").length;
+  const toCheck = checked + verifying;
+  const pct =
+    run.phase === "done" ? 100 : run.phase === "searching" ? Math.round(searchPart * (run.opts.verify ? 80 : 100)) : run.phase === "verifying" ? 80 + Math.round((toCheck ? checked / toCheck : 1) * 20) : 98;
+  const label = run.phase === "searching" ? `Searching LinkedIn: ${run.searched} of ${run.total} searches` : run.phase === "verifying" ? `Checking profiles: ${verifying} left` : run.phase === "emails" ? "Finding their emails" : "Done";
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        {run.running && (
+          <span className="relative flex size-2.5">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-brass-strong opacity-60" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-brass-strong" />
+          </span>
+        )}
+        <h2 className="text-[15px] font-semibold">{run.running ? "Coverage is running on LinkedIn" : "Search finished"}</h2>
+        <span className="text-[12px] text-muted">{label}</span>
+        {run.running ? (
+          <Button size="sm" variant="ghost" className="ml-auto" icon={<Square className="size-3" />} onClick={() => void stopPeopleSearch().catch((e) => toast.err((e as Error).message))}>
+            Stop
+          </Button>
+        ) : (
+          run.added.length > 0 && (
+            <Link href="/outreach" className="ml-auto text-[13px] font-medium text-brass-ink hover:underline">
+              Draft and schedule them →
+            </Link>
+          )
+        )}
+      </div>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
+        <div className="h-2 rounded-full bg-brass-strong transition-[width] duration-500" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px]">
+        <span className="text-green">{n("added")} added</span>
+        <span className="text-brass-ink">{verifying} being checked</span>
+        <span className="text-amber">{n("check")} for you to check</span>
+        <span className="text-muted">{n("skipped")} left out</span>
+      </div>
+      {run.running && <p className="mt-1 text-[12px] text-muted">Keep this tab open and leave the LinkedIn tab alone; it pings your laptop and phone when it&apos;s done.</p>}
+      {/* The live feed: newest first, a few lines tall, each sliding in */}
+      <ul className="mt-3 h-36 overflow-hidden rounded border border-line bg-subtle px-3 py-1.5 font-mono text-[12px] [mask-image:linear-gradient(to_bottom,black_70%,transparent)]" aria-live="polite">
+        {run.results.slice(0, 12).map((r) => (
+          <li key={`${r.slug}:${r.state}`} className="panel-in flex gap-2 py-0.5">
+            <span className={cn("w-3 shrink-0 text-center", STATE_MARK[r.state].cls)}>{STATE_MARK[r.state].mark}</span>
+            <span className="truncate">
+              {r.name} · {r.bank} {r.office} <span className="text-muted">· {r.why}</span>
+            </span>
+          </li>
+        ))}
+        {!run.results.length && <li className="py-0.5 text-muted">{run.text ?? "Starting…"}</li>}
+      </ul>
+    </Card>
+  );
+}
+
+/* ---------------- results ---------------- */
+
 const GROUPS: [RunPerson["state"], string][] = [
   ["added", "Added to your tracker"],
   ["verifying", "Checking their profile"],
@@ -305,13 +477,13 @@ const GROUPS: [RunPerson["state"], string][] = [
 
 function Results({ results, running, added }: { results: RunPerson[]; running: boolean; added: string[] }) {
   const [showSkipped, setShowSkipped] = useState(false);
-  if (!results.length) return running ? <Card className="p-4 text-[13px] text-muted">People show up here as each search comes back.</Card> : null;
+  if (!results.length) return null;
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <h3 className="text-[14px] font-semibold">This run</h3>
+        <h3 className="text-[14px] font-semibold">Everyone it read</h3>
         {added.length > 0 && !running && (
-          <Link href={`/outreach`} className="text-[13px] font-medium text-brass-ink hover:underline">
+          <Link href="/outreach" className="text-[13px] font-medium text-brass-ink hover:underline">
             Draft and schedule them on Outreach →
           </Link>
         )}
