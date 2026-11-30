@@ -278,6 +278,17 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   (Coverage → `cancelSend`, waiting → `removeFromHandoff`, Gmail-scheduled → Gmail's Scheduled folder: the API can't
   cancel those), `SendModeSwitch compact` in the header. `draftAndSchedule` names who it can't schedule and why
   (`whyNotSchedulable`).
+- **Action labels + checklists + Gmail scheduling read (owner, 2026-11-30; `check:accuracy`):** /labels "What to do
+  with each draft" (`settings.labels.action`, undefined = on): `gmailLabels.ts#draftActions` gives each unsent Gmail
+  draft Outreach/SEND NOW, HOLD - desk full (desk's emailed-and-waiting + earlier drafts ≥ `livePerBank`, oldest draft
+  first) or CHECK - email or role (`gmailLabelsRun.ts#checkWhy`: unverified, someone else's address, left, VP+ no
+  tie); labels go on the draft's current message (`/drafts/<id>` → message id, re-resolved on apply / undo). Only
+  labels Coverage put on (`labels.applied`, contact → label, `nextApplied`) are ever removed: the owner has their own
+  "Outreach/HOLD - desk full". Recent changes expand per email with Undo each (`undoLabels(at, index)`, `undone`).
+  `applyGmailScheduled({interactive})` falls back to this tab's Gmail access when the server can't read (waiting
+  hand-offs never confirmed without it); waiting rows without the extension link to the draft in Gmail with the time.
+  **Checklists** (`components/Checklists.tsx`, `settings.checklists`): Reminders, first visit seeds "Firm
+  applications" (tracked banks); "Remind me on To-do" → `ChecklistTodo` on /todo.
 - **Corrections part 2 (owner, 2026-11-29):** tabs Email addresses (`components/CorrectionsLinks.tsx#AddressesTab`:
   main + aliases with sources, Make main, Not theirs → `contact.notAliases`, which `referrals.ts#applyTracking` and
   `ledgerSync` never re-learn) and Referrals (`ReferralsTab`: who referred you with `referral.source`, Not a referral,

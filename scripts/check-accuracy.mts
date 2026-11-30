@@ -6,7 +6,7 @@
 import { bestOffice, officePatch, ownText } from "../src/lib/officeEvidence";
 import { nextAction } from "../src/lib/followups";
 import { ongoingRows } from "../src/lib/ongoing";
-import { planLabels, stateLabel, wantedLabels, STATE } from "../src/lib/gmailLabels";
+import { ACTION, draftActions, nextApplied, planDraftLabels, planLabels, stateLabel, wantedLabels, STATE } from "../src/lib/gmailLabels";
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import type { Contact } from "../src/lib/types";
 import type { LedgerMsg } from "../src/lib/mailLedger";
@@ -73,6 +73,35 @@ const plan = planLabels([replied], rules, new Map([["t1", ["INBOX", STATE.waitin
 check("Sent - waiting comes off, Replied goes on", plan[0]?.remove.includes(STATE.waiting) && plan[0].add.includes(STATE.replied), plan);
 check("your own labels are never removed", !plan[0]?.remove.includes("Outreach/HOLD - desk full"));
 check("nothing to change → no row", planLabels([replied], rules, new Map([["t1", [STATE.replied, "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech"]]]), []).length === 0);
+
+// Action labels on unsent drafts (SEND NOW / HOLD - desk full / CHECK - email or role).
+const draft = (id: string, name: string, at: number, extra: Partial<Contact> = {}): Contact => ({
+  ...base, id, name, status: "drafted", sentAt: undefined, team: "Tech", draft: { subject: "Hi", body: "…", gmailDraftId: `d-${id}`, createdAt: iso(at) }, ...extra,
+});
+const live1 = { ...base, id: "live1", team: "Tech", status: "sent" as const, sentAt: iso(4) };
+const d1 = draft("a", "Oldest Draft", 3);
+const d2 = draft("b", "Newer Draft", 2);
+const d3 = draft("c", "Unverified", 1, { emailSource: "apollo", emailStatus: "extrapolated" });
+const noCheck = (c: Contact) => (c.emailSource === "apollo" && c.emailStatus !== "verified" ? "email not verified" : undefined);
+const acts = draftActions([live1, d1, d2, d3], 2, noCheck);
+const lab = (id: string) => acts.find((a) => a.contactId === id)?.label;
+check("cap 2, one waiting → oldest draft is SEND NOW", lab("a") === ACTION.sendNow, acts);
+check("…the next one at that desk is HOLD - desk full", lab("b") === ACTION.hold, acts);
+check("an unverified address is CHECK - email or role", lab("c") === ACTION.check, acts);
+check("another desk has its own slots", draftActions([live1, d1, d2, { ...d3, team: "Healthcare", emailSource: "sheet" }], 2, noCheck).find((a) => a.contactId === "c")?.label === ACTION.sendNow);
+const fuDraft = { ...base, id: "fu", followUps: 1, followUpDraft: { gmailDraftId: "d-fu", messageId: "m", step: 2, createdAt: iso(0), subject: "Re:" } };
+check("a follow-up draft is SEND NOW (it never waits for a desk)", draftActions([fuDraft], 0, noCheck)[0]?.label === ACTION.sendNow);
+const dp = planDraftLabels(acts, new Map([["d-a", ["DRAFT"]], ["d-b", ["DRAFT", ACTION.sendNow]], ["d-c", ["DRAFT", ACTION.hold]]]), { b: ACTION.sendNow });
+check("a draft gets its label", dp.find((x) => x.draftId === "d-a")?.add[0] === ACTION.sendNow, dp);
+check("Coverage's own old label comes off when it changes", dp.find((x) => x.draftId === "d-b")?.remove[0] === ACTION.sendNow, dp);
+check("an action label you put on by hand stays", !dp.find((x) => x.draftId === "d-c")?.remove.length, dp);
+check("a draft Gmail no longer has is left alone", planDraftLabels(acts, new Map(), {}).length === 0);
+const sentNow = { ...replied, id: "sentNow" };
+const off = planLabels([sentNow], { ...rules, applied: { sentNow: ACTION.sendNow } }, new Map([["t1", [STATE.replied, "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech", ACTION.sendNow]]]), []);
+check("once sent, Coverage's SEND NOW comes off the thread", off[0]?.remove.includes(ACTION.sendNow), off);
+check("…but not one you added yourself", planLabels([sentNow], rules, new Map([["t1", [STATE.replied, "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech", ACTION.sendNow]]]), []).length === 0);
+const ap = nextApplied({}, [{ contactId: "a", add: [ACTION.sendNow], remove: [] }]);
+check("Coverage remembers what it put on, and undo forgets it", ap.a === ACTION.sendNow && !nextApplied(ap, [{ contactId: "a", add: [ACTION.sendNow], remove: [] }], true).a);
 
 console.log(failed ? `\n${failed} FAILED` : "\nall accuracy checks passed");
 process.exit(failed ? 1 : 0);

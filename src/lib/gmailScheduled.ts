@@ -14,14 +14,35 @@ type Item = { at: string; to: string[]; subject: string; labels: string[]; threa
 
 let running: Promise<number> | null = null;
 
-export function applyGmailScheduled(): Promise<number> {
+/**
+ * Gmail's Scheduled folder: through your connected Google account (server), else this tab's own Gmail access
+ * (owner, 2026-11-30: emails stayed "Waiting: not in Gmail's Scheduled yet" because only the server path existed).
+ * `interactive` may open Google's window; background runs never do. null = Gmail couldn't be read.
+ */
+async function readScheduled(interactive: boolean): Promise<Item[] | null> {
+  const st = useStore.getState();
+  if (st.settings.server?.id) {
+    const { serverCall } = await import("./serverSync");
+    const r = await serverCall<{ read: boolean; items: Item[] }>("/api/server/scheduled", {}).catch(() => null);
+    if (r?.read) return r.items;
+  }
+  const { googleClientId } = await import("./keys");
+  const gmail = await import("./gmail");
+  const clientId = googleClientId(st.settings);
+  if (!clientId) return null;
+  if (!interactive && !(await gmail.gmailReadableQuietly(clientId))) return null;
+  await gmail.connectGmail(clientId);
+  const queue = await gmail.outgoingQueue(clientId, 100);
+  return queue.filter((q) => q.kind === "scheduled" && q.at).map((q) => ({ at: q.at!, to: q.to.map((e) => e.toLowerCase()), subject: q.subject, labels: [], threadId: "" }));
+}
+
+/** Reads Gmail's Scheduled folder and updates everyone. Returns the number of people changed, or -1 if Gmail couldn't be read. */
+export function applyGmailScheduled(opts: { interactive?: boolean } = {}): Promise<number> {
   if (running) return running;
   running = (async () => {
-    const st = useStore.getState();
-    if (!st.settings.server?.id) return 0;
-    const { serverCall } = await import("./serverSync");
-    const r = await serverCall<{ read: boolean; items: Item[] }>("/api/server/scheduled", {});
-    if (!r.read) return 0;
+    const items = await readScheduled(!!opts.interactive);
+    if (!items) return -1;
+    const r = { items };
     const now = Date.now();
     const soonest = new Map<string, string>();
     for (const it of r.items) {

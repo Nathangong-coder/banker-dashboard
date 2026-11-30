@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { markServerConnected, syncServer, useServerStatus } from "@/lib/serverSync";
 import { Button, Card, CardHeader, PageHeader, toast } from "@/components/ui";
+import { Checklists } from "@/components/Checklists";
 import { Reminders } from "@/components/RemindersPanel";
 import { TextBuilder } from "@/components/TextBuilder";
 
@@ -62,6 +63,7 @@ export default function RemindersPage() {
   return (
     <>
       <PageHeader title="Reminders" sub="Your 9 PM text and where reminders go." />
+      <Checklists />
       <Card className="mb-3">
         <CardHeader
           title="How the 9 PM text works"

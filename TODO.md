@@ -27,10 +27,10 @@
   (Outreach, Tracking, Insights, …) instead of today's Follow-ups / Banks / Outreach / Prep categories.
 - ✅ 2026-11-28 (shown; the detectRegion audit itself is still open: send examples of wrong offices) **Location accuracy**: offices / regions read wrong for some people (sheet text, LinkedIn, Apollo disagree); audit
   `detectRegion`, `officeOf`, the enrichment city check, and show where each location came from (like teams).
-- **Email labelling + organization** for manual users: Gmail labels that mirror state (outreach-rules A5:
+- ✅ 2026-11-30 (action labels SEND NOW / HOLD / CHECK on drafts, per-change undo) **Email labelling + organization** for manual users: Gmail labels that mirror state (outreach-rules A5:
   Outreach/SEND NOW, HOLD, Sent - waiting, Replied, Bounced, CHECK), a visible log of what Coverage changed and why,
   and an undo per change.
-- **Corrections needs more things to correct**: people's team / office / title / status source, chat verdicts,
+- ✅ 2026-11-29 (Email addresses, Referrals tabs) **Corrections needs more things to correct**: people's team / office / title / status source, chat verdicts,
   wrong calendar matches, email addresses / aliases, referral links, application rows. (Now under the profile menu.)
 - **Applications** is hidden under the profile menu until the auto-application work resumes (or a partnership, e.g.
   Simplify, for job applications).

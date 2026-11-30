@@ -1,6 +1,8 @@
 import type { Contact, GmailLabelSettings } from "./types";
 import { canonBank } from "./banks";
 import { teamOf } from "./locationTeam";
+import { deskKey } from "./desks";
+import { pendingFollowUpDraft } from "./followups";
 
 /**
  * Gmail labels that mirror the tracker (owner, 2026-11-23: "improve email labelling… for users that are more manual and
@@ -18,7 +20,81 @@ export const STATE = {
 } as const;
 const STATE_SET = new Set<string>(Object.values(STATE));
 
-export const DEFAULT_LABELS: GmailLabelSettings = { state: true, office: true, auto: false };
+/**
+ * Action labels on emails that haven't gone out yet (outreach rules A5; owner, 2026-11-29): each Gmail draft Coverage
+ * made gets one of these, so Gmail itself shows what to do with it. They come off once the email is sent.
+ *  - CHECK: something about the address or the person needs a look first (not verified, Gmail shows the address as
+ *    someone else's, LinkedIn says they left, VP+ without a shared tie);
+ *  - HOLD: their desk (bank x office x team) already has as many people emailed and waiting as your cap allows;
+ *  - SEND NOW: everything else.
+ */
+export const ACTION = {
+  sendNow: "Outreach/SEND NOW",
+  hold: "Outreach/HOLD - desk full",
+  check: "Outreach/CHECK - email or role",
+} as const;
+const ACTION_SET = new Set<string>(Object.values(ACTION));
+export const isActionLabel = (l: string) => ACTION_SET.has(l);
+
+export const DEFAULT_LABELS: GmailLabelSettings = { state: true, office: true, action: true, auto: false };
+
+export type DraftAction = { contactId: string; name: string; draftId: string; subject: string; label: string; why: string };
+
+/**
+ * One action label per unsent Gmail draft (first emails and follow-ups). `checkWhy` = the reason to look first, if
+ * any (the caller adds your seniority rule); `cap` = people emailed and waiting per desk. Drafted first emails at a
+ * desk take its free slots oldest draft first; the rest are HOLD. Follow-ups never wait for a desk (they're live).
+ */
+export function draftActions(contacts: Contact[], cap: number, checkWhy: (c: Contact) => string | undefined): DraftAction[] {
+  const waiting = new Map<string, number>();
+  for (const c of contacts)
+    if ((c.status === "sent" || c.status === "followed_up") && !c.repliedAt) waiting.set(deskKey(c), (waiting.get(deskKey(c)) ?? 0) + 1);
+  const firsts = contacts
+    .filter((c) => c.draft?.gmailDraftId && !c.sentAt && (c.status === "new" || c.status === "drafted"))
+    .sort((a, b) => (a.draft!.createdAt ?? "").localeCompare(b.draft!.createdAt ?? ""));
+  const out: DraftAction[] = [];
+  const taken = new Map<string, number>();
+  for (const c of firsts) {
+    const base = { contactId: c.id, name: c.name, draftId: c.draft!.gmailDraftId!, subject: c.draft!.subject };
+    const why = checkWhy(c);
+    if (why) {
+      out.push({ ...base, label: ACTION.check, why });
+      continue;
+    }
+    const k = deskKey(c);
+    const used = (waiting.get(k) ?? 0) + (taken.get(k) ?? 0);
+    if (used >= cap) {
+      out.push({ ...base, label: ACTION.hold, why: `${waiting.get(k) ?? 0} emailed and waiting at this desk${taken.get(k) ? ` + ${taken.get(k)} draft(s) ahead of it` : ""} (your cap is ${cap})` });
+      continue;
+    }
+    taken.set(k, (taken.get(k) ?? 0) + 1);
+    out.push({ ...base, label: ACTION.sendNow, why: "Ready: verified address, room on the desk" });
+  }
+  for (const c of contacts) {
+    const f = pendingFollowUpDraft(c);
+    if (!f?.gmailDraftId || c.repliedAt) continue;
+    const why = checkWhy(c);
+    out.push({ contactId: c.id, name: c.name, draftId: f.gmailDraftId, subject: f.subject ?? "", label: why ? ACTION.check : ACTION.sendNow, why: why ?? `Follow-up #${f.step} ready` });
+  }
+  return out;
+}
+
+/**
+ * The changes for each draft, given its message's current label NAMES (drafts Gmail no longer has are left out).
+ * Only the action label Coverage put on before (`applied`) is taken off; one you added by hand stays.
+ */
+export function planDraftLabels(actions: DraftAction[], current: Map<string, string[]>, applied: Record<string, string> = {}): LabelChange[] {
+  const out: LabelChange[] = [];
+  for (const a of actions) {
+    const have = current.get(a.draftId);
+    if (!have) continue;
+    const add = have.includes(a.label) ? [] : [a.label];
+    const mine = applied[a.contactId];
+    const remove = mine && mine !== a.label && have.includes(mine) ? [mine] : [];
+    if (add.length || remove.length) out.push({ threadId: "", draftId: a.draftId, contactId: a.contactId, name: a.name, subject: a.subject, add, remove, why: a.why });
+  }
+  return out;
+}
 
 export function stateLabel(c: Contact): string | null {
   if (c.outcome?.kind === "bounced" || c.outcome?.kind === "left") return STATE.bounced;
@@ -52,10 +128,23 @@ export function wantedLabels(c: Contact, rules: GmailLabelSettings, existing: st
   return out;
 }
 
+/** `applied` after some changes were made (forward) or undone (back). */
+export function nextApplied(applied: Record<string, string>, changes: Pick<LabelChange, "contactId" | "add" | "remove">[], undo = false): Record<string, string> {
+  const out = { ...applied };
+  for (const ch of changes) {
+    const added = (undo ? ch.remove : ch.add).find((l) => ACTION_SET.has(l));
+    const removed = (undo ? ch.add : ch.remove).find((l) => ACTION_SET.has(l));
+    if (added) out[ch.contactId] = added;
+    else if (removed && out[ch.contactId] === removed) delete out[ch.contactId];
+  }
+  return out;
+}
+
 /** Threads to label: ones you wrote in (cold outreach and replies), from the conversation Coverage keeps per person. */
 export const threadsOf = (c: Contact) => [...new Set((c.mail?.messages ?? []).filter((m) => m.dir === "out").map((m) => m.threadId))];
 
-export type LabelChange = { threadId: string; contactId: string; name: string; subject: string; add: string[]; remove: string[] };
+/** One thread (or, with `draftId`, one Gmail draft) to change, and why. */
+export type LabelChange = { threadId: string; draftId?: string; contactId: string; name: string; subject: string; add: string[]; remove: string[]; why?: string };
 
 /** What would change, given each thread's current label NAMES. */
 export function planLabels(contacts: Contact[], rules: GmailLabelSettings, current: Map<string, string[]>, existing: string[]): LabelChange[] {
@@ -63,11 +152,18 @@ export function planLabels(contacts: Contact[], rules: GmailLabelSettings, curre
   for (const c of contacts) {
     if (c.mail?.otherPerson) continue;
     const want = wantedLabels(c, rules, existing);
+    // A follow-up draft waiting in the thread keeps its action label; otherwise the email went out, so the one
+    // Coverage put on comes off (never one you added yourself).
+    const draftInThread = !!pendingFollowUpDraft(c);
+    const mine = rules.applied?.[c.id];
     for (const t of threadsOf(c)) {
       const have = current.get(t);
       if (!have) continue;
       const add = want.filter((l) => !have.includes(l));
-      const remove = rules.state ? have.filter((l) => STATE_SET.has(l) && !want.includes(l)) : [];
+      const remove = [
+        ...(rules.state ? have.filter((l) => STATE_SET.has(l) && !want.includes(l)) : []),
+        ...(rules.action !== false && !draftInThread && mine && have.includes(mine) ? [mine] : []),
+      ];
       if (add.length || remove.length) {
         const subject = c.mail!.messages.find((m) => m.threadId === t)?.subject ?? "";
         out.push({ threadId: t, contactId: c.id, name: c.name, subject, add, remove });

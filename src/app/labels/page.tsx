@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Eye, RotateCcw, Tags } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, RotateCcw, Tags } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { DEFAULT_LABELS, STATE, type LabelChange } from "@/lib/gmailLabels";
+import { ACTION, DEFAULT_LABELS, STATE, type LabelChange } from "@/lib/gmailLabels";
 import { applyLabels, previewLabels, undoLabels } from "@/lib/gmailLabelsRun";
 import { Button, Card, CardHeader, Checkbox, Empty, PageHeader, Progress, toast } from "@/components/ui";
 
@@ -24,6 +24,11 @@ export default function LabelsPage() {
   const [plan, setPlan] = useState<LabelChange[] | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const undo = (at: string, index?: number) =>
+    void undoLabels(at, index)
+      .then((n) => toast.ok(`Put back the labels on ${n} email${n === 1 ? "" : "s"}.`))
+      .catch((e: Error) => toast.err(e.message));
   const set = (patch: Partial<typeof rules>) => setSettings((s) => ({ ...s, labels: { ...(s.labels ?? DEFAULT_LABELS), ...patch } }));
 
   const preview = async () => {
@@ -43,7 +48,7 @@ export default function LabelsPage() {
     setBusy(true);
     try {
       const n = await applyLabels(plan);
-      toast.ok(`Labelled ${n} thread${n === 1 ? "" : "s"} in Gmail. Undo is under Recent changes.`);
+      toast.ok(`Changed labels on ${n} email${n === 1 ? "" : "s"} in Gmail. Undo is under Recent changes.`);
       setPlan(null);
     } catch (e) {
       toast.err((e as Error).message);
@@ -70,7 +75,7 @@ export default function LabelsPage() {
       />
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Card>
-          <CardHeader title={plan ? `${plan.length} thread${plan.length === 1 ? "" : "s"} to change` : "Changes"} right={plan?.length ? <Button variant="primary" loading={busy} onClick={() => void apply()}>Apply {plan.length} changes</Button> : undefined} />
+          <CardHeader title={plan ? `${plan.length} email${plan.length === 1 ? "" : "s"} to change` : "Changes"} right={plan?.length ? <Button variant="primary" loading={busy} onClick={() => void apply()}>Apply {plan.length} changes</Button> : undefined} />
           {progress ? (
             <div className="p-4">
               <Progress value={progress.done} max={progress.total} label={`Reading labels on ${progress.done}/${progress.total} threads`} />
@@ -87,10 +92,14 @@ export default function LabelsPage() {
                 <li key={list[0].contactId} className="px-4 py-2.5">
                   <div className="text-[13px] font-semibold text-ink">{list[0].name}</div>
                   {list.map((ch) => (
-                    <div key={ch.threadId} className="mt-1 text-[12px]">
-                      <span className="mr-2 text-muted">{ch.subject || "(no subject)"}</span>
+                    <div key={ch.draftId ?? ch.threadId} className="mt-1 text-[12px]">
+                      <span className="mr-2 text-muted">
+                        {ch.draftId ? "Draft: " : ""}
+                        {ch.subject || "(no subject)"}
+                      </span>
                       {ch.remove.map((l) => <Chip key={l} tone="remove">{l}</Chip>)}
                       {ch.add.map((l) => <Chip key={l} tone="add">{l}</Chip>)}
+                      {ch.why && <span className="ml-1 text-muted">· {ch.why}</span>}
                     </div>
                   ))}
                 </li>
@@ -108,6 +117,10 @@ export default function LabelsPage() {
               </p>
               <label className="flex items-center gap-2 font-medium text-ink"><Checkbox checked={rules.office} onChange={(v) => set({ office: v })} label="Office, bank and group" />Office, bank and group</label>
               <p className="-mt-2 ml-6 text-[12px] text-muted">IB/SF, IB/SF/Bank/Evercore, IB/SF/Group/Tech. Uses your existing bank labels (e.g. Houlihan) when they match. Only ever added.</p>
+              <label className="flex items-center gap-2 font-medium text-ink"><Checkbox checked={rules.action !== false} onChange={(v) => set({ action: v })} label="What to do with each draft" />What to do with each draft</label>
+              <p className="-mt-2 ml-6 text-[12px] text-muted">
+                {ACTION.sendNow}, {ACTION.hold} (that desk already has as many people waiting as your cap), or {ACTION.check} (address not verified, looks like someone else&apos;s, they left, or VP+ without a tie). Comes off once it&apos;s sent.
+              </p>
               <label className="flex items-center gap-2 font-medium text-ink"><Checkbox checked={rules.auto} onChange={(v) => set({ auto: v })} label="Keep them up to date on every Sync" />Keep them up to date on every Sync</label>
               <p className="-mt-2 ml-6 text-[12px] text-muted">Only while Gmail&apos;s label permission is granted in an open tab (after a Preview). Each run is logged below.</p>
               <p className="text-[12px] text-muted">Labels you made yourself (DO NOT SEND, HOLD, Good…) are never removed.</p>
@@ -119,25 +132,43 @@ export default function LabelsPage() {
               <p className="px-4 pb-4 text-[12px] text-muted">None yet.</p>
             ) : (
               <ul className="divide-y divide-line">
-                {rules.log!.map((r) => (
-                  <li key={r.at} className="flex items-center gap-2 px-4 py-2 text-[12px]">
-                    <span className="flex-1 text-ink-2">
-                      {new Date(r.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · {r.changes.length} thread{r.changes.length === 1 ? "" : "s"}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<RotateCcw className="size-3.5" />}
-                      onClick={() =>
-                        void undoLabels(r.at)
-                          .then((n) => toast.ok(`Put back the labels on ${n} thread${n === 1 ? "" : "s"}.`))
-                          .catch((e: Error) => toast.err(e.message))
-                      }
-                    >
-                      Undo
-                    </Button>
-                  </li>
-                ))}
+                {rules.log!.map((r) => {
+                  const live = r.changes.map((ch, i) => ({ ch, i })).filter(({ ch }) => !ch.undone);
+                  const isOpen = open === r.at;
+                  return (
+                    <li key={r.at} className="text-[12px]">
+                      <div className="flex items-center gap-2 px-4 py-2">
+                        <button type="button" onClick={() => setOpen(isOpen ? null : r.at)} className="flex flex-1 items-center gap-1 text-left text-ink-2 hover:text-ink" aria-expanded={isOpen}>
+                          {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                          {new Date(r.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · {live.length} email{live.length === 1 ? "" : "s"}
+                        </button>
+                        <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => undo(r.at)}>
+                          Undo all
+                        </Button>
+                      </div>
+                      {isOpen && (
+                        <ul className="max-h-72 overflow-y-auto border-t border-line bg-subtle">
+                          {live.map(({ ch, i }) => (
+                            <li key={i} className="flex items-start gap-2 px-4 py-1.5">
+                              <div className="min-w-0 flex-1">
+                                <span className="font-medium text-ink">{ch.name}</span>
+                                {ch.draftId && <span className="text-muted"> · draft</span>}
+                                <div>
+                                  {ch.remove.map((l) => <Chip key={l} tone="remove">{l}</Chip>)}
+                                  {ch.add.map((l) => <Chip key={l} tone="add">{l}</Chip>)}
+                                </div>
+                                {ch.why && <div className="text-muted">{ch.why}</div>}
+                              </div>
+                              <button type="button" onClick={() => undo(r.at, i)} className="shrink-0 text-brass-ink hover:underline">
+                                Undo
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Card>

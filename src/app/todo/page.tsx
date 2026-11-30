@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Bell, Check, Coffee, CornerUpLeft, Handshake, ListTodo, Mail, MessageCircle, Send, Undo2, X } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
+import { ChecklistTodo } from "@/components/Checklists";
 import { Button, Card, Empty, toast } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
 import { useStore } from "@/lib/store";
@@ -121,6 +122,7 @@ export default function TodoPage() {
         }
       />
       {adding && <AddReminder contacts={contacts} />}
+      <ChecklistTodo />
       {undo && (
         <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2 text-[12.5px] text-ink-2">
           {undo.text}

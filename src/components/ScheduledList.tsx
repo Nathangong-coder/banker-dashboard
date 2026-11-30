@@ -30,7 +30,8 @@ export function ScheduledList() {
     setBusy("refresh");
     try {
       const { applyGmailScheduled } = await import("@/lib/gmailScheduled");
-      await applyGmailScheduled();
+      const n = await applyGmailScheduled({ interactive: true });
+      if (n < 0) throw new Error("Couldn't read Gmail: connect Gmail (Settings → Email) or Google (Settings → Account) first.");
       toast.ok("Read Gmail's Scheduled folder.");
     } catch (e) {
       toast.err((e as Error).message);
@@ -86,8 +87,8 @@ export function ScheduledList() {
                 Schedule {waiting.length} in Gmail
               </Button>
             ) : (
-              <span className="self-center text-[12px] text-muted" title="Extension Options → Let Coverage schedule my drafts in Gmail (test build)">
-                Turn on the extension&apos;s Gmail scheduling to do this for you
+              <span className="self-center text-[12px] text-muted" title="Gmail doesn't let apps schedule emails, so either you press Schedule send in Gmail, or the extension does it for you (Options → Let Coverage schedule my drafts in Gmail, test build)">
+                Gmail only lets a person press Schedule send: open each draft below, or turn on the extension to do it for you
               </span>
             ))}
         </div>
@@ -101,7 +102,19 @@ export function ScheduledList() {
                 {w.name}
               </Link>
               <span className="min-w-0 flex-1 truncate text-muted">{w.subject || (w.step ? `Follow-up #${w.step}` : "First email")}</span>
-              <span className="text-[12px] text-amber">Waiting: not in Gmail&apos;s Scheduled yet</span>
+              {canSchedule ? (
+                <span className="text-[12px] text-amber">Waiting for the extension to schedule it</span>
+              ) : (
+                <a
+                  href={w.messageId ? `https://mail.google.com/mail/u/0/#drafts?compose=${encodeURIComponent(w.messageId)}` : "https://mail.google.com/mail/u/0/#drafts"}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`Open the draft, press the arrow next to Send → Schedule send → Pick date & time: ${when(w.at)}. Then Refresh from Gmail here.`}
+                  className="text-[12px] font-medium text-brass-ink hover:underline"
+                >
+                  Schedule it in Gmail for {when(w.at)} →
+                </a>
+              )}
               <button type="button" onClick={() => void cancel("waiting", w.id)} className="text-[12px] font-medium text-red hover:underline">
                 Cancel
               </button>

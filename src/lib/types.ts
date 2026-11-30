@@ -567,8 +567,19 @@ export interface Settings {
   syncEvery?: "manual" | "2h" | "6h" | "24h";
   /** Your own 9 PM text (lib/textLayout.ts). Undefined = the Standard text. */
   textLayout?: import("./textLayout").TextLayout;
+  /** Your checklists on Reminders (components/Checklists.tsx). undefined = never opened (the firm list is started then). */
+  checklists?: Checklist[];
   /** Gmail labels Coverage keeps in step with your tracker (lib/gmailLabels.ts; /labels). undefined = off. */
   labels?: GmailLabelSettings;
+}
+
+/** A list of things to tick off (owner, 2026-11-30: each firm's applications). `on` = show what's left on To-do. */
+export interface Checklist {
+  id: string;
+  title: string;
+  on: boolean;
+  /** `done` = when it was ticked. */
+  items: { id: string; label: string; done?: string }[];
 }
 
 export interface GmailLabelSettings {
@@ -576,10 +587,15 @@ export interface GmailLabelSettings {
   state: boolean;
   /** IB/<office>, IB/<office>/Bank/<bank>, IB/<office>/Group/<team>. */
   office: boolean;
+  /** SEND NOW / HOLD - desk full / CHECK - email or role on each unsent Gmail draft (lib/gmailLabels.ts#ACTION). undefined = on. */
+  action?: boolean;
+  /** The action label Coverage itself put on each person's email (contact id → label). Only these are ever taken off:
+   *  an action label you put on by hand (you already use HOLD - desk full) stays. */
+  applied?: Record<string, string>;
   /** Apply on every Sync, when Gmail's label permission was granted in this tab. */
   auto: boolean;
   /** Recent runs, newest first (≤ 5), so one can be undone. */
-  log?: { at: string; changes: { threadId: string; contactId: string; name: string; add: string[]; remove: string[] }[] }[];
+  log?: { at: string; changes: { threadId: string; draftId?: string; contactId: string; name: string; add: string[]; remove: string[]; why?: string; undone?: boolean }[] }[];
 }
 
 /**

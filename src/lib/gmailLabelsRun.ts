@@ -3,10 +3,41 @@
 import { useStore } from "./store";
 import { gmailModify } from "./gmail";
 import { googleClientId } from "./keys";
-import { DEFAULT_LABELS, planLabels, threadsOf, type LabelChange } from "./gmailLabels";
+import { DEFAULT_LABELS, draftActions, nextApplied, planDraftLabels, planLabels, threadsOf, type LabelChange } from "./gmailLabels";
+import { emailVerified, leftFirm } from "./outreach";
+import { seniorBlocked } from "./outreachRun";
+import type { Contact, Settings } from "./types";
 
 type Call = NonNullable<Awaited<ReturnType<typeof gmailModify>>>;
 type Label = { id: string; name: string; type?: string };
+
+/** Why a draft needs a look before it goes (CHECK - email or role), or undefined. */
+export function checkWhy(c: Contact, s: Settings): string | undefined {
+  if (!emailVerified(c)) return `email not verified (${c.emailSource ?? "unknown source"}${c.emailStatus ? `: ${c.emailStatus}` : ""})`;
+  if (c.mail?.otherPerson) return `Gmail shows this address as ${c.mail.otherPerson}'s`;
+  const left = leftFirm(c);
+  if (left) return `LinkedIn says they're at ${left} now`;
+  if (seniorBlocked(c, s)) return "VP or above without a shared tie (your rule)";
+  return undefined;
+}
+
+/** A draft's current message (its id changes every time the draft is updated) and that message's labels. */
+async function draftMessage(call: Call, draftId: string) {
+  const r = await call<{ message?: { id: string; labelIds?: string[] } }>(`/drafts/${draftId}?format=minimal`).catch(() => null);
+  return r?.message ?? null;
+}
+
+async function modify(call: Call, ch: { threadId: string; draftId?: string }, add: string[], remove: string[]) {
+  const body = JSON.stringify({ addLabelIds: add, removeLabelIds: remove });
+  if (ch.draftId) {
+    const m = await draftMessage(call, ch.draftId);
+    if (!m) return false; // sent or deleted since
+    await call(`/messages/${m.id}/modify`, { method: "POST", body });
+    return true;
+  }
+  await call(`/threads/${ch.threadId}/modify`, { method: "POST", body });
+  return true;
+}
 
 async function labelsOf(call: Call) {
   return (await call<{ labels: Label[] }>("/labels")).labels;
@@ -31,7 +62,19 @@ export async function previewLabels(opts: { interactive?: boolean; onProgress?: 
     );
     opts.onProgress?.(Math.min(i + 10, threads.length), threads.length);
   }
-  return planLabels(st.contacts, rules, current, labels.filter((l) => l.type !== "system").map((l) => l.name));
+  const plan = planLabels(st.contacts, rules, current, labels.filter((l) => l.type !== "system").map((l) => l.name));
+  if (rules.action === false) return plan;
+  // Unsent Gmail drafts: SEND NOW / HOLD - desk full / CHECK - email or role.
+  const actions = draftActions(st.contacts, st.settings.followUp.livePerBank, (c) => checkWhy(c, st.settings));
+  const onDraft = new Map<string, string[]>();
+  for (let i = 0; i < actions.length; i += 10)
+    await Promise.all(
+      actions.slice(i, i + 10).map(async (a) => {
+        const m = await draftMessage(call, a.draftId);
+        if (m) onDraft.set(a.draftId, (m.labelIds ?? []).map((id) => nameOf.get(id) ?? id));
+      }),
+    );
+  return [...planDraftLabels(actions, onDraft, rules.applied), ...plan];
 }
 
 async function ensureIds(call: Call, names: string[]) {
@@ -56,32 +99,39 @@ export async function applyLabels(changes: LabelChange[], interactive = true) {
   const call = await gmailModify(googleClientId(st.settings), interactive);
   if (!call || !changes.length) return 0;
   const id = await ensureIds(call, changes.flatMap((c) => [...c.add, ...c.remove]));
+  const done: LabelChange[] = [];
   for (const ch of changes)
-    await call(`/threads/${ch.threadId}/modify`, {
-      method: "POST",
-      body: JSON.stringify({ addLabelIds: ch.add.map((n) => id.get(n)!).filter(Boolean), removeLabelIds: ch.remove.map((n) => id.get(n)!).filter(Boolean) }),
-    });
+    if (await modify(call, ch, ch.add.map((n) => id.get(n)!).filter(Boolean), ch.remove.map((n) => id.get(n)!).filter(Boolean))) done.push(ch);
   const rules = st.settings.labels ?? DEFAULT_LABELS;
-  const run = { at: new Date().toISOString(), changes: changes.slice(0, 400).map(({ threadId, contactId, name, add, remove }) => ({ threadId, contactId, name, add, remove })) };
-  st.setSettings((s) => ({ ...s, labels: { ...rules, ...s.labels, log: [run, ...(s.labels?.log ?? [])].slice(0, 5) } }));
-  return changes.length;
+  const run = { at: new Date().toISOString(), changes: done.slice(0, 400).map(({ threadId, draftId, contactId, name, add, remove, why }) => ({ threadId, draftId, contactId, name, add, remove, why })) };
+  if (done.length)
+    st.setSettings((s) => ({ ...s, labels: { ...rules, ...s.labels, applied: nextApplied(s.labels?.applied ?? {}, done), log: [run, ...(s.labels?.log ?? [])].slice(0, 5) } }));
+  return done.length;
 }
 
-/** Puts back what one run changed. */
-export async function undoLabels(at: string) {
+/** Puts back what one run changed, or (with `index`) just one change of it. */
+export async function undoLabels(at: string, index?: number) {
   const st = useStore.getState();
   const run = st.settings.labels?.log?.find((r) => r.at === at);
   if (!run) return 0;
+  const pick = run.changes.map((ch, i) => ({ ch, i })).filter(({ ch, i }) => !ch.undone && (index === undefined || i === index));
+  if (!pick.length) return 0;
   const call = await gmailModify(googleClientId(st.settings), true);
   if (!call) return 0;
-  const id = await ensureIds(call, run.changes.flatMap((c) => [...c.add, ...c.remove]));
-  for (const ch of run.changes)
-    await call(`/threads/${ch.threadId}/modify`, {
-      method: "POST",
-      body: JSON.stringify({ addLabelIds: ch.remove.map((n) => id.get(n)!).filter(Boolean), removeLabelIds: ch.add.map((n) => id.get(n)!).filter(Boolean) }),
-    });
-  st.setSettings((s) => ({ ...s, labels: { ...(s.labels ?? DEFAULT_LABELS), log: (s.labels?.log ?? []).filter((r) => r.at !== at) } }));
-  return run.changes.length;
+  const id = await ensureIds(call, pick.flatMap(({ ch }) => [...ch.add, ...ch.remove]));
+  for (const { ch } of pick) await modify(call, ch, ch.remove.map((n) => id.get(n)!).filter(Boolean), ch.add.map((n) => id.get(n)!).filter(Boolean));
+  const undone = new Set(pick.map((x) => x.i));
+  st.setSettings((s) => ({
+    ...s,
+    labels: {
+      ...(s.labels ?? DEFAULT_LABELS),
+      applied: nextApplied(s.labels?.applied ?? {}, pick.map((x) => x.ch), true),
+      log: (s.labels?.log ?? [])
+        .map((r) => (r.at !== at ? r : { ...r, changes: r.changes.map((ch, i) => (undone.has(i) ? { ...ch, undone: true } : ch)) }))
+        .filter((r) => r.changes.some((ch) => !ch.undone)),
+    },
+  }));
+  return pick.length;
 }
 
 /** For the background Sync: only when "keep them up to date" is on and the label permission is already granted. */
