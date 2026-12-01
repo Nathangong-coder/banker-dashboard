@@ -12,6 +12,7 @@ import { applicationQuery, companyOf, kindOf, labelFor, matchJob, pickVerificati
 import type { JobApplication } from "../src/lib/apply";
 import { appliedGroups, appliedText, newlyApplied, nextOpened, openedEvidence, postedDay } from "../src/lib/applied";
 import type { Contact } from "../src/lib/types";
+import { portalFor, portalLinkIn } from "../src/lib/portals";
 import type { SheetSnapshot } from "../src/lib/types";
 
 let failed = 0;
@@ -280,6 +281,46 @@ eq("the search covers ATS senders and confirmation subjects, never sent mail", [
   const ev = openedEvidence(jobs, [{ key: "k", company: "Piper Sandler", title: "2028 Investment Banking Summer Analyst", url: "", source: "workday", posted: "Posted 5 Days Ago", foundAt: found } as FoundJob]);
   const at = (firm: string) => [...ev.entries()].find(([k]) => k.includes(firm))?.[1];
   eq("opened evidence: the posting's day for Piper Sandler; Stifel open by the day you applied", [at("piper")?.at, at("stifel")?.by], ["2026-11-26", true]);
+}
+
+// Where to check an application (owner, 2026-12-01: "goes directly to their Workday").
+{
+  const P = (firm: string, jobs: Parameters<typeof portalFor>[1] = []) => portalFor(firm, jobs, []).url;
+  eq(
+    "portals: Workday Candidate Home by firm name (as the tracker spells them)",
+    [P("Guggenheim Securities"), P("Wells Fargo"), P("Citi"), P("RBC Capital Markets"), P("Houlihan Lokey"), P("PNC")],
+    [
+      "https://guggenheim.wd1.myworkdayjobs.com/Guggenheim_Careers_Campus/userHome",
+      "https://wf.wd1.myworkdayjobs.com/WellsFargoJobs/userHome",
+      "https://citi.wd5.myworkdayjobs.com/2/userHome",
+      "https://rbc.wd3.myworkdayjobs.com/RBCGLOBAL1/userHome",
+      "https://hl.wd1.myworkdayjobs.com/Campus/userHome",
+      "https://pnc.wd5.myworkdayjobs.com/External/userHome",
+    ],
+  );
+  eq("portals: Oleeo / iCIMS / Yello", [P("Evercore"), P("Moelis & Company"), P("Stifel"), P("Deutsche Bank")], ["https://evercore.tal.net/candidate", "https://moelis-careers.tal.net/candidate", "https://careers-stifel.icims.com/jobs/login", "https://db.recsolu.com/"]);
+  eq(
+    "portals: the email's own link wins; a tracked job's Workday site next",
+    [
+      P("Evercore", [{ company: "Evercore", url: "", portalUrl: "https://evercore.tal.net/vx/candidate/application/814621" }]),
+      P("Lazard", [{ company: "Lazard", url: "https://lazard.wd3.myworkdayjobs.com/en-US/Lazard_Careers/job/NY/Summer-Analyst_R1" }]),
+    ],
+    ["https://evercore.tal.net/vx/candidate/application/814621", "https://lazard.wd3.myworkdayjobs.com/Lazard_Careers/userHome"],
+  );
+  eq(
+    "portals: from the confirmation's sender; unknown firm = a search",
+    [P("Somefirm", [{ company: "Somefirm", url: "", atsSender: "noreply@somefirm.tal.net" }]), portalFor("Nowhere Partners", [], []).kind],
+    ["https://somefirm.tal.net/candidate", "search"],
+  );
+  eq(
+    "portal link in an email: the application link, never tracking / unsubscribe / other sites",
+    [
+      portalLinkIn("Check your Application Center (https://evercore.tal.net/vx/lang-en-GB/candidate/application/814621) regularly."),
+      portalLinkIn("go to: https://tracking.icims.com/f/a/MDwx~/unsub"),
+      portalLinkIn("Visit https://careers.pnc.com/global/en/our-hiring-process"),
+    ],
+    ["https://evercore.tal.net/vx/lang-en-GB/candidate/application/814621", undefined, undefined],
+  );
 }
 
 console.log(failed ? `\n${failed} failed` : "\njob finder OK");

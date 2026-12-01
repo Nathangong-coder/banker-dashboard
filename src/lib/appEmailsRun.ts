@@ -15,6 +15,10 @@ import { applicationEmails, gmailReadableQuietly, labelMessages } from "./gmail"
 import { applicationQuery, labelFor, matchJob, ruleRead, statusAfter, summerOf, type AppEmail, type AppEmailRead } from "./appEmails";
 import type { JobApplication } from "./apply";
 import { uid } from "./util";
+import { portalLinkIn } from "./portals";
+
+/** The sender's address ("PNC <pnc@myworkday.com>" → "pnc@myworkday.com"). */
+const addressOf = (from: string) => from.match(/[a-z0-9._+-]+@[a-z0-9.-]+/i)?.[0]?.toLowerCase();
 
 export interface MailScan {
   read: number;
@@ -89,6 +93,8 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
               addedBy: undefined,
               summer: j.summer ?? r.summer,
               submittedAt: j.submittedAt ?? (status !== "saved" && status !== "applying" ? e.date : undefined),
+              portalUrl: j.portalUrl ?? portalLinkIn(e.text),
+              atsSender: j.atsSender ?? addressOf(e.from),
               emails: [...(j.emails ?? []).filter((x) => x.id !== e.id), note].slice(-20),
             }
           : j,
@@ -98,7 +104,10 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
       const status = statusAfter("submitted", r.kind);
       if (status === "confirmed") scan.confirmed++;
       scan.added++;
-      jobs = [{ id: uid("job"), company: r.company, role: r.role || "Application", url: "", status, submittedAt: e.date, summer: r.summer, emails: [note], createdAt: new Date().toISOString() }, ...jobs];
+      jobs = [
+        { id: uid("job"), company: r.company, role: r.role || "Application", url: "", status, submittedAt: e.date, summer: r.summer, emails: [note], portalUrl: portalLinkIn(e.text), atsSender: addressOf(e.from), createdAt: new Date().toISOString() },
+        ...jobs,
+      ];
     }
     labels.push({ id: e.id, label: labelFor(summer) });
   }
@@ -132,7 +141,7 @@ function mergeJobs(now: JobApplication[], scanned: JobApplication[]): JobApplica
   const added = scanned.filter((j) => !known.has(j.id));
   return [...added, ...now.map((j) => (byId.has(j.id) ? { ...j, ...pick(byId.get(j.id)!) } : j))];
 }
-const pick = (j: JobApplication) => ({ status: j.status, addedBy: j.addedBy, summer: j.summer, submittedAt: j.submittedAt, emails: j.emails });
+const pick = (j: JobApplication) => ({ status: j.status, addedBy: j.addedBy, summer: j.summer, submittedAt: j.submittedAt, emails: j.emails, portalUrl: j.portalUrl, atsSender: j.atsSender });
 
 /** "Read 14 emails · 5 Off. applied · 2 updated · 1 added · 14 labelled" */
 export function scanSummary(s: MailScan): string {

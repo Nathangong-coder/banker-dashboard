@@ -66,6 +66,12 @@ export interface JobApplication {
   summer?: number;
   /** When the "you applied: tell the people you talked to" text went out for it (lib/appliedRun.ts). */
   appliedNoticeAt?: string;
+  /** A link to this application in the firm's portal, from their email (lib/portals.ts#portalLinkIn). */
+  portalUrl?: string;
+  /** Who their application emails come from ("pnc@myworkday.com"): which portal it is (lib/portals.ts#portalFromSender). */
+  atsSender?: string;
+  /** You checked it in their portal (Applications → Check status). */
+  checkedAt?: string;
   /** Summer Analyst / insight / other, set by you; else read from the title (lib/programs.ts#programKind). */
   program?: "sa" | "insight" | "other";
   /** The graduation date this application uses (your early date when the posting asks for that class), once decided. */

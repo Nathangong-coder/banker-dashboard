@@ -1230,6 +1230,16 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   text retries). **SA opened** = `coverage.opened[key]` (`cm:` doc; `applied.ts#OpenedAt`): a Find jobs posting's
   date (`postedDay`), else "open by" the day you applied, else yours (bank page field; never overwritten). The
   owner's inbox (checked via the Gmail connector) had no Piper Sandler confirmation yet. Rules: `check:jobs`.
+- **Applications → Check status** (`components/ApplyStatus.tsx`, owner 2026-12-01: "goes directly to their Workday…
+  check whether I submitted and on which date"): one row per firm (unconfirmed first): what Coverage knows (status,
+  confirmation email date) + the firm's candidate portal (`lib/portals.ts#portalFor`: the link in their email
+  (`portalLinkIn`, saved as `job.portalUrl` by the scan; Evercore's has one) → a tracked job's / Find jobs board's
+  Workday site → `WORKDAY_SITES` (Candidate Home = `https://<host>/<site>/userHome` → sign in → My Applications) /
+  `OTHER_PORTALS` (Oleeo `*.tal.net/candidate`, iCIMS, Yello `*.recsolu.com`, Goldman Higher, JPM Oracle CX_1001 =
+  not confirmable: Oracle answers for any site) → the confirmation's sender (`job.atsSender`) → saved careers site
+  → a search) + "Submitted on <date>" / "Not yet" (`job.checkedAt`; only for unconfirmed statuses). Workday sites
+  were checked with `POST https://<host>/wday/cxs/<tenant>/<site>/jobs` (200); not found that way: Lazard, Piper
+  Sandler, William Blair, Raymond James, Baird, Rothschild, Key, Citizens, Macquarie, Stout, Rabobank, Sculptor.
 
 ## Email open tracking (owner, 2026-10-28; spec `docs/superpowers/specs/2026-10-28-email-open-tracking-design.md`)
 

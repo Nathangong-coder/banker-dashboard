@@ -20,10 +20,12 @@ import { judge } from "@/lib/jobReview";
 import { jobKey } from "@/lib/jobFinder";
 import { ApplyInfo } from "@/components/ApplyInfo";
 import { ApplyResumes, ApplyWriting } from "@/components/ApplyWriting";
+import { ApplyStatus } from "@/components/ApplyStatus";
 
-type Tab = "jobs" | "info" | "writing" | "resumes";
+type Tab = "jobs" | "status" | "info" | "writing" | "resumes";
 const TABS: readonly (readonly [Tab, string])[] = [
   ["jobs", "Jobs"],
+  ["status", "Check status"],
   ["info", "My info"],
   ["writing", "Writing"],
   ["resumes", "Resumes"],
@@ -113,6 +115,7 @@ export default function ApplicationsPage() {
       />
       <ExtensionNotice version={version} />
       {tab === "jobs" && <JobsTab onTab={choose} />}
+      {tab === "status" && <ApplyStatus />}
       {tab === "info" && <ApplyInfo />}
       {tab === "writing" && <ApplyWriting />}
       {tab === "resumes" && <ApplyResumes />}
