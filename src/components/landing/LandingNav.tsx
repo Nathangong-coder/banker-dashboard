@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 import { cn } from "@/lib/util";
 import { FEATURES, INTEGRATIONS, PRODUCTS, type Feature } from "./features";
-import { StartLink } from "./StartLink";
+import { FullLoadLink, StartLink } from "./StartLink";
 import { Logo } from "../Logo";
 
 /**
  * The landing page's top bar, HubSpot-style (owner, 2026-10-23): a thin utility strip above the main bar, then logo,
  * mega-menu dropdowns (Products grouped by stage with an icon + one line each, Integrations, Resources), and two
- * buttons on the right: an outline "Open dashboard" and the filled "Get started free". Menus are disclosure buttons
+ * buttons on the right: an outline "Try the demo" and the filled "Get started free". Menus are disclosure buttons
  * (aria-expanded), closed on outside click / Escape; below lg everything folds into one drawer.
  */
 type MenuId = "products" | "integrations" | "resources";
@@ -123,15 +123,16 @@ export function LandingNav() {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
-            <StartLink
-              href="/"
+            {/* Plain links (full page loads): the demo boots with ?demo=1, sign-in leaves the site. */}
+            <FullLoadLink
+              href="/?demo=1&tour=1"
               className="hidden h-10 items-center rounded-lg border border-brass-strong px-4 text-[14px] font-medium text-brass-ink transition-colors hover:bg-brass-soft sm:inline-flex"
             >
-              Open dashboard
-            </StartLink>
-            <StartLink href="/sheet" className="inline-flex h-10 items-center rounded-lg bg-brass-strong px-4 text-[14px] font-medium text-white transition-colors hover:bg-brass-hover">
+              Try the demo
+            </FullLoadLink>
+            <a href="/api/auth/google/start?returnTo=%2F" className="inline-flex h-10 items-center rounded-lg bg-brass-strong px-4 text-[14px] font-medium text-white transition-colors hover:bg-brass-hover">
               Get started free
-            </StartLink>
+            </a>
             <button
               type="button"
               className="grid size-10 place-items-center rounded-lg text-ink hover:bg-hover lg:hidden"
@@ -160,10 +161,10 @@ export function LandingNav() {
                 ))}
               </div>
               <div className="mt-4 flex items-center justify-between rounded-lg bg-subtle px-4 py-3 text-[13px]">
-                <span className="text-ink-2">New to Coverage? Start with your tracker spreadsheet.</span>
-                <StartLink href="/sheet" className="inline-flex items-center gap-1 font-medium text-brass-ink hover:underline">
-                  Import it <ArrowRight className="size-3.5" />
-                </StartLink>
+                <span className="text-ink-2">New to Coverage? See it with made-up bankers first, no sign-in.</span>
+                <FullLoadLink href="/?demo=1&tour=1" className="inline-flex items-center gap-1 font-medium text-brass-ink hover:underline">
+                  Try the demo <ArrowRight className="size-3.5" />
+                </FullLoadLink>
               </div>
             </div>
           )}
@@ -199,9 +200,9 @@ export function LandingNav() {
             {[...INTEGRATIONS, ...RESOURCES].map((r) => (
               <Item key={r.label} href={r.href} label={r.label} line={r.line} onClick={close} />
             ))}
-            <StartLink href="/" className="mt-3 flex h-10 items-center justify-center rounded-lg border border-brass-strong text-[14px] font-medium text-brass-ink sm:hidden">
-              Open dashboard
-            </StartLink>
+            <FullLoadLink href="/?demo=1&tour=1" className="mt-3 flex h-10 items-center justify-center rounded-lg border border-brass-strong text-[14px] font-medium text-brass-ink sm:hidden">
+              Try the demo
+            </FullLoadLink>
           </nav>
         )}
       </div>

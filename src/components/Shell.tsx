@@ -24,7 +24,8 @@ import { syncServer } from "@/lib/serverSync";
 import { setSignatureLogoSource } from "@/lib/gmail";
 import { savedSignatureLogo } from "@/lib/signatureLogo";
 import { Logo } from "./Logo";
-import { Tour } from "./Tour";
+import { Tour, startTour } from "./Tour";
+import { HelpButton, SetupNudge } from "./HelpMenu";
 import { ExtensionUpdateBar } from "./ExtensionUpdateBar";
 import { useBoot } from "./useBoot";
 import { useSession } from "@/lib/session";
@@ -243,6 +244,16 @@ export function Shell({ children }: { children: ReactNode }) {
   useExtensionBridge(ready && mode !== "demo");
   useAccountLink(mode === "account");
   useFirstRunSetup(ready && mode === "account" && !isPublic, path);
+  // ?tour=1 (the landing page's "Try the live demo"): start the tour once the page is up.
+  useEffect(() => {
+    if (!ready || isPublic) return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("tour") !== "1") return;
+    q.delete("tour");
+    window.history.replaceState(null, "", window.location.pathname + (q.size ? `?${q}` : ""));
+    const t = setTimeout(startTour, 600);
+    return () => clearTimeout(t);
+  }, [ready, isPublic]);
   // The server switched to a backup model (primary hit a rate/quota limit): say so once per model.
   useEffect(() => {
     const seen = new Set<string>();
@@ -322,6 +333,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {keyCount}/4
           </Link>
           <SyncBadge />
+          {ready && !isPublic && <HelpButton />}
           <ThemeToggle />
           <ProfileMenu path={path} />
         </div>
@@ -352,6 +364,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
       <Toaster />
       <Tour />
+      {ready && !isPublic && <SetupNudge />}
       <SignInNeededModal />
       <ConsentBanner />
     </div>

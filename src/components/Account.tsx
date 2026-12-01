@@ -10,6 +10,8 @@ import { connectServer } from "@/lib/serverSync";
 import { Button, Card, CardHeader, Input, Modal, toast } from "./ui";
 import { REPLACE_ACCOUNT, legacyInfo, markMoved, type LegacyInfo } from "./useBoot";
 import { cn } from "@/lib/util";
+import { startTour } from "./Tour";
+import { FullLoadLink } from "./landing/StartLink";
 
 /** Google's "G", drawn inline (no external image). */
 function GoogleG({ className }: { className?: string }) {
@@ -50,14 +52,25 @@ export function SignInScreen() {
 }
 
 export function DemoBar() {
+  // Signed in but looking at the demo (?demo=1 from the landing page): the way back is a plain reload of the app.
+  const user = useSession((s) => s.user);
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-line bg-brass-soft px-4 py-2 text-[13px] text-brass-ink">
       <span>
         <b className="font-semibold">Demo</b> · made-up bankers, jobs and chats. Nothing you do here is saved.
       </span>
-      <a href={signInHref()} className="font-semibold underline underline-offset-2">
-        Sign in with Google to use your own
-      </a>
+      <button type="button" onClick={startTour} className="font-semibold underline underline-offset-2">
+        Take the tour
+      </button>
+      {user ? (
+        <FullLoadLink href="/" className="font-semibold underline underline-offset-2">
+          Back to your account
+        </FullLoadLink>
+      ) : (
+        <a href={signInHref("/")} className="font-semibold underline underline-offset-2">
+          Sign in with Google to set up your own
+        </a>
+      )}
     </div>
   );
 }

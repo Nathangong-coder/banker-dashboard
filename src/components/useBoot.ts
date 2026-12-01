@@ -131,6 +131,15 @@ export function useBoot() {
       }
       const legacy = await legacyInfo();
       if (cancelled) return;
+      // ?demo=1 (the landing page's "Try the live demo"): the made-up demo even when signed in, memory only, until a reload.
+      if (q.get("demo") === "1") {
+        q.delete("demo");
+        window.history.replaceState(null, "", window.location.pathname + (q.size ? `?${q}` : ""));
+        await load("demo");
+        useSession.setState({ user, mode: "demo", checked: true });
+        if (!cancelled) setReady(true);
+        return;
+      }
       if (user) {
         if (legacy && !movedFor(user.id)) {
           useSession.setState({ user, mode: "loading", checked: true });

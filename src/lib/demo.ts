@@ -3,6 +3,8 @@
 import type { Contact, InfoSession, Status } from "./types";
 import type { JobApplication } from "./apply";
 import { EMPTY_APPLY } from "./apply";
+import { DEFAULT_SETTINGS } from "./defaults";
+import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
 
 /**
  * Signed out = the demo (owner, 2026-10-25): a made-up recruiting season so a visitor can click around before signing
@@ -70,5 +72,13 @@ export function demoState() {
     { id: "demo_is_1", title: "Barclays Investment Banking Info Session", firm: "Barclays", start: ahead(3, 17), end: ahead(3, 18), allDay: false, source: "manual", people: [] },
     { id: "demo_is_2", title: "Houlihan Lokey Info Session", firm: "Houlihan Lokey", start: ago(4, 17), end: ago(4, 18), allDay: false, source: "manual", people: [], attended: true, pending: [{ name: "Jamie Rivera", firm: "Houlihan Lokey", note: "Talked about the TMT group", from: "manual" }] },
   ];
-  return { contacts, infoSessions, apply: { ...EMPTY_APPLY, jobs } };
+  // A sophomore's two cycles (sophomore internship now, junior summer analyst next), as the guided setup makes them.
+  const gradYear = gradYearFor("sophomore");
+  const cycles = cyclesFor("sophomore", gradYear).map((c) => ({ ...newCycle(c.summer, c.kind), offices: ["NY", "SF"], teams: ["Generalist", "Tech"] }));
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
+    onboarding: { doneAt: ago(1) },
+  };
+  return { contacts, infoSessions, settings, apply: { ...EMPTY_APPLY, jobs } };
 }

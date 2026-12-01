@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { cycleName } from "@/lib/onboarding";
-import { Button } from "./ui";
+import { Button, toast } from "./ui";
 
 /**
  * The guided tour (owner, 2026-11-30): a few stops over the header, each pointing at the real thing
@@ -59,9 +59,14 @@ const STOPS: Stop[] = [
     body: () => "Add a person, a chat log, a reminder or a calendar invite from anywhere.",
   },
   {
+    target: "help",
+    title: "Lost? Press ?",
+    body: () => "This button replays the tour, reopens your setup (it's saved, so you pick up where you left off) and shows the setup checklist.",
+  },
+  {
     target: "profile",
-    title: "Settings and setup",
-    body: () => "Connect Google and your AI key in Settings. Recruiting setup changes your year, cycles and firms. Take the tour again from here too.",
+    title: "Settings",
+    body: () => "Connect Google and add your AI key in Settings. Recruiting setup changes your year, cycles and firms.",
   },
   {
     title: "Start with the checklist",
@@ -94,9 +99,12 @@ export function Tour() {
   const recruiting = useStore((s) => s.settings.recruiting);
   const stop = step === null ? undefined : STOPS[step];
   const rect = useRect(stop?.target, step);
-  const end = () => {
+  // Finishing stamps `tourAt`; closing early only `tourClosedAt`, so the corner reminder and ? button keep offering it.
+  const end = (finished = false) => {
     useTour.setState({ step: null });
-    useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, tourAt: new Date().toISOString() } }));
+    const at = new Date().toISOString();
+    useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, ...(finished ? { tourAt: at } : { tourClosedAt: at }) } }));
+    if (!finished) toast.info("Tour closed. Pick it up any time from the ? button at the top.");
   };
   useEffect(() => {
     if (step === null) return;
@@ -130,7 +138,7 @@ export function Tour() {
       >
         <div className="mb-1 flex items-start gap-2">
           <h2 className="flex-1 text-[15px] font-semibold">{stop.title}</h2>
-          <button type="button" onClick={end} aria-label="Close the tour" className="grid size-6 place-items-center rounded text-muted hover:bg-hover hover:text-ink">
+          <button type="button" onClick={() => end()} aria-label="Close the tour" className="grid size-6 place-items-center rounded text-muted hover:bg-hover hover:text-ink">
             <X className="size-3.5" />
           </button>
         </div>
@@ -145,7 +153,7 @@ export function Tour() {
                 Back
               </Button>
             )}
-            <Button size="sm" variant="primary" onClick={() => (last ? end() : useTour.setState({ step: step + 1 }))}>
+            <Button size="sm" variant="primary" onClick={() => (last ? end(true) : useTour.setState({ step: step + 1 }))}>
               {last ? "Done" : "Next"}
             </Button>
           </div>

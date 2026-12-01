@@ -7,8 +7,9 @@ import { FEATURES, PRODUCTS } from "@/components/landing/features";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { Mock } from "@/components/landing/mocks";
-import { StartLink } from "@/components/landing/StartLink";
+import { FullLoadLink, StartLink } from "@/components/landing/StartLink";
 import { DemoVideo } from "@/components/landing/DemoVideo";
+import { ProductTour } from "@/components/landing/ProductTour";
 
 export const metadata: Metadata = {
   title: { absolute: `${SITE.name}: run your investment banking networking like a pipeline` },
@@ -26,13 +27,16 @@ export const metadata: Metadata = {
  */
 
 const STEPS = [
-  ["Sign in and import your tracker", "Sign in with Google and bring your .xlsx. It stays the source of truth: Coverage saves back only the cells it changes."],
-  ["Pick your banks and hooks", "Choose the offices and teams you're recruiting for, and rank the hooks you share with bankers (school, hometown…)."],
+  ["Sign in and answer 7 questions", "Your year, what you're recruiting for, your firms per cycle, where you can work. Saved as you go; a spreadsheet is optional."],
+  ["Add the Chrome extension", "It finds bankers on LinkedIn from your own browser and schedules your emails with Gmail's own Schedule send."],
   ["Find, draft, schedule", "Coverage finds who's missing at each office, checks their emails, drafts in your words and schedules the sends."],
   ["Follow up and prep", "Follow-ups and thank-yous on time, a 9 PM text with tonight's list, and a brief before every call."],
 ];
 
-const primary = "inline-flex h-12 items-center rounded-full bg-brass-strong px-8 text-[16px] font-medium text-white transition-colors hover:bg-brass-hover";
+/** Google sign-in, back to "/" (a new account then goes straight to the guided setup: Shell#useFirstRunSetup). */
+const GET_STARTED = "/api/auth/google/start?returnTo=%2F";
+
+const primary ="inline-flex h-12 items-center rounded-full bg-brass-strong px-8 text-[16px] font-medium text-white transition-colors hover:bg-brass-hover";
 const secondary = "inline-flex h-12 items-center gap-2 rounded-full border border-line-2 bg-panel px-6 text-[16px] font-medium text-ink transition-colors hover:bg-hover";
 
 export default function WelcomePage() {
@@ -52,15 +56,16 @@ export default function WelcomePage() {
             the spreadsheet you already keep.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <StartLink href="/sheet" className={primary}>
+            <a href={GET_STARTED} className={primary}>
               Get started free
-            </StartLink>
-            <a href="#demo" className={secondary}>
-              <PlayCircle className="size-5 text-brass-ink" /> Watch the demo
             </a>
+            {/* A full page load, so the demo boots (even for someone signed in) and the tour starts. */}
+            <FullLoadLink href="/?demo=1&tour=1" className={secondary}>
+              <PlayCircle className="size-5 text-brass-ink" /> Try the live demo
+            </FullLoadLink>
           </div>
           <p className="mt-4 text-[13px] text-muted">
-            Free · Sign in with Google ·{" "}
+            Free · Sign in with Google · The demo needs no sign-in ·{" "}
             <StartLink href="/" className="text-brass-ink underline-offset-4 hover:underline">
               Already set up? Open your dashboard
             </StartLink>
@@ -68,8 +73,13 @@ export default function WelcomePage() {
         </section>
 
         {/* The demo (a video once there is one; until then, the product at a glance) */}
-        <section id="demo" className="mt-14 scroll-mt-28" aria-label="Demo">
-          <DemoVideo />
+        <section id="demo" className="mt-14 scroll-mt-28" aria-label="See how it works">
+          <ProductTour />
+          {SITE.demoVideo && (
+            <div className="mt-6">
+              <DemoVideo />
+            </div>
+          )}
         </section>
 
         {/* Products */}
@@ -181,12 +191,12 @@ export default function WelcomePage() {
             Built by a student recruiting for banking. Ready for your tracker.
           </h2>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <StartLink href="/sheet" className={primary}>
+            <a href={GET_STARTED} className={primary}>
               Get started free
-            </StartLink>
-            <a href="#demo" className={secondary}>
-              Watch the demo
             </a>
+            <FullLoadLink href="/?demo=1&tour=1" className={secondary}>
+              Try the live demo
+            </FullLoadLink>
           </div>
         </section>
       </main>

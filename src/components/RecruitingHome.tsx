@@ -9,6 +9,7 @@ import { SITE } from "@/lib/site";
 import { PHASE_LABEL, cycleName, monthLabel, phaseOf, sponsorWarning, type RecruitingCycle } from "@/lib/onboarding";
 import { cn } from "@/lib/util";
 import { Card, CardHeader } from "./ui";
+import { startTour } from "./Tour";
 
 /**
  * Home's recruiting cards (owner, 2026-11-30): each cycle from setup kept apart (its own firms, timeline, board), the
@@ -94,8 +95,16 @@ export function GetStarted() {
   const setSettings = useStore((s) => s.setSettings);
   const ext = useExtension((s) => s.version);
   if (settings.onboarding?.checklistHidden) return null;
-  const items: { done: boolean; title: string; body: string; href: string; label: string; external?: boolean }[] = [
-    { done: !!settings.onboarding?.doneAt, title: "Set up your recruiting", body: "Your year, each cycle's firms and timeline.", href: "/start", label: "Start" },
+  const ob = settings.onboarding;
+  const items: { done: boolean; title: string; body: string; href: string; label: string; external?: boolean; onClick?: () => void }[] = [
+    {
+      done: !!ob?.doneAt,
+      title: "Set up your recruiting",
+      body: ob?.draft ? `Saved at step ${ob.draft.step + 1} of 7: pick up where you left off.` : "Your year, each cycle's firms and timeline.",
+      href: "/start",
+      label: ob?.draft ? "Continue" : "Start",
+    },
+    { done: !!ob?.tourAt, title: "Take the 1-minute tour", body: "Where everything is. Replay it any time from the ? button at the top.", href: "#", label: ob?.tourClosedAt ? "Finish it" : "Start the tour", onClick: startTour },
     { done: !!ext, title: "Add the Chrome extension", body: "Finds bankers on LinkedIn from your browser and schedules emails in Gmail.", href: SITE.extension.chromeUrl || "/extension", label: "Add to Chrome", external: true },
     { done: !!settings.server?.email, title: "Connect Google", body: "Gmail drafts, reply tracking and your calendar.", href: "/settings?tab=account", label: "Connect" },
     { done: aiReady(settings), title: "Add an AI key", body: "A free Gemini key is enough to start.", href: "/settings?tab=data", label: "Add key" },
@@ -106,7 +115,7 @@ export function GetStarted() {
   const left = items.filter((i) => !i.done).length;
   if (!left) return null;
   return (
-    <Card>
+    <Card id="get-started" className="scroll-mt-28">
       <CardHeader
         title={`Get set up · ${items.length - left} of ${items.length} done`}
         right={
@@ -127,7 +136,11 @@ export function GetStarted() {
               {!i.done && <span className="block text-[12px] text-muted">{i.body}</span>}
             </span>
             {!i.done &&
-              (i.external ? (
+              (i.onClick ? (
+                <button type="button" onClick={i.onClick} className="text-[12.5px] font-medium text-brass-ink hover:underline">
+                  {i.label} →
+                </button>
+              ) : i.external ? (
                 <a href={i.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-brass-ink hover:underline">
                   <Puzzle className="size-3.5" /> {i.label}
                 </a>

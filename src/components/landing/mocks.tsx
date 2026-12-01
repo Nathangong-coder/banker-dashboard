@@ -7,7 +7,7 @@ import { cn } from "@/lib/util";
  * stale on the next design pass. Every name here is made up. Static markup only (no store, no hooks), so /welcome
  * renders for crawlers without the dashboard's data.
  */
-export type MockId = "sheet" | "coverage" | "firms" | "find" | "draft" | "smart" | "lab" | "followups" | "text" | "prep" | "log" | "info";
+export type MockId = "setup" | "cycles" | "sheet" | "coverage" | "firms" | "find" | "draft" | "smart" | "lab" | "followups" | "text" | "prep" | "log" | "info";
 
 function Panel({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
@@ -308,7 +308,72 @@ function InfoMock() {
   );
 }
 
+/** The guided setup: year, two cycles, firms with sponsorship flags and recommended markets. */
+function SetupMock() {
+  const firms = [
+    ["TD Securities", "brass", "Recommended"],
+    ["Goldman Sachs", "neutral", ""],
+    ["Evercore", "neutral", ""],
+    ["Deutsche Bank", "amber", "No sponsorship?"],
+  ] as const;
+  return (
+    <Panel title="Set up Coverage · step 4 of 7">
+      <div className="mb-2 flex flex-wrap gap-1.5 text-[11px]">
+        <Pill tone="neutral">Sophomore · Class of 2029</Pill>
+        <Pill tone="neutral">International · Canada</Pill>
+      </div>
+      <div className="mb-2 flex gap-3 border-b border-line text-[11.5px]">
+        <span className="border-b-2 border-brass-strong pb-1 font-semibold">Summer 2027 · Sophomore</span>
+        <span className="pb-1 text-muted">Summer 2028 · Junior SA</span>
+      </div>
+      <ul>
+        {firms.map(([f, tone, note]) => (
+          <Row key={f}>
+            <span className="flex items-center gap-2">
+              <span className={cn("grid size-3.5 place-items-center rounded-sm border", tone === "amber" ? "border-line-2" : "border-brass-strong bg-brass-strong text-white")}>
+                {tone !== "amber" && <Check className="size-2.5" />}
+              </span>
+              <span className={tone === "amber" ? "text-muted" : ""}>{f}</span>
+            </span>
+            {note && <Pill tone={tone}>{note}</Pill>}
+          </Row>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/** Home's "Your recruiting": each cycle kept apart, with where it is now. */
+function CyclesMock() {
+  const cycles = [
+    ["Summer 2027 · Sophomore internship", "Focus now", "Interviews · Nov", 3],
+    ["Summer 2028 · Junior summer analyst", "", "Applications open Jan", 1],
+  ] as const;
+  return (
+    <Panel title="Your recruiting">
+      <ul>
+        {cycles.map(([name, focus, next, at]) => (
+          <li key={name} className="border-b border-line py-2 last:border-0">
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="font-semibold">{name}</span>
+              {focus ? <Pill tone="brass">{focus}</Pill> : <span className="text-[10.5px] text-muted">{next}</span>}
+            </div>
+            <div className="mt-1.5 grid grid-cols-3 gap-1">
+              {[1, 2, 3].map((i) => (
+                <span key={i} className={cn("h-1.5 rounded-full", i <= at ? "bg-brass-strong" : "bg-track")} />
+              ))}
+            </div>
+            <div className="mt-1 text-[10.5px] text-muted">Networking · Applications · Interviews</div>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
 const MOCKS: Record<MockId, () => ReactNode> = {
+  setup: SetupMock,
+  cycles: CyclesMock,
   sheet: SheetMock,
   coverage: CoverageMock,
   firms: FirmsMock,

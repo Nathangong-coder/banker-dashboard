@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Plus, Puzzle, Sparkles } from "lucide-react";
-import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
 import { useExtension } from "@/lib/applyBridge";
 import { SITE } from "@/lib/site";
-import { aiReady } from "@/lib/keys";
+import { aiReady, hasKey } from "@/lib/keys";
+import { AiVault, KeyVault } from "@/components/KeyVault";
 import { canonBank } from "@/lib/banks";
 import { uid, cn } from "@/lib/util";
 import {
@@ -87,8 +87,33 @@ export default function StartPage() {
   const contacts = useStore((s) => s.contacts.length);
   const workbook = useStore((s) => s.workbook);
   const fresh = contacts === 0 && !workbook;
-  const [a, setA] = useState<SetupAnswers>(initialAnswers);
-  const [step, setStep] = useState(0);
+  // Autosave (owner, 2026-11-30): the draft is saved on every change, so leaving (Connect Google, installing the
+  // extension, a reload, another page) brings you back to the same step. ?step=N (1-based) opens a step you reached.
+  const [a, setA] = useState<SetupAnswers>(() => useStore.getState().settings.onboarding?.draft?.answers ?? initialAnswers());
+  const [reached, setReached] = useState(() => Math.min(STEPS.length - 1, useStore.getState().settings.onboarding?.draft?.step ?? 0));
+  const [step, setStepState] = useState(() => {
+    const q = Number(new URLSearchParams(window.location.search).get("step")) - 1;
+    return q >= 0 && q <= reached ? q : reached;
+  });
+  const setStep = (f: number | ((s: number) => number)) =>
+    setStepState((s) => {
+      const n = typeof f === "function" ? f(s) : f;
+      setReached((r) => Math.max(r, n));
+      return n;
+    });
+  const [savedAt, setSavedAt] = useState<string | null>(() => useStore.getState().settings.onboarding?.draft?.at ?? null);
+  const saveNow = useCallback(
+    (answers: SetupAnswers, at: number) => {
+      const stamp = new Date().toISOString();
+      useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, draft: { answers, step: at, at: stamp } } }));
+      setSavedAt(stamp);
+    },
+    [],
+  );
+  useEffect(() => {
+    const t = setTimeout(() => saveNow(a, reached), 500);
+    return () => clearTimeout(t);
+  }, [a, reached, saveNow]);
   const [tab, setTab] = useState(0);
   const rp = a.recruiting;
   const setRp = (f: (r: RecruitingProfile) => RecruitingProfile) => setA((x) => ({ ...x, recruiting: f(x.recruiting) }));
@@ -118,6 +143,7 @@ export default function StartPage() {
 
   const finish = () => {
     applySetup(a, fresh);
+    useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, draft: undefined } }));
     toast.ok("You're set up. Here's a quick tour.");
     router.push("/");
     setTimeout(() => startTour(), 400);
@@ -130,23 +156,38 @@ export default function StartPage() {
           <Sparkles className="size-4" />
         </span>
         <h1 className="text-[18px] font-bold text-ink">Set up Coverage</h1>
-        <span className="ml-auto text-[12px] text-muted">
+        <span className="ml-auto text-[12px] text-muted" title="Saved as you go: leave any time and pick up here from the ? button or Home.">
           Step {step + 1} of {STEPS.length}
+          {savedAt && " · Saved"}
         </span>
-        {fresh ? (
-          <button type="button" className="text-[12px] text-muted underline hover:text-ink" onClick={() => (useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, skippedAt: new Date().toISOString() } })), router.push("/"))}>
-            Skip for now
-          </button>
-        ) : (
-          <Link href="/" className="text-[12px] text-muted underline hover:text-ink">
-            Cancel
-          </Link>
-        )}
+        <button
+          type="button"
+          className="text-[12px] text-muted underline hover:text-ink"
+          title="Your answers are saved. Come back from the ? button in the header or Home's checklist."
+          onClick={() => {
+            saveNow(a, reached);
+            useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, skippedAt: s.onboarding?.skippedAt ?? new Date().toISOString() } }));
+            router.push("/");
+          }}
+        >
+          {fresh ? "Finish later" : "Close"}
+        </button>
       </div>
-      <ol className="mb-3 flex gap-1" aria-label="Steps">
+      <ol className="mb-3 grid grid-cols-7 gap-1" aria-label="Steps">
         {STEPS.map((s, i) => (
-          <li key={s} className="flex-1">
-            <button type="button" onClick={() => i < step && setStep(i)} disabled={i > step} title={s} className={cn("block h-1.5 w-full rounded-full", i <= step ? "bg-brass-strong" : "bg-track")} aria-label={s} aria-current={i === step ? "step" : undefined} />
+          <li key={s}>
+            <button
+              type="button"
+              onClick={() => i <= reached && setStep(i)}
+              disabled={i > reached}
+              title={i <= reached ? `Go to: ${s}` : s}
+              aria-label={s}
+              aria-current={i === step ? "step" : undefined}
+              className="group block w-full text-left disabled:cursor-default"
+            >
+              <span className={cn("block h-1.5 w-full rounded-full", i === step ? "bg-brass-strong" : i <= reached ? "bg-brass-strong/50 group-hover:bg-brass-strong/80" : "bg-track")} />
+              <span className={cn("mt-1 hidden truncate text-[11px] md:block", i === step ? "font-semibold text-ink" : i <= reached ? "text-ink-2" : "text-muted")}>{s}</span>
+            </button>
           </li>
         ))}
       </ol>
@@ -159,7 +200,7 @@ export default function StartPage() {
         {step === 3 && <FirmsStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} setRp={setRp} />}
         {step === 4 && <OfficesStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} />}
         {step === 5 && <StoryStep a={a} setA={setA} fresh={fresh} />}
-        {step === 6 && <ToolsStep />}
+        {step === 6 && <ToolsStep save={() => saveNow(a, reached)} />}
       </Card>
 
       <div className="mt-3 flex items-center gap-2">
@@ -565,61 +606,113 @@ function StoryStep({ a, setA, fresh }: { a: SetupAnswers; setA: (f: (x: SetupAns
   );
 }
 
-function ToolsStep() {
+/**
+ * Everything here works without leaving setup (owner, 2026-11-30: "you can't do step 7/7 without leaving the setup
+ * page"): keys are added in place, the Web Store opens in a new tab, and Connect Google comes back to this step
+ * (the draft is saved first).
+ */
+function ToolsStep({ save }: { save: () => void }) {
   const ext = useExtension((s) => s.version);
   const settings = useStore((s) => s.settings);
   const google = !!settings.server?.email;
   const ai = aiReady(settings);
+  const finder = hasKey(settings, "apollo") || hasKey(settings, "hunter");
   const workbook = useStore((s) => !!s.workbook);
+  const [open, setOpen] = useState<"ai" | "finder" | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const linkBtn = "text-[12.5px] font-medium text-brass-ink hover:underline";
   return (
     <>
-      <p className="mb-1 text-[13px] text-muted">You can do these later from Home&apos;s checklist. The extension is the one worth doing now.</p>
+      <p className="mb-1 text-[13px] text-muted">All optional, and all doable from here. You can also come back to them from Home&apos;s checklist.</p>
       <ToolRow
         done={!!ext}
         title="Add the Coverage Chrome extension (recommended)"
-        body="Finds bankers on LinkedIn from your own browser, adds people to your tracker in one click and fills job applications. Reload this tab after installing."
+        body={
+          ext
+            ? `Connected (v${ext}).`
+            : "Finds bankers on LinkedIn from your own browser, adds people in one click and fills job applications. It opens in a new tab; come back here and press Check again."
+        }
         action={
-          ext ? (
-            <span className="text-[12px] text-green">Connected ({ext})</span>
-          ) : (
-            <a href={SITE.extension.chromeUrl || "/extension"} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded bg-brass-strong px-3 text-[12.5px] font-semibold text-white hover:bg-brass-hover">
-              <Puzzle className="size-3.5" /> Add to Chrome
-            </a>
+          ext ? null : (
+            <div className="flex flex-col items-end gap-1">
+              <a href={SITE.extension.chromeUrl || "/extension"} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded bg-brass-strong px-3 text-[12.5px] font-semibold text-white hover:bg-brass-hover">
+                <Puzzle className="size-3.5" /> Add to Chrome
+              </a>
+              {/* A new extension can't reach a tab opened before it: reload (the setup reopens on this step). */}
+              <button type="button" className="text-[11.5px] text-muted underline hover:text-ink" onClick={() => (save(), window.location.reload())}>
+                Installed it? Check again
+              </button>
+            </div>
           )
         }
       />
       <ToolRow
         done={google}
         title="Connect Google"
-        body="Gmail drafts and scheduling, replies tracked, your calendar's coffee chats. Asked once; no popups after."
+        body={google ? `Connected (${settings.server?.email}).` : "Gmail drafts and scheduling, replies tracked, your calendar's coffee chats. Google's screen opens, then you're back on this step."}
         action={
-          <Link href="/settings?tab=account" className="text-[12.5px] font-medium text-brass-ink hover:underline">
-            {google ? "Connected" : "Connect →"}
-          </Link>
+          google ? null : (
+            <Button
+              size="sm"
+              loading={connecting}
+              onClick={async () => {
+                save();
+                setConnecting(true);
+                try {
+                  const { connectServer } = await import("@/lib/serverSync");
+                  await connectServer("/start?step=7");
+                } catch (e) {
+                  toast.err((e as Error).message);
+                  setConnecting(false);
+                }
+              }}
+            >
+              Connect
+            </Button>
+          )
         }
       />
       <ToolRow
         done={ai}
         title="Add an AI key"
-        body="Drafts personal lines and reads replies. A free Google Gemini key works."
+        body="Drafts personal lines and reads replies. A free Google Gemini key works (aistudio.google.com → Get API key)."
         action={
-          <Link href="/settings?tab=data" className="text-[12.5px] font-medium text-brass-ink hover:underline">
-            {ai ? "Added" : "Add →"}
-          </Link>
+          ai ? null : (
+            <button type="button" className={linkBtn} aria-expanded={open === "ai"} onClick={() => setOpen(open === "ai" ? null : "ai")}>
+              {open === "ai" ? "Close" : "Add here"}
+            </button>
+          )
         }
-      />
+      >
+        {open === "ai" && !ai && <AiVault />}
+      </ToolRow>
+      <ToolRow
+        done={finder}
+        title="Add an email finder"
+        body="Apollo (free plan) finds bankers' work emails. Hunter works too (Settings → Data)."
+        action={
+          finder ? null : (
+            <button type="button" className={linkBtn} aria-expanded={open === "finder"} onClick={() => setOpen(open === "finder" ? null : "finder")}>
+              {open === "finder" ? "Close" : "Add here"}
+            </button>
+          )
+        }
+      >
+        {open === "finder" && !finder && <KeyVault service="apollo" placeholder="Apollo API key" />}
+      </ToolRow>
       <ToolRow done={workbook} title="Bring a recruiting spreadsheet (optional)" body="Already tracking people in Excel? Upload it and Coverage reads every contact. No spreadsheet is fine: start from Find people." action={<UploadButton label="Upload .xlsx" />} />
     </>
   );
 }
 
-function ToolRow({ done, title, body, action }: { done: boolean; title: string; body: React.ReactNode; action: React.ReactNode }) {
+function ToolRow({ done, title, body, action, children }: { done: boolean; title: string; body: React.ReactNode; action: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="flex items-start gap-3 border-b border-line py-3 last:border-b-0">
       <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", done ? "border-green bg-green text-white" : "border-line-2")}>{done && <Check className="size-3" />}</span>
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-ink">{title}</div>
         <div className="text-[12.5px] text-muted">{body}</div>
+        {children && <div className="mt-2">{children}</div>}
       </div>
       <div className="shrink-0">{action}</div>
     </div>

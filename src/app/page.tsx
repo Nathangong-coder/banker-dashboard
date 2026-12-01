@@ -75,7 +75,8 @@ export default function Overview() {
   const coverage = useStore((s) => s.coverage);
   const onboarding = useStore((s) => s.settings.onboarding);
   const signedIn = useSession((s) => s.mode === "account");
-  const setUp = !!(onboarding?.doneAt || onboarding?.skippedAt);
+  // Anyone who has started setup (or opened the checklist from the ? button) gets the cards; the owner's account never has.
+  const setUp = !!onboarding;
   // A signed-in account never bounces to the landing page (a new one goes to the guided setup instead: Shell).
   useLandingRedirect(!signedIn && !meta && contacts.length === 0);
 
@@ -210,7 +211,7 @@ export default function Overview() {
         />
       </div>
 
-      {(onboarding?.doneAt || onboarding?.skippedAt) && (
+      {setUp && (
         <div className="mb-3 grid grid-cols-[minmax(0,1fr)] gap-3 empty:hidden lg:grid-cols-2">
           <RecruitingCycles />
           <GetStarted />
