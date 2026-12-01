@@ -1,158 +1,256 @@
 import type { Metadata } from "next";
 import Link from "@/components/Link";
-import { ArrowRight, Bot, Check, Lock, PlayCircle } from "lucide-react";
+import { ArrowRight, Bot, BriefcaseBusiness, Check, Globe2, GraduationCap, Layers, Lock, MessageCircle, Play, Puzzle, type LucideIcon } from "lucide-react";
 import { SITE } from "@/lib/site";
 import { cn } from "@/lib/util";
-import { FEATURES, PRODUCTS } from "@/components/landing/features";
+import { PRODUCTS } from "@/components/landing/features";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { LandingNav } from "@/components/landing/LandingNav";
-import { Mock } from "@/components/landing/mocks";
+import { Mock, type MockId } from "@/components/landing/mocks";
 import { FullLoadLink, StartLink } from "@/components/landing/StartLink";
-import { DemoVideo } from "@/components/landing/DemoVideo";
-import { ProductTour } from "@/components/landing/ProductTour";
+import { PriorityPicker } from "@/components/landing/PriorityPicker";
+import { DemoSlot } from "@/components/landing/DemoSlot";
+import type { DemoId } from "@/components/landing/demos";
+import { display, displayFont } from "@/components/landing/fonts";
 
 export const metadata: Metadata = {
-  title: { absolute: `${SITE.name}: run your investment banking networking like a pipeline` },
+  title: { absolute: `${SITE.name}: recruiting, simplified` },
   description: SITE.description,
   alternates: { canonical: "/welcome" },
 };
 
 /**
- * The landing page (owner, 2026-11-23: "a sign-up pitch like Salesforce and HubSpot, split into product categories,
- * room for a demo video"). HubSpot / Salesforce shape: a promise + two buttons (Get started free, Watch the demo),
- * the demo, the products as tiles (each opens its own page, app/welcome/[product]), how it works, Claude, what
- * happens to your data, and the sign-up button again. Products come from components/landing/features.ts (the same
- * four categories as the app's navigation). Server component, no store: renders for every visitor and crawler.
- * Shell renders /welcome and /welcome/* without the app chrome; any "Get started" click marks the visitor as started.
+ * The landing page (owner, 2026-11-30: "make it more like the HubSpot homepage… each part one of the products…
+ * 'recruiting, simplified'… take heavy inspiration from the HubSpot CRM get-started page"). HubSpot's homepage shape:
+ * the promise + two buttons, three showcase cards, "What is Coverage?", what it works with, the product grid next to
+ * a sticky pitch, then the get-started page's "choose your priority" picker (recommended product, expandable points,
+ * its demo video), who it's for, Claude, your data, and a dark closing band. No testimonials or customer logos: we
+ * don't have them, and made-up ones would be fake. Demo videos are placeholders until recorded (landing/demos.ts).
+ * Server component, no store. Shell renders /welcome bare.
  */
-
-const STEPS = [
-  ["Sign in and answer 7 questions", "Your year, what you're recruiting for, your firms per cycle, where you can work. Saved as you go; a spreadsheet is optional."],
-  ["Add the Chrome extension", "It finds bankers on LinkedIn from your own browser and schedules your emails with Gmail's own Schedule send."],
-  ["Find, draft, schedule", "Coverage finds who's missing at each office, checks their emails, drafts in your words and schedules the sends."],
-  ["Follow up and prep", "Follow-ups and thank-yous on time, a 9 PM text with tonight's list, and a brief before every call."],
-];
 
 /** Google sign-in, back to "/" (a new account then goes straight to the guided setup: Shell#useFirstRunSetup). */
 const GET_STARTED = "/api/auth/google/start?returnTo=%2F";
+const DEMO = "/?demo=1&tour=1";
 
-const primary ="inline-flex h-12 items-center rounded-full bg-brass-strong px-8 text-[16px] font-medium text-white transition-colors hover:bg-brass-hover";
-const secondary = "inline-flex h-12 items-center gap-2 rounded-full border border-line-2 bg-panel px-6 text-[16px] font-medium text-ink transition-colors hover:bg-hover";
+const primary = "inline-flex h-12 items-center justify-center rounded-lg bg-brass-strong px-7 text-[16px] font-semibold text-white transition-colors hover:bg-brass-hover";
+const outline = "inline-flex h-12 items-center justify-center rounded-lg border-2 border-brass-strong bg-panel px-7 text-[16px] font-semibold text-brass-ink transition-colors hover:bg-brass-soft";
+const eyebrow = "text-[12px] font-semibold tracking-[0.12em] text-muted uppercase";
+
+const SHOWCASE: { caption: string; mock: MockId }[] = [
+  { caption: "Know exactly who to email next.", mock: "find" },
+  { caption: "Every follow-up on time, in your words.", mock: "followups" },
+  { caption: "Each firm, each cycle, at a glance.", mock: "cycles" },
+];
+
+const PRODUCT_POINTS: Record<string, string[]> = {
+  outreach: ["Find the right bankers at every firm you picked.", "Draft in your own words; schedule for their morning."],
+  followups: ["Follow-ups that stop the moment they reply.", "Thank-yous, replies and check-ins, by when they're due."],
+  coverage: ["One board per recruiting cycle, Watching to Offer.", "Who you know at each office, and where you have no one."],
+  prep: ["A brief, your intro and questions before every call.", "Chats from your calendar; notes and thank-yous after."],
+};
+
+/** The product grid (HubSpot's hubs): the four products with pages, plus the pieces around them. */
+const GRID: { name: string; icon: LucideIcon; points: string[]; href: string; demo: DemoId }[] = [
+  ...PRODUCTS.map((p) => ({ name: p.name, icon: p.icon, points: PRODUCT_POINTS[p.id] ?? [], href: `/welcome/${p.id}`, demo: p.id as DemoId })),
+  { name: "Applications", icon: BriefcaseBusiness, points: ["Find the postings for your class year.", "Fill forms with the extension; it never presses Submit."], href: "/applications?demo=1", demo: "applications" },
+  { name: "The 9 PM text", icon: MessageCircle, points: ["Tonight's list on WhatsApp, even with Coverage closed.", "Your big banks, what's owed, what's due."], href: "/reminders?demo=1", demo: "text" },
+  { name: "Chrome extension", icon: Puzzle, points: ["Search LinkedIn from your own browser.", "Add anyone to your tracker in one click."], href: "/extension", demo: "extension" },
+  { name: "Coverage for Claude", icon: Bot, points: ["Ask Claude what's due tonight.", "Log a chat or send an invite from a sentence."], href: "#claude", demo: "claude" },
+];
+
+const AUDIENCE: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: Layers, title: "Sophomores running two cycles", body: "Sophomore programs now, junior summer analyst roles in January: separate firms, timelines and boards, one place." },
+  { icon: GraduationCap, title: "Juniors and seniors", body: "The summer analyst sprint, then full-time: every desk covered, every follow-up sent, every Superday prepped." },
+  { icon: Globe2, title: "International students", body: "Firms reported not to sponsor are flagged, and firms where you can work (Canada's banks and PE…) are suggested." },
+];
+
+const VIDEOS: DemoId[] = ["overview", "outreach", "followups", "coverage", "prep", "applications", "text", "extension", "claude"];
 
 export default function WelcomePage() {
   return (
-    <div className="min-h-screen bg-panel text-ink">
+    <div className={cn("min-h-screen bg-panel text-ink", display.variable)}>
       <LandingNav />
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-12 sm:py-20">
-        {/* Hero: the promise, two buttons */}
-        <section className="mx-auto max-w-3xl text-center" aria-labelledby="hero-title">
-          <p className="text-[13px] font-medium text-brass-ink">For students recruiting for investment banking</p>
-          <h1 id="hero-title" className="mx-auto mt-3 max-w-[22ch] text-[clamp(2.25rem,1.4rem+3.2vw,3.6rem)] leading-[1.08] font-semibold tracking-tight text-ink">
-            Run your networking like a banker runs a pipeline.
+      <main>
+        {/* Hero: the promise, two buttons (HubSpot: centered serif headline, filled + outline buttons). */}
+        <section className="mx-auto w-full max-w-6xl px-4 pt-14 pb-10 text-center sm:pt-20" aria-labelledby="hero-title">
+          <p className={eyebrow}>The recruiting platform for investment banking</p>
+          <h1 id="hero-title" className={cn("mx-auto mt-4 max-w-[18ch] text-[clamp(2.6rem,1.6rem+4vw,4.6rem)] leading-[1.04] font-medium tracking-tight text-ink", displayFont)}>
+            Recruiting, simplified<span className="text-brass-strong">.</span>
           </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-ink-2">
-            Find the right bankers, email them in your own words, never miss a follow-up, and walk into every coffee chat prepared. One place, built around
-            the spreadsheet you already keep.
+          <p className="mx-auto mt-5 max-w-2xl text-[17.5px] leading-relaxed text-ink-2">
+            Find the right bankers, email them in your own words, never miss a follow-up, and walk into every coffee chat prepared. Every firm, every cycle,
+            one place.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <a href={GET_STARTED} className={primary}>
+            <FullLoadLink href={DEMO} className={primary}>
+              Try the live demo
+            </FullLoadLink>
+            <a href={GET_STARTED} className={outline}>
               Get started free
             </a>
-            {/* A full page load, so the demo boots (even for someone signed in) and the tour starts. */}
-            <FullLoadLink href="/?demo=1&tour=1" className={secondary}>
-              <PlayCircle className="size-5 text-brass-ink" /> Try the live demo
-            </FullLoadLink>
           </div>
           <p className="mt-4 text-[13px] text-muted">
-            Free · Sign in with Google · The demo needs no sign-in ·{" "}
+            Free for students · Sign in with Google · The demo needs no sign-in ·{" "}
             <StartLink href="/" className="text-brass-ink underline-offset-4 hover:underline">
-              Already set up? Open your dashboard
+              Open your dashboard
             </StartLink>
           </p>
         </section>
 
-        {/* The demo (a video once there is one; until then, the product at a glance) */}
-        <section id="demo" className="mt-14 scroll-mt-28" aria-label="See how it works">
-          <ProductTour />
-          {SITE.demoVideo && (
-            <div className="mt-6">
-              <DemoVideo />
+        {/* Three showcase cards (HubSpot's three photo cards, with the product instead of stock photos). */}
+        <section className="mx-auto grid w-full max-w-6xl gap-3 px-4 md:grid-cols-3" aria-label="What Coverage does">
+          {SHOWCASE.map((s) => (
+            <div key={s.caption} className="relative h-[360px] overflow-hidden rounded-2xl bg-slab">
+              <div className="px-5 pt-6">
+                <div className="mx-auto max-w-sm origin-top scale-[0.95]">
+                  <Mock id={s.mock} />
+                </div>
+              </div>
+              <p className={cn("absolute inset-x-0 bottom-0 bg-gradient-to-t from-slab from-55% to-transparent px-6 pt-14 pb-6 text-[22px] leading-snug text-white", displayFont)}>
+                {s.caption}
+              </p>
             </div>
-          )}
+          ))}
         </section>
 
-        {/* Products */}
-        <section id="products" className="mt-24 scroll-mt-28" aria-labelledby="products-title">
-          <p className="text-[13px] font-medium text-brass-ink">Products</p>
-          <h2 id="products-title" className="mt-2 text-[30px] leading-tight font-semibold tracking-tight text-ink sm:text-[36px]">
-            Four tools, one recruiting season.
+        {/* What is Coverage? (HubSpot: title left, paragraph right) */}
+        <section className="mx-auto mt-20 grid w-full max-w-6xl gap-6 px-4 md:grid-cols-2" aria-labelledby="what-title">
+          <h2 id="what-title" className={cn("text-[clamp(2rem,1.5rem+2vw,3rem)] leading-tight tracking-tight text-ink", displayFont)}>
+            What is {SITE.name}?
           </h2>
-          <ul className="mt-8 grid gap-4 sm:grid-cols-2">
-            {PRODUCTS.map((p) => {
-              const tools = FEATURES.filter((f) => f.product === p.id);
-              return (
-                <li key={p.id} className="flex flex-col overflow-hidden rounded-2xl border border-line">
-                  <div className={cn("h-48 overflow-hidden px-5 pt-5", p.tint)}>
-                    <div className="mx-auto max-w-sm origin-top scale-[0.92]">
-                      <Mock id={p.mock} />
-                    </div>
+          <p className="text-[16px] leading-relaxed text-ink-2">
+            {SITE.name} is the CRM for your recruiting season. It keeps every banker, email, chat and application in one place, does the busywork (finding
+            people, checking emails, drafting, scheduling, reminding), and tells you what needs you tonight. Built by a student recruiting for banking, for
+            students who&apos;d rather spend their time on the conversations.
+          </p>
+        </section>
+
+        {/* Works with (HubSpot's customer logo strip; ours names the tools it connects to). */}
+        <section className="mx-auto mt-14 w-full max-w-6xl px-4" aria-label="Works with">
+          <div className="flex flex-wrap items-center gap-x-10 gap-y-4 border-y border-line py-6">
+            <p className="text-[13px] font-semibold tracking-wide text-ink uppercase">Works with the tools you already use</p>
+            <ul className="flex flex-1 flex-wrap items-center justify-between gap-x-8 gap-y-2 text-[18px] font-semibold text-muted">
+              {["Gmail", "Google Calendar", "LinkedIn", "Excel", "WhatsApp", "Claude"].map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* Products: sticky pitch left, the grid right (HubSpot's "Growing a business is hard…"). */}
+        <section id="products" className="mt-20 scroll-mt-28 bg-subtle py-16" aria-labelledby="products-title">
+          <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)]">
+            <div className="lg:sticky lg:top-28 lg:self-start">
+              <p className="inline-flex items-center gap-1.5 rounded border border-line bg-panel px-2 py-1 text-[12.5px] font-medium text-ink">
+                <Check className="size-3.5 text-brass-strong" /> Free for students
+              </p>
+              <h2 id="products-title" className={cn("mt-5 text-[clamp(2rem,1.5rem+2vw,2.9rem)] leading-[1.1] tracking-tight text-ink", displayFont)}>
+                Recruiting is hard. {SITE.name} makes it easier.
+              </h2>
+              <p className="mt-4 text-[15.5px] leading-relaxed text-ink-2">
+                A spreadsheet, a dozen tabs and a notes app slow you down. {SITE.name} connects your bankers, Gmail, calendar and applications, so every step
+                of the season is one click from the next.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <FullLoadLink href={DEMO} className={primary}>
+                  Try the live demo
+                </FullLoadLink>
+                <a href={GET_STARTED} className={outline}>
+                  Get started free
+                </a>
+              </div>
+            </div>
+            <ul className="grid gap-4 sm:grid-cols-2">
+              {GRID.map((g) => (
+                <li key={g.name} className="flex flex-col rounded-2xl border border-line bg-panel p-6">
+                  <div className="flex items-center gap-2 border-b border-line pb-3">
+                    <g.icon className="size-5 text-brass-strong" aria-hidden="true" />
+                    <h3 className="text-[17px] font-semibold text-ink">{g.name}</h3>
                   </div>
-                  <div className="flex flex-1 flex-col p-5">
-                    <div className="flex items-center gap-2">
-                      <p.icon className="size-5 text-brass-ink" aria-hidden="true" />
-                      <h3 className="text-[19px] font-semibold tracking-tight">{p.name}</h3>
-                    </div>
-                    <p className="mt-1 text-[15px] font-medium text-ink">{p.tagline}</p>
-                    <ul className="mt-3 space-y-1.5 text-[13.5px] text-ink-2">
-                      {tools.slice(0, 4).map((t) => (
-                        <li key={t.slug} className="flex gap-2">
-                          <Check className="mt-0.5 size-4 shrink-0 text-green" aria-hidden="true" />
-                          <span>
-                            <span className="font-medium text-ink">{t.label}:</span> {t.line}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    <Link href={`/welcome/${p.id}`} className="mt-auto inline-flex items-center gap-1.5 pt-4 text-[14px] font-medium text-brass-ink underline-offset-4 hover:underline">
-                      Explore {p.name} <ArrowRight className="size-4" />
-                    </Link>
+                  <ul className="mt-3 flex-1 space-y-2 text-[14px] text-ink-2">
+                    {g.points.map((p) => (
+                      <li key={p} className="flex gap-2">
+                        <Check className="mt-0.5 size-4 shrink-0 text-brass-strong" aria-hidden="true" />
+                        {p}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-[14px] font-medium">
+                    {g.href.includes("demo=1") ? (
+                      <FullLoadLink href={g.href} className="inline-flex items-center gap-1 text-ink hover:text-brass-ink">
+                        Try it <ArrowRight className="size-4" />
+                      </FullLoadLink>
+                    ) : (
+                      <Link href={g.href} className="inline-flex items-center gap-1 text-ink hover:text-brass-ink">
+                        Learn more <ArrowRight className="size-4" />
+                      </Link>
+                    )}
+                    <a href={`#demo-${g.demo}`} className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                      <Play className="size-3.5" /> Demo
+                    </a>
                   </div>
                 </li>
-              );
-            })}
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* Choose your priority (HubSpot's get-started page). */}
+        <section id="demo" className="mx-auto mt-20 w-full max-w-6xl scroll-mt-28 px-4" aria-labelledby="platform-title">
+          <h2 id="platform-title" className={cn("text-center text-[clamp(1.9rem,1.4rem+2vw,2.8rem)] leading-tight tracking-tight text-ink", displayFont)}>
+            Your whole recruiting season. One platform.
+          </h2>
+          <p className="mt-3 text-center text-[16px] text-ink-2">Choose your priority, and we&apos;ll show you the tool for it.</p>
+          <div className="mt-6">
+            <PriorityPicker />
+          </div>
+        </section>
+
+        {/* Every demo video in one place (placeholders until recorded); the grid's "Demo" links land here. */}
+        <section className="mx-auto mt-20 w-full max-w-6xl px-4" aria-labelledby="videos-title">
+          <h2 id="videos-title" className={cn("text-[clamp(1.7rem,1.3rem+1.5vw,2.4rem)] tracking-tight text-ink", displayFont)}>
+            See it in action
+          </h2>
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            {VIDEOS.map((id) => (
+              <div key={id} id={`demo-${id}`} className="scroll-mt-28">
+                <DemoSlot id={id} />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Who it's for (instead of case studies: no made-up testimonials). */}
+        <section className="mx-auto mt-20 w-full max-w-6xl px-4" aria-labelledby="who-title">
+          <p className={eyebrow}>Who it&apos;s for</p>
+          <h2 id="who-title" className={cn("mt-2 text-[clamp(1.8rem,1.4rem+1.6vw,2.6rem)] tracking-tight text-ink", displayFont)}>
+            Wherever you are in recruiting.
+          </h2>
+          <ul className="mt-6 grid gap-4 md:grid-cols-3">
+            {AUDIENCE.map((a) => (
+              <li key={a.title} className="rounded-2xl border border-line p-6">
+                <a.icon className="size-6 text-brass-strong" aria-hidden="true" />
+                <h3 className="mt-3 text-[17px] font-semibold text-ink">{a.title}</h3>
+                <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">{a.body}</p>
+              </li>
+            ))}
           </ul>
         </section>
 
-        {/* How it works */}
-        <section id="how" className="mt-24 scroll-mt-28" aria-labelledby="how-title">
-          <p className="text-[13px] font-medium text-brass-ink">How it works</p>
-          <h2 id="how-title" className="mt-2 text-[30px] font-semibold tracking-tight text-ink sm:text-[36px]">
-            Set up in an evening. Runs all season.
-          </h2>
-          <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map(([t, b], i) => (
-              <li key={t} className="rounded-2xl border border-line bg-subtle p-5">
-                <span className="grid size-8 place-items-center rounded-full bg-brass-strong text-[14px] font-medium text-white">{i + 1}</span>
-                <h3 className="mt-4 text-[16px] font-semibold text-ink">{t}</h3>
-                <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{b}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
         {/* Claude */}
-        <section id="claude" className="mt-24 grid scroll-mt-28 gap-6 rounded-2xl border border-line p-6 sm:p-10 lg:grid-cols-[1fr_1.1fr]" aria-labelledby="claude-title">
+        <section id="claude" className="mx-auto mt-20 grid w-full max-w-6xl scroll-mt-28 gap-6 px-4 lg:grid-cols-[1fr_1.1fr]" aria-labelledby="claude-title">
           <div>
             <p className="inline-flex items-center gap-2 text-[13px] font-medium text-brass-ink">
-              <Bot className="size-4" /> Coverage for Claude
+              <Bot className="size-4" /> {SITE.name} for Claude
             </p>
-            <h2 id="claude-title" className="mt-2 text-[26px] font-semibold tracking-tight text-ink sm:text-[30px]">
+            <h2 id="claude-title" className={cn("mt-2 text-[clamp(1.7rem,1.3rem+1.5vw,2.4rem)] tracking-tight text-ink", displayFont)}>
               Ask Claude what&apos;s due tonight.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-ink-2">
-              Add the Coverage connector in Claude, or install the Recruitify plugin in Claude Code and Cowork. Claude can read your to-dos, replies and intros,
-              update your tracker, log a chat and send a calendar invite, always asking before it changes anything.
+              Add the {SITE.name} connector in Claude, or install the Recruitify plugin in Claude Code and Cowork. Claude can read your to-dos, replies and
+              intros, update your tracker, log a chat and send a calendar invite, always asking before it changes anything.
             </p>
           </div>
           <div className="space-y-3 text-[13px]">
@@ -169,7 +267,7 @@ export default function WelcomePage() {
         </section>
 
         {/* What happens to your data (accounts exist since 2026-10-25: keep this true) */}
-        <section className="mt-16 grid gap-4 sm:grid-cols-3" aria-label="Your data">
+        <section className="mx-auto mt-16 grid w-full max-w-6xl gap-4 px-4 sm:grid-cols-3" aria-label="Your data">
           {[
             ["Encrypted in your account", "Your contacts, drafts and spreadsheet sync to your Coverage account, encrypted, so they're on every browser you sign in to."],
             ["Your own keys", "Bring your own AI and email-finder keys. Each is tested before it's saved, and only sent to the service that needs it."],
@@ -185,18 +283,21 @@ export default function WelcomePage() {
           ))}
         </section>
 
-        {/* Closing: the sign-up button again */}
-        <section className="mt-24 rounded-2xl bg-brass-soft px-6 py-12 text-center sm:px-10" aria-labelledby="closing">
-          <h2 id="closing" className="text-[26px] font-semibold tracking-tight text-balance text-ink sm:text-[32px]">
-            Built by a student recruiting for banking. Ready for your tracker.
-          </h2>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <a href={GET_STARTED} className={primary}>
-              Get started free
-            </a>
-            <FullLoadLink href="/?demo=1&tour=1" className={secondary}>
-              Try the live demo
-            </FullLoadLink>
+        {/* Closing band (HubSpot's dark "Make impossible growth feel impossibly easy"). */}
+        <section className="mt-24 bg-slab py-16 text-white" aria-labelledby="closing">
+          <div className="mx-auto w-full max-w-6xl px-4">
+            <h2 id="closing" className={cn("max-w-[24ch] text-[clamp(2rem,1.4rem+2.6vw,3.3rem)] leading-[1.1] tracking-tight", displayFont)}>
+              Make recruiting season feel simple, with {SITE.name}
+              <span className="text-brass">.</span>
+            </h2>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <FullLoadLink href={DEMO} className={primary}>
+                Try the live demo
+              </FullLoadLink>
+              <a href={GET_STARTED} className="inline-flex h-12 items-center justify-center rounded-lg border-2 border-white/80 px-7 text-[16px] font-semibold text-white transition-colors hover:bg-white/10">
+                Get started free
+              </a>
+            </div>
           </div>
         </section>
       </main>

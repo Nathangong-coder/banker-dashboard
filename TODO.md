@@ -1,5 +1,12 @@
 # TODO
 
+## Demo videos to record (owner, 2026-11-30: "remind me to have you click & record videos")
+
+Placeholders on the landing page (`/welcome` → "See it in action", the priority picker, each `/welcome/<product>`) until
+each `url` in `src/components/landing/demos.ts` is filled. The shot list for each is in that file and shows on the
+placeholder on localhost or with `?record=1`. Record against the live demo (`/?demo=1`, made-up data):
+overview (2 min) · find · outreach · followups · coverage · prep · applications · text · extension · claude.
+
 ## 00000. Top of the list (owner, 2026-11-28)
 
 - **Screenshot computer use for LinkedIn people search** ("start using screenshot-LLM, real computer use"): the

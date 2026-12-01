@@ -320,6 +320,9 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-line-2: var(--line-2);
+  /* The landing pages' dark band and video slots: the logo navy in every theme (white text on it). */
+  --color-slab: #0e1a2b;
+  --color-slab-2: #1c2b40;
   --color-navy: var(--navy);
   --color-navy-hover: var(--navy-hover);
   --color-brass: var(--brass);

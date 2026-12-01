@@ -5,7 +5,7 @@ import { Mock } from "./mocks";
  * The landing page's demo (owner: "I'll have you integrate a demo video sometime later"). Set `SITE.demoVideo` to a
  * YouTube / Vimeo link or an .mp4 / .webm URL and it plays here; until then, three of the product mocks stand in.
  */
-function embedUrl(url: string): { kind: "iframe" | "video"; src: string } | null {
+export function embedUrl(url: string): { kind: "iframe" | "video"; src: string } | null {
   if (!url) return null;
   const yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{6,})/);
   if (yt) return { kind: "iframe", src: `https://www.youtube-nocookie.com/embed/${yt[1]}?rel=0` };

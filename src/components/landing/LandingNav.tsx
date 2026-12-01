@@ -17,7 +17,7 @@ import { Logo } from "../Logo";
 type MenuId = "products" | "integrations" | "resources";
 
 const RESOURCES = [
-  { label: "How it works", line: "The season, step by step", href: "/welcome#how" },
+  { label: "Demo videos", line: "Each product in a minute", href: "/welcome#demo" },
   { label: "Browser extension", line: "LinkedIn → Coverage in one click", href: "/extension" },
   { label: "Coverage for Claude", line: "Connector + Recruitify plugin", href: "/welcome#claude" },
   { label: "Privacy", line: "What stays in your browser", href: "/privacy" },
@@ -117,20 +117,21 @@ export function LandingNav() {
             {trigger("products", "Products")}
             {trigger("integrations", "Integrations")}
             {trigger("resources", "Resources")}
-            <Link href="/welcome#how" onClick={close} className="inline-flex h-full items-center px-3.5 text-[14px] font-medium text-ink hover:text-brass-ink">
-              How it works
+            <Link href="/welcome#demo" onClick={close} className="inline-flex h-full items-center px-3.5 text-[14px] font-medium text-ink hover:text-brass-ink">
+              Demos
             </Link>
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
             {/* Plain links (full page loads): the demo boots with ?demo=1, sign-in leaves the site. */}
-            <FullLoadLink
-              href="/?demo=1&tour=1"
-              className="hidden h-10 items-center rounded-lg border border-brass-strong px-4 text-[14px] font-medium text-brass-ink transition-colors hover:bg-brass-soft sm:inline-flex"
-            >
+            {/* HubSpot's pair: the filled one is the demo, the outlined one signs up. */}
+            <FullLoadLink href="/?demo=1&tour=1" className="inline-flex h-10 items-center rounded-lg bg-brass-strong px-4 text-[14px] font-semibold text-white transition-colors hover:bg-brass-hover">
               Try the demo
             </FullLoadLink>
-            <a href="/api/auth/google/start?returnTo=%2F" className="inline-flex h-10 items-center rounded-lg bg-brass-strong px-4 text-[14px] font-medium text-white transition-colors hover:bg-brass-hover">
+            <a
+              href="/api/auth/google/start?returnTo=%2F"
+              className="hidden h-10 items-center rounded-lg border-2 border-brass-strong px-4 text-[14px] font-semibold text-brass-ink transition-colors hover:bg-brass-soft sm:inline-flex"
+            >
               Get started free
             </a>
             <button
@@ -200,9 +201,9 @@ export function LandingNav() {
             {[...INTEGRATIONS, ...RESOURCES].map((r) => (
               <Item key={r.label} href={r.href} label={r.label} line={r.line} onClick={close} />
             ))}
-            <FullLoadLink href="/?demo=1&tour=1" className="mt-3 flex h-10 items-center justify-center rounded-lg border border-brass-strong text-[14px] font-medium text-brass-ink sm:hidden">
-              Try the demo
-            </FullLoadLink>
+            <a href="/api/auth/google/start?returnTo=%2F" className="mt-3 flex h-10 items-center justify-center rounded-lg border-2 border-brass-strong text-[14px] font-semibold text-brass-ink sm:hidden">
+              Get started free
+            </a>
           </nav>
         )}
       </div>

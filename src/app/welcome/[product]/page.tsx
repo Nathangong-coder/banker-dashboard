@@ -8,7 +8,13 @@ import { FEATURES, PRODUCTS, productOf } from "@/components/landing/features";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { Mock } from "@/components/landing/mocks";
-import { StartLink } from "@/components/landing/StartLink";
+import { FullLoadLink, StartLink } from "@/components/landing/StartLink";
+import { DemoSlot } from "@/components/landing/DemoSlot";
+import { DEMOS, type DemoId } from "@/components/landing/demos";
+import { display, displayFont } from "@/components/landing/fonts";
+
+/** Each product's page of the live demo. */
+const DEMO_OF: Record<string, string> = Object.fromEntries((["outreach", "followups", "coverage", "prep"] as const).map((id) => [id, DEMOS[id].demo]));
 
 /**
  * One product's page (HubSpot's "Sales Hub" shape): its promise and two buttons, then each tool in it as a zig-zag
@@ -36,7 +42,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
   const tools = FEATURES.filter((f) => f.product === p.id);
   const others = PRODUCTS.filter((x) => x.id !== p.id);
   return (
-    <div className="min-h-screen bg-panel text-ink">
+    <div className={cn("min-h-screen bg-panel text-ink", display.variable)}>
       <LandingNav />
       <main className="mx-auto w-full max-w-6xl px-4 py-12 sm:py-16">
         <Link href="/welcome#products" className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink">
@@ -48,17 +54,17 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
             <p className="inline-flex items-center gap-2 text-[13px] font-medium text-brass-ink">
               <p.icon className="size-4" /> {SITE.name} {p.name}
             </p>
-            <h1 id="product-title" className="mt-3 text-[clamp(2rem,1.3rem+2.6vw,3.1rem)] leading-[1.1] font-semibold tracking-tight text-balance">
+            <h1 id="product-title" className={cn("mt-3 text-[clamp(2.1rem,1.3rem+2.8vw,3.4rem)] leading-[1.08] font-medium tracking-tight text-balance", displayFont)}>
               {p.tagline}
             </h1>
             <p className="mt-4 text-[16.5px] leading-relaxed text-ink-2">{p.pitch}</p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <StartLink href={p.href} className={primary}>
-                Try {p.name} free
-              </StartLink>
-              <Link href="/welcome#demo" className={secondary}>
-                Watch the demo
-              </Link>
+              <FullLoadLink href={DEMO_OF[p.id]} className={primary}>
+                Try {p.name} in the demo
+              </FullLoadLink>
+              <a href="/api/auth/google/start?returnTo=%2F" className={secondary}>
+                Get started free
+              </a>
             </div>
           </div>
           <div className={cn("rounded-2xl p-4 sm:p-8", p.tint)}>
@@ -66,6 +72,11 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
               <Mock id={p.mock} />
             </div>
           </div>
+        </section>
+
+        {/* The demo video (a placeholder until it's recorded: components/landing/demos.ts). */}
+        <section className="mx-auto mt-16 max-w-4xl" aria-label={`${p.name} demo`}>
+          <DemoSlot id={p.id as DemoId} />
         </section>
 
         {tools.map((t, i) => (
@@ -107,12 +118,15 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
 
         <section className="mt-20 rounded-2xl bg-brass-soft px-6 py-12 text-center sm:px-10" aria-labelledby="closing">
           <h2 id="closing" className="text-[26px] font-semibold tracking-tight text-balance sm:text-[32px]">
-            Free for students. Bring your tracker.
+            Free for students. Set up in five minutes.
           </h2>
-          <div className="mt-6">
-            <StartLink href="/sheet" className={primary}>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <a href="/api/auth/google/start?returnTo=%2F" className={primary}>
               Get started free
-            </StartLink>
+            </a>
+            <FullLoadLink href="/?demo=1&tour=1" className={secondary}>
+              Try the live demo
+            </FullLoadLink>
           </div>
         </section>
       </main>
