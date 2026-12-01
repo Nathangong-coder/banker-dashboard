@@ -98,6 +98,8 @@ export type CoverageSettings = {
   views?: Record<string, import("./coverageGrid").CoverageView>;
   /** Things to think about (app/think, lib/thinkAbout.ts): reminders you added, and your done / new date on found ones. */
   reminders?: Record<string, import("./thinkAbout").Reminder>;
+  /** When each bank's Summer Analyst application opened (lib/applied.ts#OpenedAt). Bank key → date + where it came from. */
+  opened?: Record<string, import("./applied").OpenedAt>;
   /** A firm is / isn't a bank, set by you (else: a tier from your lists, or a known bank = bank; anything else = other). */
   firmKind?: Record<string, "bank" | "other">;
   /** Company record facts (the bank page's Edit, lib/firmProfile.ts): name, links, about text. Bank key → profile. */

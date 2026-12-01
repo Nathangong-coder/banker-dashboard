@@ -111,13 +111,24 @@ export function kindOf(subject: string, text: string): AppEmailKind {
 
 /** The firm from the sender ("Goldman Sachs Recruiting <noreply@gs.com>", "Evercore via Workday <…@myworkday.com>"). */
 export function companyOf(from: string, subject: string): string {
-  const name = clean(from.replace(/<[^>]*>/, "").replace(/"/g, ""));
+  // A bare address ("pnc@myworkday.com") has no display name (it used to come back as the firm).
+  const name = /@/.test(from.replace(/<[^>]*>/, "")) ? "" : clean(from.replace(/<[^>]*>/, "").replace(/"/g, ""));
   const fromName = clean(name.replace(/\b(via|from)\b.*$/i, "").replace(/\b(recruiting|recruitment|careers?|talent( acquisition)?|campus|university|early careers?|hr|team|no[- ]?reply|notifications?|jobs?|hiring)\b/gi, "").replace(/[|,-]+$/, ""));
   if (fromName && !/^(workday|greenhouse|lever|icims|taleo|do not reply|donotreply)$/i.test(fromName)) return fromName;
   const subj = subject.match(/\b(?:at|with|to)\s+([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3})/);
   if (subj) return clean(subj[1]);
-  const domain = (from.match(/@([a-z0-9.-]+)/i)?.[1] ?? "").split(".").slice(-2, -1)[0] ?? "";
-  return /^(myworkday|myworkdayjobs|greenhouse|lever|icims|taleo|gmail)$/i.test(domain) ? "" : domain;
+  const addr = from.match(/([a-z0-9._+-]+)@([a-z0-9.-]+)/i);
+  const local = (addr?.[1] ?? "").toLowerCase();
+  const host = (addr?.[2] ?? "").toLowerCase();
+  // An application system's address names the firm before the @ or in the subdomain (owner's inbox, 2026-12-01:
+  // pnc@myworkday.com, stifel@talent.icims.com, noreply@evercore.tal.net).
+  if (/(^|\.)(myworkday|myworkdayjobs|greenhouse|greenhouse-mail|lever|icims|taleo|tal|successfactors|oraclecloud|avature|eightfold|smartrecruiters|ashbyhq|jobvite|brassring|yello|hirevue)\.(com|net|io|co|ai)$/.test(host)) {
+    const generic = /^(no-?reply|do-?not-?reply|notifications?|careers?|recruiting|talent|jobs|hr|info|support|mail|us|eu|www|wd\d+|ye)$/;
+    const sub = host.split(".").length > 2 ? host.split(".")[0] : "";
+    return [local.replace(/workday$/, ""), sub].find((x) => x.length > 2 && !generic.test(x)) ?? "";
+  }
+  const domain = host.split(".").slice(-2, -1)[0] ?? "";
+  return /^(gmail|outlook|yahoo)$/i.test(domain) ? "" : domain;
 }
 
 /** The role named in the subject ("Thank you for applying to 2027 Summer Analyst - Investment Banking"). */

@@ -1219,6 +1219,17 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   unmatched confirmations add a My list job; each email gets a Gmail label "Applications/Summer 20XX" (or "Year unclear") via
   `gmail.ts#labelMessages` (modify permission, asked on click; automatic runs keep `mail.pendingLabels`). Excel writes IN PROCESS for
   both applied statuses. Not yet run against the owner's real inbox.
+- **Automatic since 2026-12-01 (owner: "auto-update banks when I apply… text me right away"):** Shell
+  `useApplications` runs the scan 40 s after load and every 15 min while visible (also in background jobs), reading
+  Gmail through the Google connection (`gmailReadableQuietly`; it used to need this tab's own Gmail sign-in, so it
+  never ran). New applications get a sheet row (`assignSheetRows`, written on the next Save) and
+  `lib/appliedRun.ts#noticeApplied` (also on ANY change to `apply.jobs`): a WhatsApp / ntfy text right away
+  (`applied.ts#appliedText`: firm, role, who you've talked to there = `peopleToTell`, referrers first, each linked),
+  a To-do reminder per person (`coverage.reminders["applied:…"]`), the bank moved to Applied when you'd placed it on
+  an earlier Process step, `job.appliedNoticeAt` (only applications ≤ 3 days old, not insight / AI-added; a failed
+  text retries). **SA opened** = `coverage.opened[key]` (`cm:` doc; `applied.ts#OpenedAt`): a Find jobs posting's
+  date (`postedDay`), else "open by" the day you applied, else yours (bank page field; never overwritten). The
+  owner's inbox (checked via the Gmail connector) had no Piper Sandler confirmation yet. Rules: `check:jobs`.
 
 ## Email open tracking (owner, 2026-10-28; spec `docs/superpowers/specs/2026-10-28-email-open-tracking-design.md`)
 

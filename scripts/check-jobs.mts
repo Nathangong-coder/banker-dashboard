@@ -10,6 +10,8 @@ import { assignJobRows, findAppsTable, jobPatches } from "../src/lib/jobSheet";
 import { jobRunLine } from "../src/lib/digestFormat";
 import { applicationQuery, companyOf, kindOf, labelFor, matchJob, pickVerificationLink, statusAfter, summerOf } from "../src/lib/appEmails";
 import type { JobApplication } from "../src/lib/apply";
+import { appliedGroups, appliedText, newlyApplied, nextOpened, openedEvidence, postedDay } from "../src/lib/applied";
+import type { Contact } from "../src/lib/types";
 import type { SheetSnapshot } from "../src/lib/types";
 
 let failed = 0;
@@ -217,6 +219,67 @@ eq("the search covers ATS senders and confirmation subjects, never sent mail", [
   eq("verification link: another site's link is never taken", pickVerificationLink(`<a href="https://phish.com/verify">Verify</a>`, "", "gs.wd5.myworkdayjobs.com"), null);
   eq("verification link: from plain text, same site", pickVerificationLink("", "Click https://jobs.example.com/confirm/123 to confirm.", "careers.example.com"), "https://jobs.example.com/confirm/123");
   eq("verification link: http or unrelated paths ignored", pickVerificationLink(`<a href="http://x.myworkday.com/verify">a</a><a href="https://x.myworkday.com/privacy">Privacy</a>`, "", "x.myworkdayjobs.com"), null);
+}
+
+// Applied → tell the people you talked to; when each bank opened (owner, 2026-12-01).
+{
+  eq(
+    "firm from application systems' addresses (no AI)",
+    [
+      companyOf("pnc@myworkday.com", "Thank You for Your Application"),
+      companyOf("stifel@talent.icims.com", "Thank You for Your Application: 2028 Stifel IB Summer Analyst"),
+      companyOf("noreply@evercore.tal.net", "Evercore Application Update"),
+      companyOf("no-reply@us.greenhouse-mail.io", "Thank you for applying to Solomon Partners - Students & Graduates"),
+      companyOf("ye@yello.co", "Thank you for applying to Deutsche Bank / Vielen Dank"),
+    ],
+    ["pnc", "stifel", "evercore", "Solomon Partners", "Deutsche Bank"],
+  );
+  const now = Date.parse("2026-12-01T20:00:00Z");
+  const job = (o: Partial<JobApplication>): JobApplication => ({ id: "j", company: "Piper Sandler", role: "2028 Investment Banking Summer Analyst", url: "", status: "confirmed", createdAt: "x", submittedAt: "2026-12-01T17:00:00Z", ...o });
+  const jobs = [
+    job({ id: "new" }),
+    job({ id: "old", company: "Stifel", submittedAt: "2026-11-20T17:00:00Z" }),
+    job({ id: "told", company: "Jefferies", appliedNoticeAt: "2026-12-01T18:00:00Z" }),
+    job({ id: "insight", company: "Evercore", role: "Sophomore Insight Program" }),
+    job({ id: "saved", company: "Lazard", status: "saved" }),
+    job({ id: "ai", company: "Moelis", addedBy: "ai" }),
+  ];
+  eq("newly applied: recent, not yet texted, not insight / saved / AI-added", newlyApplied(jobs, now).map((j) => j.id), ["new"]);
+  const person = (o: Partial<Contact>) => ({ id: "c", name: "Marlene Monteilh", bank: "Piper Sandler", status: "replied", ...o }) as Contact;
+  const contacts = [
+    person({ id: "chat", name: "Kevin Shen", status: "call_scheduled", chats: [{ id: "x", at: "2026-11-10T00:00:00Z" } as never] }),
+    person({ id: "ref", name: "Marlene Monteilh", referral: { at: "2026-11-12T00:00:00Z" } as never, chats: [{ id: "y", at: "2026-11-01T00:00:00Z" } as never] }),
+    person({ id: "cold", name: "Subodh Shetty", status: "sent" }),
+    person({ id: "other", name: "Jack Brun", bank: "RBC Capital Markets", chats: [{ id: "z", at: "2026-11-10T00:00:00Z" } as never] }),
+  ];
+  const g = appliedGroups(newlyApplied(jobs, now), contacts);
+  eq("who to tell: referrer first, then whoever you talked to; not cold emails or other firms", g[0].people.map((c) => c.id), ["ref", "chat"]);
+  const text = appliedText(g, "https://x.app");
+  eq(
+    "the text names the firm, role and each person with a link",
+    [text.includes("Applied: Piper Sandler* (2028 Investment Banking Summer Analyst)"), text.includes("• Marlene Monteilh (referred you): https://x.app/person?id=ref"), text.includes("• Kevin Shen (you talked)")],
+    [true, true, true],
+  );
+  eq("nobody talked to: says so", appliedText(appliedGroups([job({ company: "Lazard" })], contacts), "o").includes("Nobody you've talked to there yet"), true);
+  const found = "2026-12-01T12:00:00";
+  eq(
+    "posted dates",
+    [postedDay("Posted 3 Days Ago", found), postedDay("Posted Today", found), postedDay("Posted Yesterday", found), postedDay("Posted 30+ Days Ago", found), postedDay("2026-11-20T12:00:00", found)],
+    ["2026-11-28", "2026-12-01", "2026-11-30", undefined, "2026-11-20"],
+  );
+  eq(
+    "opened: a real date beats 'open by', earlier wins, yours is never replaced",
+    [
+      nextOpened({ at: "2026-11-30", source: "applied", by: true }, { at: "2026-11-24", source: "posting" })?.at,
+      nextOpened({ at: "2026-11-24", source: "posting" }, { at: "2026-11-20", source: "applied", by: true }),
+      nextOpened({ at: "2026-11-24", source: "posting" }, { at: "2026-11-20", source: "posting" })?.at,
+      nextOpened({ at: "2026-11-28", source: "manual" }, { at: "2026-11-20", source: "posting" }),
+    ],
+    ["2026-11-24", undefined, "2026-11-20", undefined],
+  );
+  const ev = openedEvidence(jobs, [{ key: "k", company: "Piper Sandler", title: "2028 Investment Banking Summer Analyst", url: "", source: "workday", posted: "Posted 5 Days Ago", foundAt: found } as FoundJob]);
+  const at = (firm: string) => [...ev.entries()].find(([k]) => k.includes(firm))?.[1];
+  eq("opened evidence: the posting's day for Piper Sandler; Stifel open by the day you applied", [at("piper")?.at, at("stifel")?.by], ["2026-11-26", true]);
 }
 
 console.log(failed ? `\n${failed} failed` : "\njob finder OK");

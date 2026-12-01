@@ -1,0 +1,152 @@
+/**
+ * You applied → tell the people you talked to there; when each bank's Summer Analyst application opened (owner,
+ * 2026-12-01: "auto-update banks when I apply… write down when they opened on the bank (good for knowing if I still
+ * have a chance)… a text that instantly sends when you apply to SA so you remember to follow up with anyone you
+ * talked to there"). Pure: the browser side is lib/appliedRun.ts; `npm run check:jobs` covers it.
+ */
+import type { JobApplication } from "./apply";
+import type { FoundJob } from "./jobFinder";
+import type { Contact } from "./types";
+import { canonBank } from "./banks";
+import { programKind } from "./programs";
+import { talkedTo } from "./bankWork";
+
+/** Statuses that mean you applied. */
+export const APPLIED_STATUSES = new Set(["submitted", "confirmed", "interview", "offer"]);
+/** Only applications this recent get the text (older ones were before this existed, or you already know). */
+export const NOTICE_DAYS = 3;
+const DAY = 86_400_000;
+
+/**
+ * When a bank's SA application opened. `by` = only an upper bound ("open by Nov 30": the day you applied); a
+ * posting's date or your own date is the real one. Yours is never overwritten.
+ */
+export interface OpenedAt {
+  /** "YYYY-MM-DD" (local). */
+  at: string;
+  source: "applied" | "posting" | "manual";
+  by?: boolean;
+  /** The posting / program it came from. */
+  note?: string;
+}
+
+const ymd = (t: number) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** Applications that should get the text now: you applied in the last few days, not an insight program, not yet texted. */
+export function newlyApplied(jobs: JobApplication[], now = Date.now()): JobApplication[] {
+  return jobs.filter(
+    (j) =>
+      j.addedBy !== "ai" &&
+      APPLIED_STATUSES.has(j.status) &&
+      !j.appliedNoticeAt &&
+      !!j.submittedAt &&
+      now - Date.parse(j.submittedAt) <= NOTICE_DAYS * DAY &&
+      programKind(j) !== "insight" &&
+      !!canonBank(j.company),
+  );
+}
+
+/** Who to tell at that firm: anyone you've talked to (reply, call, chat) or who referred you. Referrers first, then the latest. */
+export function peopleToTell(bankKey: string, contacts: Contact[]): Contact[] {
+  const last = (c: Contact) => [c.lastHeardAt, c.call?.at, ...(c.chats ?? []).map((x) => x.at)].filter(Boolean).sort().pop() ?? "";
+  return contacts
+    .filter((c) => canonBank(c.bank) === bankKey && (talkedTo(c) || !!c.referral))
+    .sort((a, b) => Number(!!b.referral) - Number(!!a.referral) || last(b).localeCompare(last(a)))
+    .slice(0, 8);
+}
+
+export interface AppliedGroup {
+  key: string;
+  firm: string;
+  jobs: JobApplication[];
+  people: Contact[];
+}
+
+/** One group per firm. */
+export function appliedGroups(jobs: JobApplication[], contacts: Contact[]): AppliedGroup[] {
+  const by = new Map<string, AppliedGroup>();
+  for (const j of jobs) {
+    const key = canonBank(j.company);
+    const g = by.get(key) ?? { key, firm: j.company, jobs: [], people: peopleToTell(key, contacts) };
+    g.jobs.push(j);
+    by.set(key, g);
+  }
+  return [...by.values()];
+}
+
+const md = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+};
+const why = (c: Contact) => (c.referral ? "referred you" : c.chats?.length || c.chatEvidence?.length || c.call ? "you talked" : "replied");
+
+/** The WhatsApp text: what you applied to, then who to tell (each with a link to their page). */
+export function appliedText(groups: AppliedGroup[], origin: string): string {
+  const parts = groups.map((g) => {
+    const roles = [...new Set(g.jobs.map((j) => j.role).filter((r) => r && r !== "Application"))].slice(0, 3).join("; ");
+    const head = `✅ *Applied: ${g.firm}*${roles ? ` (${roles})` : ""}, ${md(g.jobs[0].submittedAt!)}`;
+    if (!g.people.length) return `${head}\nNobody you've talked to there yet.`;
+    return [
+      head,
+      `Tell them you applied:`,
+      ...g.people.map((c) => `• ${c.name} (${why(c)}): ${origin}/person?id=${encodeURIComponent(c.id)}`),
+    ].join("\n");
+  });
+  return parts.join("\n\n");
+}
+
+/** The opened date after a new piece of evidence (earlier wins; your own date is never replaced; a real date beats "by"). */
+export function nextOpened(cur: OpenedAt | undefined, next: OpenedAt): OpenedAt | undefined {
+  if (cur?.source === "manual") return undefined;
+  if (!cur) return next;
+  if (cur.by && !next.by) return next.at <= cur.at ? next : undefined;
+  if (next.at < cur.at && (!next.by || cur.by)) return next;
+  return undefined;
+}
+
+/** "Posted 3 Days Ago" / "Posted Today" / "Posted 30+ Days Ago" / an ISO date → the day (relative to when it was found). */
+export function postedDay(posted: string | undefined, foundAt: string): string | undefined {
+  if (!posted) return undefined;
+  const found = Date.parse(foundAt);
+  if (Number.isNaN(found)) return undefined;
+  const p = posted.toLowerCase();
+  if (/\btoday\b|just posted|hours? ago|minutes? ago/.test(p)) return ymd(found);
+  if (/\byesterday\b/.test(p)) return ymd(found - DAY);
+  if (/\+/.test(p)) return undefined; // "30+ days ago": only a lower bound
+  const days = p.match(/(\d{1,3})\s*days?\s*ago/);
+  if (days) return ymd(found - Number(days[1]) * DAY);
+  const t = Date.parse(posted);
+  return Number.isNaN(t) ? undefined : ymd(t);
+}
+
+/** Opened dates from what you've applied to and the Summer Analyst postings Find jobs has seen. Bank key → evidence. */
+export function openedEvidence(jobs: JobApplication[], found: FoundJob[]): Map<string, OpenedAt> {
+  const out = new Map<string, OpenedAt>();
+  const add = (key: string, o: OpenedAt) => {
+    if (!key) return;
+    const n = nextOpened(out.get(key), o);
+    if (n) out.set(key, n);
+  };
+  for (const j of jobs)
+    if (j.addedBy !== "ai" && APPLIED_STATUSES.has(j.status) && j.submittedAt && programKind(j) === "sa")
+      add(canonBank(j.company), { at: ymd(Date.parse(j.submittedAt)), source: "applied", by: true, note: j.role });
+  for (const f of found) {
+    if (programKind({ role: f.title, description: f.description }) !== "sa") continue;
+    const day = postedDay(f.posted, f.foundAt);
+    if (day) add(canonBank(f.company), { at: day, source: "posting", note: f.title });
+  }
+  return out;
+}
+
+/** "Opened Nov 24 · 7 days ago" / "Open by Nov 30 (the day you applied)". */
+export function openedLabel(o: OpenedAt, now = Date.now()): string {
+  const [y, m, d] = o.at.split("-").map(Number);
+  const t = new Date(y, m - 1, d).getTime();
+  const day = new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const ago = Math.round((now - t) / DAY);
+  if (o.by) return `Open by ${day} (the day you applied)`;
+  return `Opened ${day}${ago >= 0 ? ` · ${ago === 0 ? "today" : `${ago} day${ago === 1 ? "" : "s"} ago`}` : ""}`;
+}

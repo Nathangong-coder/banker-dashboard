@@ -61,6 +61,7 @@ export function runBackgroundJobs(opts: { manual?: boolean } = {}) {
     await quietly("Counting chats from thank-yous…", () => g.scanThankYous({ force: opts.manual }));
     await quietly("Reading conversations…", async () => (await import("./ledgerSync")).syncLedgers(opts.manual ? { max: 120 } : { max: 30 }));
     await quietly("Checking what needs you…", async () => (await import("./triageRun")).runTriage());
+    await quietly("Reading application emails…", async () => (await import("./appEmailsRun")).scanApplicationEmails({ interactive: false }));
     if (google) await quietly("Reading your calendar…", async () => (await import("@/components/CalendarActions")).backfillCalendarChats());
     if (google) await quietly("Linking chat notes…", async () => (await import("./chatDocs")).linkChatDocs());
     // The browser's own Gmail token (when you connected it this session): dates, replies, drafts.

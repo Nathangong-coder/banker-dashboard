@@ -14,6 +14,7 @@ import { Button, Card, Empty } from "@/components/ui";
 import { cn } from "@/lib/util";
 import { careersFor, hostOf } from "@/lib/firmProfile";
 import { FirmEditor, fetchFirmInfo, saveFirm } from "@/components/FirmEditor";
+import { openedLabel } from "@/lib/applied";
 
 /**
  * A bank (docs/DESIGN.md L-2): highlights + the Process tracker's steps as a Path (one click sets the step), the people
@@ -123,6 +124,7 @@ function Bank() {
           },
           { label: "Offices", value: offices || "—" },
           { label: `Summer ${cycle.cycle}`, value: v.app ? APP_WORD[v.app] : "No application yet" },
+          { label: "SA opened", value: <OpenedField bankKey={v.r.key} /> },
           { label: "Emailed", value: `${v.emailed} of ${v.target}` },
           { label: "Chats", value: <>{v.health.chats}{v.health.toCheck > 0 && <span className="text-amber"> (+{v.health.toCheck} to confirm)</span>}</> },
           { label: "How it's going", value: v.health.why },
@@ -232,6 +234,40 @@ function Bank() {
       </div>
       {editing && <FirmEditor r={v.r} open onClose={() => setEditing(false)} />}
     </div>
+  );
+}
+
+/**
+ * When this bank's Summer Analyst application opened (owner, 2026-12-01: "good for knowing if I still have a chance"):
+ * from a posting Find jobs saw, else "open by" the day you applied (lib/applied.ts), or the date you set here.
+ */
+function OpenedField({ bankKey }: { bankKey: string }) {
+  const o = useStore((s) => s.coverage.opened?.[bankKey]);
+  const [edit, setEdit] = useState(false);
+  const set = (at: string | null) => {
+    useStore.getState().setCoverage((cov) => {
+      const opened = { ...(cov.opened ?? {}) };
+      if (at) opened[bankKey] = { at, source: "manual" };
+      else delete opened[bankKey];
+      return { ...cov, opened };
+    });
+    setEdit(false);
+  };
+  if (edit)
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <input type="date" defaultValue={o?.at} autoFocus aria-label="Date the application opened" className="h-7 rounded border border-line-2 bg-panel px-1.5 text-[12px]" onChange={(e) => e.target.value && set(e.target.value)} />
+        {o && (
+          <button type="button" onClick={() => set(null)} className="text-[12px] text-muted hover:text-ink">
+            Clear
+          </button>
+        )}
+      </span>
+    );
+  return (
+    <button type="button" onClick={() => setEdit(true)} className="text-left hover:underline" title={o ? `${o.source === "manual" ? "Set by you" : o.source === "posting" ? `From the posting${o.note ? `: ${o.note}` : ""}` : `From your application${o.note ? `: ${o.note}` : ""}`}. Click to change.` : "Click to set the date"}>
+      {o ? openedLabel(o) : <span className="text-muted">Not known · set</span>}
+    </button>
   );
 }
 

@@ -1,0 +1,92 @@
+"use client";
+
+/**
+ * After an application counts as applied, from any source (the firm's "thank you for applying" email read by
+ * lib/appEmailsRun.ts, the extension's "I submitted it", a status you set), owner 2026-12-01:
+ *   1. a WhatsApp text right away: what you applied to and who you've talked to there, so you tell them;
+ *   2. a To-do reminder per person ("Tell X you applied"), due today (also in the 9 PM text);
+ *   3. the bank moves to Applied on the Process tracker if you had it on an earlier step;
+ *   4. each bank's "SA opened" date from your applications and the postings Find jobs has seen.
+ * Rules in lib/applied.ts. Shell runs it when your applications change; the Gmail scan runs it after reading.
+ */
+import { useStore } from "./store";
+import { callApi } from "./api";
+import { toast } from "@/components/ui";
+import { appliedGroups, appliedText, newlyApplied, nextOpened, openedEvidence, type OpenedAt } from "./applied";
+import { columnsOf, placeKey } from "./processTracker";
+import { targetSummer } from "./programs";
+import type { Reminder } from "./thinkAbout";
+
+let running: Promise<void> | null = null;
+
+export function noticeApplied(): Promise<void> {
+  running ??= run().finally(() => (running = null));
+  return running;
+}
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+async function run() {
+  const st = useStore.getState();
+
+  // Opened dates (yours are never replaced).
+  const ev = openedEvidence(st.apply.jobs, st.apply.finder?.found ?? []);
+  const openedPatch: Record<string, OpenedAt> = {};
+  for (const [key, o] of ev) {
+    const n = nextOpened(st.coverage.opened?.[key], o);
+    if (n && JSON.stringify(n) !== JSON.stringify(st.coverage.opened?.[key])) openedPatch[key] = n;
+  }
+  if (Object.keys(openedPatch).length) st.setCoverage((cov) => ({ ...cov, opened: { ...(cov.opened ?? {}), ...openedPatch } }));
+
+  const fresh = newlyApplied(st.apply.jobs);
+  if (!fresh.length) return;
+  const groups = appliedGroups(fresh, st.contacts);
+  const now = new Date().toISOString();
+  const target = targetSummer([st.apply.profile.gradDate, st.settings.profile.year]);
+
+  // Process tracker: a bank you'd placed on an earlier step (Watching, Networking) moves to Applied.
+  st.setCoverage((cov) => {
+    const cols = columnsOf(cov).map((c) => c.id);
+    const applied = cols.indexOf("applied");
+    if (applied < 0) return cov;
+    const at = { ...(cov.processAt ?? {}) };
+    for (const j of fresh) {
+      const key = groups.find((g) => g.jobs.includes(j))!.key;
+      const pk = placeKey(key, { cycle: j.summer ?? target, target });
+      const i = at[pk] ? cols.indexOf(at[pk]) : -1;
+      if (i >= 0 && i < applied) at[pk] = "applied";
+    }
+    // To-do: tell each person you applied.
+    const reminders = { ...(cov.reminders ?? {}) };
+    for (const g of groups)
+      for (const c of g.people) {
+        const id = `applied:${g.key}:${c.id}:${g.jobs[0].id}`;
+        if (reminders[id]) continue;
+        const r: Reminder = { id, due: today(), note: `Tell ${c.name.split(" ")[0]} you applied to ${g.firm}`, bank: g.firm, contactId: c.id, createdAt: now, source: "manual" };
+        reminders[id] = r;
+      }
+    return { ...cov, processAt: at, reminders };
+  });
+
+  // The text, right away.
+  const k = st.settings.keys;
+  const message = appliedText(groups, window.location.origin);
+  const title = `Applied: ${groups.map((g) => g.firm).join(", ")}`;
+  let sent = true;
+  try {
+    if (k.whatsappPhone && k.whatsappApiKey) await callApi("/api/notify", { channel: "whatsapp", title, message, whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, st.settings);
+    else if (k.ntfyTopic) await callApi("/api/notify", { channel: "ntfy", title, message: message.replace(/\*/g, ""), ntfy: { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } }, st.settings);
+  } catch (e) {
+    sent = false;
+    toast.err(`Couldn't text you about ${groups[0].firm}: ${(e as Error).message}. Trying again later.`);
+  }
+  const people = groups.reduce((n, g) => n + g.people.length, 0);
+  toast.ok(`${title}. ${people ? `${people} ${people === 1 ? "person" : "people"} to tell you applied (on your To-do).` : "Nobody you've talked to there yet."}`);
+  // A failed text is tried again on the next run (the reminders above are already there).
+  if (!sent) return;
+  const ids = new Set(fresh.map((j) => j.id));
+  useStore.getState().setApply((a) => ({ ...a, jobs: a.jobs.map((j) => (ids.has(j.id) ? { ...j, appliedNoticeAt: now } : j)) }));
+}

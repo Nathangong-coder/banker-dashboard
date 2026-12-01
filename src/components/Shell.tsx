@@ -182,6 +182,39 @@ function useSentScan(ready: boolean) {
   }, [ready, every]);
 }
 
+/**
+ * Applications (owner, 2026-12-01: "auto-update banks when I apply… text me right away"): the firms' "thank you for
+ * applying" emails are read 40 s after load and every 15 minutes while the tab is visible (one Gmail search; only new
+ * emails are opened), and any change to your applications (that scan, the extension's "I submitted it", a status you
+ * set) runs lib/appliedRun.ts a few seconds later: the text, To-do reminders, the bank to Applied, opened dates.
+ */
+function useApplications(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    const scan = () => {
+      if (document.visibilityState !== "visible") return;
+      void import("@/lib/appEmailsRun").then((m) => m.scanApplicationEmails({ interactive: false })).catch(() => undefined);
+    };
+    const t = setTimeout(scan, 40_000);
+    const i = setInterval(scan, 15 * 60_000);
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const notice = () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => void import("@/lib/appliedRun").then((m) => m.noticeApplied()).catch(() => undefined), 4_000);
+    };
+    notice();
+    const unsub = useStore.subscribe((s, prev) => {
+      if (s.apply.jobs !== prev.apply.jobs || s.apply.finder?.found !== prev.apply.finder?.found) notice();
+    });
+    return () => {
+      clearTimeout(t);
+      clearInterval(i);
+      clearTimeout(soon);
+      unsub();
+    };
+  }, [ready]);
+}
+
 function useServerSync(ready: boolean) {
   const connected = useStore((s) => !!s.settings.server?.email);
   // Open tracking reads its pixel hits through the same sync, with or without automatic sending.
@@ -240,6 +273,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useServerSync(ready);
   useContactUpkeep(ready);
   useSentScan(ready && mode !== "demo");
+  useApplications(ready && mode !== "demo");
   // The demo's made-up data never goes to the extension (it would fill real forms with it).
   useExtensionBridge(ready && mode !== "demo");
   useAccountLink(mode === "account");

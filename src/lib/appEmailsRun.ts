@@ -11,7 +11,7 @@
 import { useStore } from "./store";
 import { callApi } from "./api";
 import { aiReady, googleClientId } from "./keys";
-import { applicationEmails, gmailConnected, labelMessages } from "./gmail";
+import { applicationEmails, gmailReadableQuietly, labelMessages } from "./gmail";
 import { applicationQuery, labelFor, matchJob, ruleRead, statusAfter, summerOf, type AppEmail, type AppEmailRead } from "./appEmails";
 import type { JobApplication } from "./apply";
 import { uid } from "./util";
@@ -59,7 +59,8 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
   const st = useStore.getState();
   const clientId = googleClientId(st.settings);
   if (!clientId) throw new Error("Connect Gmail first (Settings → Email, or the Gmail sync on Follow-ups).");
-  if (!interactive && !gmailConnected(clientId)) return { read: 0, confirmed: 0, updated: 0, added: 0, labeled: 0, pending: st.apply.mail?.pendingLabels?.length ?? 0 };
+  // Automatic runs read Gmail through your Google connection (no popup), or this tab's Gmail sign-in.
+  if (!interactive && !(await gmailReadableQuietly(clientId))) return { read: 0, confirmed: 0, updated: 0, added: 0, labeled: 0, pending: st.apply.mail?.pendingLabels?.length ?? 0 };
   const mail = st.apply.mail ?? { seen: [] };
   const emails = await applicationEmails(clientId, applicationQuery(), new Set(mail.seen), 150);
   const reads = await readAll(emails);
@@ -115,6 +116,12 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
     jobs: mergeJobs(a.jobs, jobs),
     mail: { seen: [...mail.seen, ...emails.map((e) => e.id)].slice(-5000), at: new Date().toISOString(), pendingLabels: pending.slice(-2000) },
   }));
+  // New applications: a row on the spreadsheet's applications tab (written on the next Save), the bank to Applied,
+  // the "tell the people you talked to" text (lib/appliedRun.ts).
+  if (scan.confirmed || scan.updated || scan.added) {
+    (await import("./jobReviewRun")).assignSheetRows();
+    await (await import("./appliedRun")).noticeApplied().catch(() => undefined);
+  }
   return scan;
 }
 
