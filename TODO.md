@@ -73,6 +73,8 @@
 2. **"Why <Bank>" sounds generated ("botted").** The owner will give feedback later and may want a stronger expert
    reviewing it. Don't tune it before that feedback arrives.
 3. **Guided tour (Clippy-style tutorial)** over the live UI, step by step (see 0b below), plus the owner's "20 essentials".
+   **First version BUILT 2026-11-30:** guided setup (`/start`) + header tour + Home checklist (CLAUDE.md "Guided setup").
+   Still open: tour stops inside pages (not just the header), the "20 essentials", phone layout of the tour.
 4. **Landing page** for new users: needs designing (the public page before someone has data).
 5. **Contacts ↔ conversations in the spreadsheet. BUILT 2026-10-19** (see CLAUDE.md "Conversations + activity log"; layout
    below approved by the owner). Open: the GS tab's template row says Conversation = "x/10", Notes = "(link)", Comments =

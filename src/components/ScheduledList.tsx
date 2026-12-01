@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { scheduledRows } from "@/lib/scheduledRows";
 import { handoffItems } from "@/lib/handoff";
 import { useExtension } from "@/lib/applyBridge";
+import { useExtensionOutdated } from "./ExtensionUpdateBar";
 import { Button, Card, Empty, toast } from "@/components/ui";
 
 /**
@@ -22,6 +23,7 @@ export function ScheduledList() {
   const gmail = useStore((s) => s.offSheet.scheduled);
   const checkedAt = useStore((s) => s.offSheet.scheduledCheckedAt);
   const canSchedule = useExtension((s) => !!s.features.gmailSchedule);
+  const outdated = useExtensionOutdated();
   const [busy, setBusy] = useState<"refresh" | "gmail" | null>(null);
   const rows = useMemo(() => scheduledRows(gmail, contacts), [gmail, contacts]);
   const waiting = useMemo(() => handoffItems(contacts), [contacts]);
@@ -86,6 +88,10 @@ export function ScheduledList() {
               <Button size="sm" variant="primary" icon={<Send className="size-3.5" />} loading={busy === "gmail"} onClick={() => void toGmail()}>
                 Schedule {waiting.length} in Gmail
               </Button>
+            ) : outdated ? (
+              <span className="self-center text-[12px] text-amber" title="chrome://extensions → the reload arrow on Coverage, then reload this tab">
+                Your extension (v{outdated}) is too old to schedule in Gmail: reload it in chrome://extensions, then this tab
+              </span>
             ) : (
               <span className="self-center text-[12px] text-muted" title="Gmail doesn't let apps schedule emails, so either you press Schedule send in Gmail, or the extension does it for you (Options → Let Coverage schedule my drafts in Gmail, test build)">
                 Gmail only lets a person press Schedule send: open each draft below, or turn on the extension to do it for you

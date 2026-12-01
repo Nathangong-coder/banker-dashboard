@@ -143,7 +143,9 @@ function siteToggle(box, status, origin, flag, button, after) {
   });
   show();
 }
-const SHARED = { linkedinAgent: "https://www.linkedin.com/*", linkedinPeople: "https://www.linkedin.com/*" };
+// Switches that share one site's access: turning one off keeps the access while another is on. (2026-11-30: Gmail
+// scheduling and open tracking both use mail.google.com, and turning tracking off took Gmail scheduling's access away.)
+const SHARED = { linkedinAgent: "https://www.linkedin.com/*", linkedinPeople: "https://www.linkedin.com/*", gmailSchedule: "https://mail.google.com/*", gmailTrack: "https://mail.google.com/*" };
 siteToggle($("liOn"), $("liStatus"), "https://www.linkedin.com/*", "linkedinAgent", "Search LinkedIn");
 siteToggle($("liPeopleOn"), $("liPeopleStatus"), "https://www.linkedin.com/*", "linkedinPeople", "Find people on LinkedIn");
 siteToggle($("hsOn"), $("hsStatus"), "https://*.joinhandshake.com/*", "handshakeAgent", "Search Handshake");

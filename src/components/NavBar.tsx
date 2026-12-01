@@ -69,6 +69,7 @@ function CategoryTab({ c, on, open, path, badge, onHover, onToggle }: { c: NavCa
     <div className="relative flex" onMouseEnter={() => many && onHover(true)} onMouseLeave={() => many && onHover(false)}>
       <Link
         href={c.pages[0].href}
+        data-tour={`cat-${c.label}`}
         aria-current={on ? "true" : undefined}
         className={cn(
           "group relative flex items-center gap-2 px-3 text-[13px] whitespace-nowrap transition-colors",
@@ -120,7 +121,7 @@ function NewMenu() {
       <Menu
         label="New"
         trigger={(toggle, open) => (
-          <button type="button" onClick={toggle} aria-expanded={open} aria-haspopup="menu" className="inline-flex h-7 items-center gap-1 rounded bg-brass-strong px-2.5 text-[12px] font-semibold text-white hover:bg-brass-hover">
+          <button type="button" data-tour="new" onClick={toggle} aria-expanded={open} aria-haspopup="menu" className="inline-flex h-7 items-center gap-1 rounded bg-brass-strong px-2.5 text-[12px] font-semibold text-white hover:bg-brass-hover">
             <Plus className="size-3.5" /> New
           </button>
         )}

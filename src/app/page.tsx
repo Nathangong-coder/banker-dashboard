@@ -14,6 +14,8 @@ import { DAY, cn, fmtDate, relDays } from "@/lib/util";
 import { Badge, Card, CardHeader, Kpi, PageHeader } from "@/components/ui";
 import { WorkbookEmpty } from "@/components/WorkbookControls";
 import { STARTED_KEY } from "@/components/landing/StartLink";
+import { GetStarted, RecruitingCycles } from "@/components/RecruitingHome";
+import { useSession } from "@/lib/session";
 
 function greeting(name: string) {
   const h = new Date().getHours();
@@ -71,7 +73,11 @@ export default function Overview() {
   const tables = useStore((s) => s.tables);
   const targets = useStore((s) => s.targets);
   const coverage = useStore((s) => s.coverage);
-  useLandingRedirect(!meta && contacts.length === 0);
+  const onboarding = useStore((s) => s.settings.onboarding);
+  const signedIn = useSession((s) => s.mode === "account");
+  const setUp = !!(onboarding?.doneAt || onboarding?.skippedAt);
+  // A signed-in account never bounces to the landing page (a new one goes to the guided setup instead: Shell).
+  useLandingRedirect(!signedIn && !meta && contacts.length === 0);
 
   const tonight = useMemo(() => {
     const now = new Date();
@@ -130,6 +136,17 @@ export default function Overview() {
   const title = greeting(profileName);
 
   if (!meta && contacts.length === 0) {
+    // Set up (or the guided setup skipped): the checklist and your cycles, with the spreadsheet as one optional way in.
+    if (setUp)
+      return (
+        <>
+          <PageHeader title={title} sub={`${today} · Your IB networking pipeline in one place.`} />
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <GetStarted />
+            <RecruitingCycles />
+          </div>
+        </>
+      );
     return (
       <>
         <PageHeader title={title} sub={`${today} · Your IB networking pipeline in one place.`} />
@@ -192,6 +209,13 @@ export default function Overview() {
           ring={cov.total ? cov.reached / cov.total : 0}
         />
       </div>
+
+      {(onboarding?.doneAt || onboarding?.skippedAt) && (
+        <div className="mb-3 grid grid-cols-[minmax(0,1fr)] gap-3 empty:hidden lg:grid-cols-2">
+          <RecruitingCycles />
+          <GetStarted />
+        </div>
+      )}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Card className="self-start">

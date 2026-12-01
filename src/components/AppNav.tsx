@@ -2,7 +2,7 @@
 
 import Link from "@/components/Link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { LogOut, Menu as MenuIcon, Moon, Sun, UserRound, X } from "lucide-react";
+import { Compass, LogOut, Menu as MenuIcon, Moon, Sparkles, Sun, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/util";
 import { EMAIL_PAGES, NAV, PROFILE_PAGES, categoryOf, isActive, type NavPage } from "./navData";
 
@@ -10,6 +10,7 @@ export { ALL_PAGES, EMAIL_PAGES, IceCube, NAV, PROFILE_PAGES, categoryOf, isActi
 import { useSession } from "@/lib/session";
 import { isDark, toggleDark } from "./ThemePicker";
 import { SignInButton, signOut } from "./Account";
+import { startTour } from "./Tour";
 
 const Count = ({ n }: { n: number }) => (n > 0 ? <span className="num rounded bg-brass-strong px-1.5 text-[11px] leading-[18px] font-semibold text-white">{n}</span> : null);
 
@@ -95,6 +96,7 @@ export function ProfileMenu({ path }: { path: string }) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        data-tour="profile"
         aria-label="Profile and settings"
         aria-expanded={open}
         title={user?.email ?? "Profile and settings"}
@@ -125,6 +127,14 @@ export function ProfileMenu({ path }: { path: string }) {
               {p.label}
             </Link>
           ))}
+          <Link role="menuitem" href="/start" onClick={() => setOpen(false)} className={cn("flex items-center gap-2.5 px-3 py-2 text-[13px] hover:bg-hover", isActive("/start", path) && "font-semibold")}>
+            <Sparkles className="size-4 text-muted" />
+            Recruiting setup
+          </Link>
+          <button type="button" role="menuitem" onClick={() => (setOpen(false), startTour())} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-hover">
+            <Compass className="size-4 text-muted" />
+            Take the tour
+          </button>
           <div className="border-t border-line px-3 pt-2 pb-0.5 text-[12px] text-muted">Email settings</div>
           {EMAIL_PAGES.map((p) => (
             <Link key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={cn("flex items-center gap-2.5 py-1.5 pr-3 pl-5 text-[13px] hover:bg-hover", isActive(p.href, path) && "font-semibold")}>

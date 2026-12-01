@@ -289,6 +289,22 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   hand-offs never confirmed without it); waiting rows without the extension link to the draft in Gmail with the time.
   **Checklists** (`components/Checklists.tsx`, `settings.checklists`): Reminders, first visit seeds "Firm
   applications" (tracked banks); "Remind me on To-do" → `ChecklistTodo` on /todo.
+- **Guided setup + tour + cycles (owner, 2026-11-30: a friend needs onboarding; `check:onboarding`):** a new, empty
+  signed-in account goes to `/start` (Shell `useFirstRunSetup`; `settings.onboarding` stamps done / skipped / tour;
+  profile menu → Recruiting setup, Take the tour). Steps: you (year in school → `gradYearFor`), work authorization
+  (citizen / needs sponsorship / unsure + home country + markets), cycles (`lib/onboarding.ts#cyclesFor`: a sophomore
+  = Summer G-2 sophomore internship + Summer G-1 junior SA, each with roles, focus), firms per cycle (`firmGroups`:
+  market firms first, e.g. Canada's big six + PE / pensions; `NO_SPONSOR_REPORTED` = "reported", your
+  `recruiting.sponsorship` wins; non-sponsors unpicked when you need sponsorship), offices / groups / timeline
+  (`defaultTimeline`, typical dates), your story (pitch; never invented), tools (extension first). `applySetup`:
+  profile, `settings.recruiting`, new accounts only get `rulesFrom` / `hooksFrom` (never the owner's UCLA / Seattle /
+  tech-deal hook), `coverage.added` (`firmsToAdd`), `processCycle` (`boardsFrom`: one cycle = that board, several =
+  "both"), plan desks (`desksFrom`), My info's work authorization. Process boards = the cycles (focus first,
+  `?cycle=`), cards say "may not sponsor". Home: `RecruitingHome.tsx` (cycles with phase / next date, Get set up
+  checklist). `Tour.tsx` = header stops on `data-tour` anchors. **Extension version bar** (`ExtensionUpdateBar.tsx`):
+  any page warns when the extension is older than `SITE.extension.version` (the owner's Coverage tab ran 1.20.0
+  from an unpacked folder holding 1.22.0, so Gmail scheduling read as off). Extension 1.22.1: Gmail scheduling and
+  open tracking share mail.google.com access (`options.js#SHARED`; turning one off no longer revokes the other).
 - **Corrections part 2 (owner, 2026-11-29):** tabs Email addresses (`components/CorrectionsLinks.tsx#AddressesTab`:
   main + aliases with sources, Make main, Not theirs → `contact.notAliases`, which `referrals.ts#applyTracking` and
   `ledgerSync` never re-learn) and Referrals (`ReferralsTab`: who referred you with `referral.source`, Not a referral,

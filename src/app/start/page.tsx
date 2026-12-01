@@ -1,0 +1,627 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, Plus, Puzzle, Sparkles } from "lucide-react";
+import Link from "@/components/Link";
+import { useStore } from "@/lib/store";
+import { useExtension } from "@/lib/applyBridge";
+import { SITE } from "@/lib/site";
+import { aiReady } from "@/lib/keys";
+import { canonBank } from "@/lib/banks";
+import { uid, cn } from "@/lib/util";
+import {
+  CYCLE_LABEL,
+  MARKETS,
+  MARKET_FIRMS,
+  OFFICES,
+  ROLES,
+  TEAMS,
+  YEAR_LABEL,
+  boardsFrom,
+  cycleName,
+  cyclesFor,
+  defaultTimeline,
+  desksFrom,
+  dropNoSponsor,
+  firmGroups,
+  firmsToAdd,
+  gradYearFor,
+  hooksFrom,
+  marketsOf,
+  monthLabel,
+  newCycle,
+  phaseOf,
+  PHASE_LABEL,
+  profileFrom,
+  rulesFrom,
+  sponsorshipOf,
+  workAuthAnswers,
+  type RecruitingCycle,
+  type RecruitingProfile,
+  type SchoolYear,
+  type SetupAnswers,
+  type WorkAuth,
+} from "@/lib/onboarding";
+import { Button, Card, Field, Input, Select, Textarea, toast } from "@/components/ui";
+import { UploadButton } from "@/components/WorkbookControls";
+import { startTour } from "@/components/Tour";
+
+/**
+ * Guided setup (owner, 2026-11-30: a friend needs "hella onboarding"; ask the year in school and what they're
+ * recruiting for, keep each cycle apart; an international student gets sponsorship flags and firms from markets they
+ * can work in; choose firms; recommend the Chrome extension). New empty accounts land here (Shell); anyone can
+ * re-run it from the profile menu → Recruiting setup. Pure logic: lib/onboarding.ts.
+ */
+const STEPS = ["You", "Work authorization", "What you're recruiting for", "Firms", "Offices & timeline", "Your story", "Tools"] as const;
+
+function initialAnswers(): SetupAnswers {
+  const s = useStore.getState().settings;
+  const p = s.profile;
+  const year: SchoolYear = s.recruiting?.year ?? "sophomore";
+  const gradYear = s.recruiting?.gradYear ?? (Number(p.year.match(/20\d{2}/)?.[0]) || gradYearFor(year));
+  return {
+    name: p.name,
+    school: p.school,
+    nickname: p.schoolNickname,
+    schoolCity: p.schoolCity,
+    major: p.major,
+    email: p.email,
+    phone: p.phone,
+    linkedin: p.linkedin,
+    hometown: p.hometown,
+    pitch: p.pitch,
+    club: p.club,
+    recruiting: s.recruiting ?? { year, gradYear, cycles: [], focus: 0, workAuth: "citizen", alsoWork: [] },
+  };
+}
+
+/** A cycle's suggested firms: the tier picks, plus the IB banks of markets you can work in, minus non-sponsors if you need one. */
+function suggested(c: RecruitingCycle, rp: RecruitingProfile) {
+  const extra = marketsOf(rp).flatMap((m) => (MARKET_FIRMS[m] ?? []).filter((f) => f.tier !== "Private Equity" || c.roles.includes("Private equity")).map((f) => f.name));
+  return { ...c, firms: dropNoSponsor([...new Set([...c.firms, ...extra])], rp) };
+}
+
+export default function StartPage() {
+  const router = useRouter();
+  const contacts = useStore((s) => s.contacts.length);
+  const workbook = useStore((s) => s.workbook);
+  const fresh = contacts === 0 && !workbook;
+  const [a, setA] = useState<SetupAnswers>(initialAnswers);
+  const [step, setStep] = useState(0);
+  const [tab, setTab] = useState(0);
+  const rp = a.recruiting;
+  const setRp = (f: (r: RecruitingProfile) => RecruitingProfile) => setA((x) => ({ ...x, recruiting: f(x.recruiting) }));
+  const setCycle = (i: number, f: (c: RecruitingCycle) => RecruitingCycle) => setRp((r) => ({ ...r, cycles: r.cycles.map((c, j) => (j === i ? f(c) : c)) }));
+  const options = useMemo(() => cyclesFor(rp.year, rp.gradYear), [rp.year, rp.gradYear]);
+
+  /** Moving on from step 1 / 2: build the cycles the first time (or when the year changed), with suggested firms. */
+  const ensureCycles = () =>
+    setRp((r) => {
+      const opts = cyclesFor(r.year, r.gradYear);
+      const valid = r.cycles.filter((c) => opts.some((o) => o.summer === c.summer && o.kind === c.kind));
+      if (valid.length) return { ...r, cycles: valid, focus: valid.some((c) => c.summer === r.focus) ? r.focus : valid[0].summer };
+      const picks = opts.filter((o) => o.kind !== "freshman").slice(0, 2);
+      const cycles = (picks.length ? picks : opts.slice(0, 1)).map((o) => suggested(newCycle(o.summer, o.kind), { ...r, cycles: [] }));
+      return { ...r, cycles, focus: cycles[0]?.summer ?? 0 };
+    });
+
+  const next = () => {
+    if (step === 0 && !a.name.trim()) return toast.err("Add your name: it goes in your email signature.");
+    if (step === 1 || step === 0) ensureCycles();
+    if (step === 2 && !rp.cycles.length) return toast.err("Pick at least one thing you're recruiting for.");
+    if (step === 3 && rp.cycles.some((c) => !c.firms.length)) return toast.err("Pick at least one firm for each cycle.");
+    setTab(0);
+    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+    window.scrollTo({ top: 0 });
+  };
+
+  const finish = () => {
+    applySetup(a, fresh);
+    toast.ok("You're set up. Here's a quick tour.");
+    router.push("/");
+    setTimeout(() => startTour(), 400);
+  };
+
+  return (
+    <div className="mx-auto max-w-[760px] pb-10">
+      <div className="mb-3 flex items-center gap-3">
+        <span className="grid size-8 place-items-center rounded bg-brass-soft text-brass-ink">
+          <Sparkles className="size-4" />
+        </span>
+        <h1 className="text-[18px] font-bold text-ink">Set up Coverage</h1>
+        <span className="ml-auto text-[12px] text-muted">
+          Step {step + 1} of {STEPS.length}
+        </span>
+        {fresh ? (
+          <button type="button" className="text-[12px] text-muted underline hover:text-ink" onClick={() => (useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, skippedAt: new Date().toISOString() } })), router.push("/"))}>
+            Skip for now
+          </button>
+        ) : (
+          <Link href="/" className="text-[12px] text-muted underline hover:text-ink">
+            Cancel
+          </Link>
+        )}
+      </div>
+      <ol className="mb-3 flex gap-1" aria-label="Steps">
+        {STEPS.map((s, i) => (
+          <li key={s} className="flex-1">
+            <button type="button" onClick={() => i < step && setStep(i)} disabled={i > step} title={s} className={cn("block h-1.5 w-full rounded-full", i <= step ? "bg-brass-strong" : "bg-track")} aria-label={s} aria-current={i === step ? "step" : undefined} />
+          </li>
+        ))}
+      </ol>
+
+      <Card className="p-5">
+        <h2 className="mb-1 text-[16px] font-semibold text-ink">{STEPS[step]}</h2>
+        {step === 0 && <AboutYou a={a} setA={setA} />}
+        {step === 1 && <WorkAuthStep rp={rp} setRp={setRp} />}
+        {step === 2 && <CyclesStep rp={rp} setRp={setRp} options={options} />}
+        {step === 3 && <FirmsStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} setRp={setRp} />}
+        {step === 4 && <OfficesStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} />}
+        {step === 5 && <StoryStep a={a} setA={setA} fresh={fresh} />}
+        {step === 6 && <ToolsStep />}
+      </Card>
+
+      <div className="mt-3 flex items-center gap-2">
+        {step > 0 && (
+          <Button icon={<ArrowLeft className="size-3.5" />} onClick={() => setStep((s) => s - 1)}>
+            Back
+          </Button>
+        )}
+        <div className="ml-auto">
+          {step < STEPS.length - 1 ? (
+            <Button variant="primary" onClick={next}>
+              Next <ArrowRight className="ml-1 size-3.5" />
+            </Button>
+          ) : (
+            <Button variant="primary" icon={<Check className="size-3.5" />} onClick={finish}>
+              Finish and take the tour
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Writes the answers: profile, cycles, email rules (new accounts only), firms + boards + desks, My info's work authorization. */
+function applySetup(a: SetupAnswers, fresh: boolean) {
+  const st = useStore.getState();
+  const rp = a.recruiting;
+  const at = new Date().toISOString();
+  st.setSettings((s) => ({
+    ...s,
+    profile: profileFrom(a, s.profile),
+    recruiting: rp,
+    onboarding: { ...s.onboarding, doneAt: at },
+    // A new account mustn't inherit the owner's UCLA / Seattle hooks or tech-deal sentence; an existing one keeps its own.
+    ...(fresh ? { outreach: { ...rulesFrom(a), searchHooks: undefined }, hooks: hooksFrom(a) } : {}),
+  }));
+  st.setCoverage((c) => ({
+    ...c,
+    added: [...c.added, ...firmsToAdd(rp.cycles, [...st.targets, ...c.added])],
+    processCycle: { ...(c.processCycle ?? {}), ...boardsFrom(rp.cycles) },
+    plan: fresh || !c.plan?.length ? desksFrom(rp.cycles, () => uid("desk")) : c.plan,
+  }));
+  const auth = workAuthAnswers(rp.workAuth);
+  st.setApply((ap) => ({
+    ...ap,
+    profile: {
+      ...ap.profile,
+      school: ap.profile.school || a.school,
+      major: ap.profile.major || a.major,
+      gradDate: ap.profile.gradDate || `${rp.gradYear}-06`,
+      ...(auth && !ap.profile.authorized && !ap.profile.sponsorFuture ? auth : {}),
+    },
+  }));
+}
+
+// ── Steps ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function Chips({ options, value, onChange, labels }: { options: string[]; value: string[]; onChange: (v: string[]) => void; labels?: Record<string, string> }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const on = value.includes(o);
+        return (
+          <button
+            key={o}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((x) => x !== o) : [...value, o])}
+            className={cn("h-8 rounded border px-2.5 text-[13px]", on ? "border-brass-strong bg-brass-soft font-medium text-brass-ink" : "border-line-2 bg-panel text-ink-2 hover:bg-hover")}
+          >
+            {on && <Check className="mr-1 inline size-3.5" />}
+            {labels?.[o] ?? o}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Note({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "amber" }) {
+  return <p className={cn("mt-2 rounded px-3 py-2 text-[12.5px]", tone === "amber" ? "bg-amber-soft text-amber" : "bg-subtle text-muted")}>{children}</p>;
+}
+
+function AboutYou({ a, setA }: { a: SetupAnswers; setA: (f: (x: SetupAnswers) => SetupAnswers) => void }) {
+  const set = (k: keyof SetupAnswers) => (e: React.ChangeEvent<HTMLInputElement>) => setA((x) => ({ ...x, [k]: e.target.value }));
+  const rp = a.recruiting;
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">This goes in your email signature and decides which recruiting cycles you&apos;re in.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Your name">
+          <Input value={a.name} onChange={set("name")} autoComplete="name" />
+        </Field>
+        <Field label="School">
+          <Input value={a.school} onChange={set("school")} placeholder="University of Michigan" />
+        </Field>
+        <Field label="Year in school">
+          <Select
+            className="w-full"
+            value={rp.year}
+            onChange={(e) => {
+              const year = e.target.value as SchoolYear;
+              setA((x) => ({ ...x, recruiting: { ...x.recruiting, year, gradYear: gradYearFor(year), cycles: [] } }));
+            }}
+          >
+            {(Object.keys(YEAR_LABEL) as SchoolYear[]).map((y) => (
+              <option key={y} value={y}>
+                {YEAR_LABEL[y]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Graduation year" hint="Change it if you're graduating early or late.">
+          <Input type="number" min={2025} max={2035} value={rp.gradYear} onChange={(e) => setA((x) => ({ ...x, recruiting: { ...x.recruiting, gradYear: Number(e.target.value) || x.recruiting.gradYear, cycles: [] } }))} />
+        </Field>
+        <Field label="Major">
+          <Input value={a.major} onChange={set("major")} placeholder="Economics" />
+        </Field>
+        <Field label="School nickname (optional)" hint={`"Wolverine" makes subjects like "Fellow Wolverine Seeking to Connect".`}>
+          <Input value={a.nickname} onChange={set("nickname")} />
+        </Field>
+        <Field label="School email">
+          <Input type="email" value={a.email} onChange={set("email")} autoComplete="email" />
+        </Field>
+        <Field label="Phone (optional)">
+          <Input value={a.phone} onChange={set("phone")} autoComplete="tel" />
+        </Field>
+        <Field label="LinkedIn URL (optional)">
+          <Input value={a.linkedin} onChange={set("linkedin")} placeholder="https://www.linkedin.com/in/…" />
+        </Field>
+        <Field label="Hometown (optional)" hint="Bankers from the same place are a good reason to reach out.">
+          <Input value={a.hometown} onChange={set("hometown")} placeholder="Vancouver, BC" />
+        </Field>
+      </div>
+    </>
+  );
+}
+
+function WorkAuthStep({ rp, setRp }: { rp: RecruitingProfile; setRp: (f: (r: RecruitingProfile) => RecruitingProfile) => void }) {
+  const opts: [WorkAuth, string, string][] = [
+    ["citizen", "I can work in the US without sponsorship", "US citizen or green card holder"],
+    ["sponsor", "I'm international and will need sponsorship", "e.g. F-1: internships on CPT / OPT, a visa for full-time"],
+    ["unsure", "Not sure yet", "Nothing is filtered; you can change it later"],
+  ];
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">Some firms don&apos;t sponsor visas, so this changes which firms are worth your time.</p>
+      <div className="grid gap-2">
+        {opts.map(([v, label, hint]) => (
+          <label key={v} className={cn("flex cursor-pointer items-start gap-3 rounded border px-3 py-2.5", rp.workAuth === v ? "border-brass-strong bg-brass-soft" : "border-line hover:bg-hover")}>
+            <input type="radio" name="auth" className="mt-1 accent-brass-strong" checked={rp.workAuth === v} onChange={() => setRp((r) => ({ ...r, workAuth: v, cycles: [] }))} />
+            <span>
+              <span className="block text-[13px] font-medium text-ink">{label}</span>
+              <span className="block text-[12px] text-muted">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {rp.workAuth === "sponsor" && (
+        <>
+          <Note tone="amber">
+            Many banks screen out anyone who will need sponsorship for the full-time offer, even for internships. Coverage
+            flags firms reported not to sponsor (Deutsche Bank, Wells Fargo, the regional banks…) and leaves them out of
+            your picks. Always confirm on each posting: policies change by year and program.
+          </Note>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Where are you from?">
+              <Input value={rp.homeCountry ?? ""} onChange={(e) => setRp((r) => ({ ...r, homeCountry: e.target.value, cycles: [] }))} placeholder="Canada" />
+            </Field>
+          </div>
+        </>
+      )}
+      <div className="mt-3">
+        <span className="mb-1 block text-[12px] text-muted">Could you also work in… (adds firms there to your picks)</span>
+        <Chips options={MARKETS} value={rp.alsoWork} onChange={(v) => setRp((r) => ({ ...r, alsoWork: v, cycles: [] }))} />
+      </div>
+    </>
+  );
+}
+
+function CyclesStep({ rp, setRp, options }: { rp: RecruitingProfile; setRp: (f: (r: RecruitingProfile) => RecruitingProfile) => void; options: { summer: number; kind: RecruitingCycle["kind"] }[] }) {
+  const has = (o: { summer: number; kind: string }) => rp.cycles.some((c) => c.summer === o.summer && c.kind === o.kind);
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">
+        Each cycle is its own process: its own firms, timeline and board on the Process page. Tick every one you&apos;re
+        going for, then pick the one you&apos;re working on now.
+      </p>
+      <div className="grid gap-2">
+        {options.map((o) => {
+          const on = has(o);
+          const c = rp.cycles.find((x) => x.summer === o.summer && x.kind === o.kind);
+          const t = c?.timeline ?? defaultTimeline(o.kind, o.summer);
+          const ph = phaseOf({ ...o, timeline: t });
+          return (
+            <div key={`${o.kind}${o.summer}`} className={cn("rounded border px-3 py-2.5", on ? "border-brass-strong" : "border-line")}>
+              <label className="flex cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-brass-strong"
+                  checked={on}
+                  onChange={(e) =>
+                    setRp((r) => {
+                      const cycles = e.target.checked ? [...r.cycles, suggested(newCycle(o.summer, o.kind), r)].sort((x, y) => x.summer - y.summer) : r.cycles.filter((x) => !(x.summer === o.summer && x.kind === o.kind));
+                      return { ...r, cycles, focus: cycles.some((x) => x.summer === r.focus) ? r.focus : (cycles[0]?.summer ?? 0) };
+                    })
+                  }
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-medium text-ink">{cycleName(o)}</span>
+                  <span className="block text-[12px] text-muted">
+                    Typically: network from {monthLabel(t.network)}, applications {monthLabel(t.apps)}, interviews {monthLabel(t.interviews)} · now: {PHASE_LABEL[ph.phase]}
+                  </span>
+                </span>
+                {on && (
+                  <label className="flex items-center gap-1.5 text-[12px] text-ink-2">
+                    <input type="radio" name="focus" className="accent-brass-strong" checked={rp.focus === o.summer} onChange={() => setRp((r) => ({ ...r, focus: o.summer }))} />
+                    Focus now
+                  </label>
+                )}
+              </label>
+              {on && c && (
+                <div className="mt-2 pl-7">
+                  <span className="mb-1 block text-[12px] text-muted">Roles</span>
+                  <Chips options={ROLES} value={c.roles} onChange={(roles) => setRp((r) => ({ ...r, cycles: r.cycles.map((x) => (x === c ? { ...x, roles } : x)) }))} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {rp.year === "sophomore" && <Note>Sophomores usually run two at once: sophomore programs now, and the junior summer analyst roles that open in January. Keep them both ticked.</Note>}
+    </>
+  );
+}
+
+function CycleTabs({ rp, tab, setTab }: { rp: RecruitingProfile; tab: number; setTab: (i: number) => void }) {
+  if (rp.cycles.length < 2) return null;
+  return (
+    <div role="tablist" className="mb-3 flex gap-4 border-b border-line">
+      {rp.cycles.map((c, i) => (
+        <button key={c.summer + c.kind} role="tab" type="button" aria-selected={tab === i} onClick={() => setTab(i)} className={cn("-mb-px border-b-2 px-1 pb-2 text-[13px]", tab === i ? "border-brass-strong font-semibold text-ink" : "border-transparent text-muted hover:text-ink")}>
+          {cycleName(c)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FirmsStep({ rp, tab, setTab, setCycle, setRp }: { rp: RecruitingProfile; tab: number; setTab: (i: number) => void; setCycle: (i: number, f: (c: RecruitingCycle) => RecruitingCycle) => void; setRp: (f: (r: RecruitingProfile) => RecruitingProfile) => void }) {
+  const [typed, setTyped] = useState("");
+  const i = Math.min(tab, rp.cycles.length - 1);
+  const c = rp.cycles[i];
+  if (!c) return null;
+  const picked = new Set(c.firms.map(canonBank));
+  const toggle = (name: string, on: boolean) => setCycle(i, (x) => ({ ...x, firms: on ? [...x.firms, name] : x.firms.filter((f) => canonBank(f) !== canonBank(name)) }));
+  const groups = firmGroups(rp);
+  const listed = new Set(groups.flatMap((g) => g.firms.map((f) => canonBank(f.name))));
+  const own = c.firms.filter((f) => !listed.has(canonBank(f)));
+  const other = rp.cycles.find((x) => x !== c);
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">The firms you&apos;re going for in each cycle. They can differ: a firm in both shows on both boards.</p>
+      <CycleTabs rp={rp} tab={i} setTab={setTab} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="text-[12.5px] text-ink-2">{c.firms.length} picked</span>
+        {other && (
+          <Button size="sm" variant="ghost" onClick={() => setCycle(i, (x) => ({ ...x, firms: [...new Set([...x.firms, ...other.firms])] }))}>
+            Add {cycleName(other).split(" · ")[1]}&apos;s firms
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => setCycle(i, (x) => ({ ...x, firms: [] }))}>
+          Clear
+        </Button>
+      </div>
+      <div className="grid gap-4">
+        {groups.map((g) => (
+          <div key={g.title}>
+            <div className="mb-1.5 flex items-center gap-2">
+              <span className="text-[13px] font-semibold text-ink">{g.title}</span>
+              {g.recommended && <span className="rounded bg-green-soft px-1.5 py-0.5 text-[11px] text-green">Recommended for you</span>}
+              <button type="button" className="ml-auto text-[12px] text-brass-ink hover:underline" onClick={() => setCycle(i, (x) => ({ ...x, firms: dropNoSponsor([...new Set([...x.firms, ...g.firms.map((f) => f.name)])], rp) }))}>
+                Add all
+              </button>
+            </div>
+            <div className="grid gap-x-4 sm:grid-cols-2">
+              {g.firms.map((f) => {
+                const sp = sponsorshipOf(f.name, rp);
+                const warn = rp.workAuth === "sponsor" && sp.value === "no";
+                return (
+                  <label key={f.name} className="flex items-center gap-2 py-1 text-[13px]">
+                    <input type="checkbox" className="size-4 accent-brass-strong" checked={picked.has(canonBank(f.name))} onChange={(e) => toggle(f.name, e.target.checked)} />
+                    <span className={cn("min-w-0 flex-1 truncate", warn ? "text-muted" : "text-ink")}>
+                      {f.name}
+                      {f.tier === "Private Equity" && <span className="ml-1 text-[11.5px] text-muted">PE</span>}
+                    </span>
+                    {rp.workAuth === "sponsor" && (
+                      <SponsorToggle firm={f.name} value={sp.value} yours={sp.yours} onChange={(v) => setRp((r) => ({ ...r, sponsorship: { ...r.sponsorship, [canonBank(f.name)]: v } }))} />
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <div>
+          <span className="mb-1.5 block text-[13px] font-semibold text-ink">Other firms</span>
+          {own.map((f) => (
+            <label key={f} className="flex items-center gap-2 py-1 text-[13px]">
+              <input type="checkbox" className="size-4 accent-brass-strong" checked onChange={() => toggle(f, false)} />
+              {f}
+            </label>
+          ))}
+          <form
+            className="mt-1 flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const n = typed.trim();
+              if (n && !picked.has(canonBank(n))) toggle(n, true);
+              setTyped("");
+            }}
+          >
+            <div className="w-64">
+              <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type a firm (bank, PE fund, boutique)" aria-label="Add a firm" />
+            </div>
+            <Button size="sm" type="submit" icon={<Plus className="size-3.5" />} disabled={!typed.trim()}>
+              Add
+            </Button>
+          </form>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function SponsorToggle({ firm, value, yours, onChange }: { firm: string; value?: "yes" | "no"; yours: boolean; onChange: (v: "yes" | "no") => void }) {
+  if (value === "no")
+    return (
+      <button type="button" onClick={() => onChange("yes")} title={`${yours ? "You marked it" : "Reported"}: doesn't sponsor. Click if you know ${firm} does.`} className="inline-flex items-center gap-1 rounded bg-amber-soft px-1.5 py-0.5 text-[11px] text-amber">
+        <AlertTriangle className="size-3" /> No sponsorship{yours ? "" : "?"}
+      </button>
+    );
+  return (
+    <button type="button" onClick={() => onChange("no")} title={`Mark ${firm} as not sponsoring`} className="text-[11px] text-muted hover:text-ink">
+      {value === "yes" ? "Sponsors" : "Sponsors?"}
+    </button>
+  );
+}
+
+function OfficesStep({ rp, tab, setTab, setCycle }: { rp: RecruitingProfile; tab: number; setTab: (i: number) => void; setCycle: (i: number, f: (c: RecruitingCycle) => RecruitingCycle) => void }) {
+  const i = Math.min(tab, rp.cycles.length - 1);
+  const c = rp.cycles[i];
+  if (!c) return null;
+  const setT = (k: keyof RecruitingCycle["timeline"]) => (e: React.ChangeEvent<HTMLInputElement>) => setCycle(i, (x) => ({ ...x, timeline: { ...x.timeline, [k]: e.target.value } }));
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">Where and which groups, and when things happen. Bank coverage counts people per office and group from this.</p>
+      <CycleTabs rp={rp} tab={i} setTab={setTab} />
+      <span className="mb-1 block text-[12px] text-muted">Offices</span>
+      <Chips options={OFFICES.filter((o) => o !== "Toronto" || rp.alsoWork.includes("Canada") || /canad/i.test(rp.homeCountry ?? "")).filter((o) => o !== "London" || rp.alsoWork.includes("UK"))} value={c.offices} onChange={(offices) => setCycle(i, (x) => ({ ...x, offices }))} />
+      <span className="mt-3 mb-1 block text-[12px] text-muted">Groups</span>
+      <Chips options={TEAMS} value={c.teams} onChange={(teams) => setCycle(i, (x) => ({ ...x, teams }))} />
+      <span className="mt-4 mb-1 block text-[12px] text-muted">Timeline ({CYCLE_LABEL[c.kind]}; typical dates, change them to your school&apos;s)</span>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Start networking">
+          <Input type="month" value={c.timeline.network ?? ""} onChange={setT("network")} />
+        </Field>
+        <Field label="Applications open">
+          <Input type="month" value={c.timeline.apps ?? ""} onChange={setT("apps")} />
+        </Field>
+        <Field label="Interviews">
+          <Input type="month" value={c.timeline.interviews ?? ""} onChange={setT("interviews")} />
+        </Field>
+      </div>
+      <Button size="sm" variant="ghost" className="mt-2" onClick={() => setCycle(i, (x) => ({ ...x, timeline: defaultTimeline(x.kind, x.summer) }))}>
+        Back to typical dates
+      </Button>
+    </>
+  );
+}
+
+function StoryStep({ a, setA, fresh }: { a: SetupAnswers; setA: (f: (x: SetupAnswers) => SetupAnswers) => void; fresh: boolean }) {
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">
+        One or two sentences about your own experience go into your first emails. Coverage never writes experience you
+        didn&apos;t give it: leave this blank and the email has no such sentence.
+      </p>
+      <Field label="Your background (optional)" hint={`e.g. "This summer I interned at a search fund, where I built models for two software acquisitions."`}>
+        <Textarea rows={3} value={a.pitch} onChange={(e) => setA((x) => ({ ...x, pitch: e.target.value }))} />
+      </Field>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Finance club (optional)">
+          <Input value={a.club} onChange={(e) => setA((x) => ({ ...x, club: e.target.value }))} />
+        </Field>
+        <Field label="City your school is in (optional)">
+          <Input value={a.schoolCity} onChange={(e) => setA((x) => ({ ...x, schoolCity: e.target.value }))} />
+        </Field>
+      </div>
+      {!fresh && <Note>Your email hooks and outreach rules are kept as they are. Change them in Settings → Email.</Note>}
+    </>
+  );
+}
+
+function ToolsStep() {
+  const ext = useExtension((s) => s.version);
+  const settings = useStore((s) => s.settings);
+  const google = !!settings.server?.email;
+  const ai = aiReady(settings);
+  const workbook = useStore((s) => !!s.workbook);
+  return (
+    <>
+      <p className="mb-1 text-[13px] text-muted">You can do these later from Home&apos;s checklist. The extension is the one worth doing now.</p>
+      <ToolRow
+        done={!!ext}
+        title="Add the Coverage Chrome extension (recommended)"
+        body="Finds bankers on LinkedIn from your own browser, adds people to your tracker in one click and fills job applications. Reload this tab after installing."
+        action={
+          ext ? (
+            <span className="text-[12px] text-green">Connected ({ext})</span>
+          ) : (
+            <a href={SITE.extension.chromeUrl || "/extension"} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded bg-brass-strong px-3 text-[12.5px] font-semibold text-white hover:bg-brass-hover">
+              <Puzzle className="size-3.5" /> Add to Chrome
+            </a>
+          )
+        }
+      />
+      <ToolRow
+        done={google}
+        title="Connect Google"
+        body="Gmail drafts and scheduling, replies tracked, your calendar's coffee chats. Asked once; no popups after."
+        action={
+          <Link href="/settings?tab=account" className="text-[12.5px] font-medium text-brass-ink hover:underline">
+            {google ? "Connected" : "Connect →"}
+          </Link>
+        }
+      />
+      <ToolRow
+        done={ai}
+        title="Add an AI key"
+        body="Drafts personal lines and reads replies. A free Google Gemini key works."
+        action={
+          <Link href="/settings?tab=data" className="text-[12.5px] font-medium text-brass-ink hover:underline">
+            {ai ? "Added" : "Add →"}
+          </Link>
+        }
+      />
+      <ToolRow done={workbook} title="Bring a recruiting spreadsheet (optional)" body="Already tracking people in Excel? Upload it and Coverage reads every contact. No spreadsheet is fine: start from Find people." action={<UploadButton label="Upload .xlsx" />} />
+    </>
+  );
+}
+
+function ToolRow({ done, title, body, action }: { done: boolean; title: string; body: React.ReactNode; action: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 border-b border-line py-3 last:border-b-0">
+      <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", done ? "border-green bg-green text-white" : "border-line-2")}>{done && <Check className="size-3" />}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-medium text-ink">{title}</div>
+        <div className="text-[12.5px] text-muted">{body}</div>
+      </div>
+      <div className="shrink-0">{action}</div>
+    </div>
+  );
+}

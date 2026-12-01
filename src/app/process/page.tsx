@@ -14,6 +14,7 @@ import { Button, Card, Empty, Input, Menu, Modal, PageHeader, Segmented, Select,
 import { BankDetail, NextStep } from "@/components/BankDetail";
 import { moveToColumn, setBoard, setColor, setFirmKind, setTarget, toggleStar, useBankViews, type BankView } from "@/components/useBankViews";
 import type { Cycle } from "@/lib/processTracker";
+import { cycleName, sponsorWarning } from "@/lib/onboarding";
 
 /**
  * Process tracker (owner, 2026-11-21): every bank on your list as a card on a left-to-right process (a flowchart of
@@ -37,8 +38,19 @@ function loadShow(): Show {
 export default function ProcessPage() {
   const router = useRouter();
   // Summer 2028 (junior, the one you're recruiting for) by default; 2027 programs are their own board.
-  const [cycleYear, setCycleYear] = useState<number | undefined>(undefined);
+  // With the guided setup's cycles (owner, 2026-11-30): one board per cycle, opening on your focus (or ?cycle=2027).
+  const recruiting = useStore((s) => s.settings.recruiting);
+  const [cycleYear, setCycleYear] = useState<number | undefined>(() => {
+    const q = Number(new URLSearchParams(window.location.search).get("cycle"));
+    return q > 2000 ? q : recruiting?.focus || undefined;
+  });
   const { views: all, cycle } = useBankViews(false, cycleYear);
+  const boards: [string, string][] = recruiting?.cycles.length
+    ? recruiting.cycles.map((c) => [String(c.summer), cycleName(c)])
+    : [
+        [String(cycle.target), `Summer ${cycle.target}`],
+        [String(cycle.target - 1), `Summer ${cycle.target - 1}`],
+      ];
   const [showOther, setShowOther] = useState(false);
   const otherCount = all.filter((v) => v.other && v.inCycle).length;
   const views = useMemo(() => all.filter((v) => v.inCycle && (showOther || !v.other)), [all, showOther]);
@@ -129,11 +141,8 @@ export default function ProcessPage() {
       <Card className="flex flex-wrap items-center gap-2 p-3">
         <Segmented
           value={String(cycle.cycle)}
-          onChange={(v) => setCycleYear(Number(v) === cycle.target ? undefined : Number(v))}
-          options={[
-            [String(cycle.target), `Summer ${cycle.target}`],
-            [String(cycle.target - 1), `Summer ${cycle.target - 1}`],
-          ]}
+          onChange={(v) => setCycleYear(Number(v) === cycle.target && !recruiting?.cycles.length ? undefined : Number(v))}
+          options={boards}
         />
         <Segmented
           value={show}
@@ -337,6 +346,9 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
   const router = useRouter();
   const color = healthColor(v.color);
   const app = v.app === "applied" ? "Applied" : v.app === "open" ? "Open" : v.app === "closed" ? "Closed" : "—";
+  const recruiting = useStore((s) => s.settings.recruiting);
+  const years = recruiting?.cycles.length ? recruiting.cycles.map((c) => c.summer) : [cycle.target, cycle.target - 1];
+  const noSponsor = sponsorWarning(v.r.name, recruiting);
   return (
     <li
       draggable
@@ -361,7 +373,7 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
         <button type="button" onClick={onToggle} aria-expanded={open} className="min-w-0 flex-1 text-left">
           <div className="truncate text-[13.5px] font-semibold">{v.r.name}</div>
           <div className="truncate text-[11px] opacity-75">
-            {[v.r.tier, v.health.why, v.column.set ? "placed by you" : "", v.colorSet ? "your color" : ""].filter(Boolean).join(" · ")}
+            {[noSponsor ? "may not sponsor" : "", v.r.tier, v.health.why, v.column.set ? "placed by you" : "", v.colorSet ? "your color" : ""].filter(Boolean).join(" · ")}
           </div>
         </button>
         <Menu
@@ -371,10 +383,10 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
             v.column.set && "divider",
             v.column.set && { label: "Back to automatic", icon: <Undo2 />, onClick: () => moveToColumn(v.r.key, null, cycle) },
             "divider",
-            ...[cycle.target, cycle.target - 1]
+            ...years
               .filter((y) => y !== cycle.cycle)
               .map((y) => ({ label: `Move to the Summer ${y} board`, hint: `Takes it off Summer ${cycle.cycle}`, onClick: () => (setBoard(v.r.key, y), toast.ok(`${v.r.name} → Summer ${y} board.`)) })),
-            ...[cycle.target, cycle.target - 1]
+            ...years
               .filter((y) => y !== cycle.cycle)
               .map((y) => ({ label: `Also show on Summer ${y}`, hint: "On both boards", onClick: () => (setBoard(v.r.key, "both"), toast.ok(`${v.r.name} is on both boards.`)) })),
             v.pinned && { label: "Board: back to automatic", icon: <Undo2 />, onClick: () => setBoard(v.r.key, null) },

@@ -569,6 +569,10 @@ export interface Settings {
   textLayout?: import("./textLayout").TextLayout;
   /** Your checklists on Reminders (components/Checklists.tsx). undefined = never opened (the firm list is started then). */
   checklists?: Checklist[];
+  /** Guided setup's answers (app/start, lib/onboarding.ts): your year, each recruiting cycle, work authorization. */
+  recruiting?: import("./onboarding").RecruitingProfile;
+  /** Setup / tour progress. undefined on a new, empty account = Coverage opens the setup. */
+  onboarding?: { doneAt?: string; skippedAt?: string; tourAt?: string; checklistHidden?: boolean };
   /** Gmail labels Coverage keeps in step with your tracker (lib/gmailLabels.ts; /labels). undefined = off. */
   labels?: GmailLabelSettings;
 }

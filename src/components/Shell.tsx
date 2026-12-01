@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/Link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { KeyRound, Loader2 } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -24,6 +24,8 @@ import { syncServer } from "@/lib/serverSync";
 import { setSignatureLogoSource } from "@/lib/gmail";
 import { savedSignatureLogo } from "@/lib/signatureLogo";
 import { Logo } from "./Logo";
+import { Tour } from "./Tour";
+import { ExtensionUpdateBar } from "./ExtensionUpdateBar";
 import { useBoot } from "./useBoot";
 import { useSession } from "@/lib/session";
 import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadge, linkServerAccount } from "./Account";
@@ -240,6 +242,7 @@ export function Shell({ children }: { children: ReactNode }) {
   // The demo's made-up data never goes to the extension (it would fill real forms with it).
   useExtensionBridge(ready && mode !== "demo");
   useAccountLink(mode === "account");
+  useFirstRunSetup(ready && mode === "account" && !isPublic, path);
   // The server switched to a backup model (primary hit a rate/quota limit): say so once per model.
   useEffect(() => {
     const seen = new Set<string>();
@@ -326,6 +329,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {!isPublic && <CategoryBar path={path} badge={badge} />}
       {booted && !isPublic && mode === "demo" && <DemoBar />}
       {booted && !isPublic && mode === "legacy" && <LegacyBar />}
+      {ready && !isPublic && mode !== "demo" && <ExtensionUpdateBar />}
 
       <div className="flex min-h-0 flex-1">
         {!isPublic && <SideNav path={path} badge={badge} />}
@@ -347,10 +351,24 @@ export function Shell({ children }: { children: ReactNode }) {
         </main>
       </div>
       <Toaster />
+      <Tour />
       <SignInNeededModal />
       <ConsentBanner />
     </div>
   );
+}
+
+/**
+ * A new, empty account goes to the guided setup first (owner, 2026-11-30: a friend needs onboarding). Only once per
+ * account: finishing or skipping it stamps `settings.onboarding`, and anyone with contacts or a workbook never sees it.
+ */
+function useFirstRunSetup(on: boolean, path: string) {
+  const router = useRouter();
+  const onboarding = useStore((s) => s.settings.onboarding);
+  const empty = useStore((s) => s.contacts.length === 0 && !s.workbook);
+  useEffect(() => {
+    if (on && empty && !onboarding && path !== "/start") router.replace("/start");
+  }, [on, empty, onboarding, path, router]);
 }
 
 /** Signed in: tie this browser's automatic-sending account to the user whenever it isn't yet (or was just made). */
