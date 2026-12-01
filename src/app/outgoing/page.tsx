@@ -92,7 +92,9 @@ export default function OutgoingPage() {
         title="Outgoing"
         actions={
           <>
-            <SendModeSwitch compact onAuto={() => router.push("/reminders")} />
+            <span data-tour="outgoing-mode" className="inline-flex">
+              <SendModeSwitch compact onAuto={() => router.push("/reminders")} />
+            </span>
             {coverageQueued.length > 0 && (
               <Button icon={<ArrowRightLeft className="size-4" />} loading={busy === "move"} onClick={() => void moveToGmail()} title="Cancel Coverage's queue and use Gmail's own Schedule send, same times">
                 Move {coverageQueued.length} to Gmail

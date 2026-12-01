@@ -33,6 +33,7 @@ import {
   newCycle,
   phaseOf,
   PHASE_LABEL,
+  SETUP_STEPS,
   profileFrom,
   rulesFrom,
   sponsorshipOf,
@@ -45,6 +46,9 @@ import {
 } from "@/lib/onboarding";
 import { Button, Card, Field, Input, Select, Textarea, toast } from "@/components/ui";
 import { UploadButton } from "@/components/WorkbookControls";
+import { ResumeCard } from "@/components/ResumeCard";
+import { useSession } from "@/lib/session";
+import { checkLinkedIn } from "@/lib/validate";
 import { startTour } from "@/components/Tour";
 
 /**
@@ -53,7 +57,9 @@ import { startTour } from "@/components/Tour";
  * can work in; choose firms; recommend the Chrome extension). New empty accounts land here (Shell); anyone can
  * re-run it from the profile menu → Recruiting setup. Pure logic: lib/onboarding.ts.
  */
-const STEPS = ["You", "Work authorization", "What you're recruiting for", "Firms", "Offices & timeline", "Your story", "Tools"] as const;
+const STEPS = SETUP_STEPS;
+// Step indexes (owner, 2026-11-30: resume + LinkedIn added; Connect requires Google).
+const S = { you: 0, resume: 1, auth: 2, cycles: 3, firms: 4, offices: 5, story: 6, connect: 7 } as const;
 
 function initialAnswers(): SetupAnswers {
   const s = useStore.getState().settings;
@@ -87,6 +93,10 @@ export default function StartPage() {
   const contacts = useStore((s) => s.contacts.length);
   const workbook = useStore((s) => s.workbook);
   const fresh = contacts === 0 && !workbook;
+  const resumeName = useStore((s) => s.resumeName);
+  const demo = useSession((s) => s.mode === "demo");
+  // Required to finish: Google (drafts, replies, calendar, the 9 PM text all need it). The demo can't connect anything.
+  const googleOk = useStore((s) => !!s.settings.server?.email) || demo;
   // Autosave (owner, 2026-11-30): the draft is saved on every change, so leaving (Connect Google, installing the
   // extension, a reload, another page) brings you back to the same step. ?step=N (1-based) opens a step you reached.
   const [a, setA] = useState<SetupAnswers>(() => useStore.getState().settings.onboarding?.draft?.answers ?? initialAnswers());
@@ -132,19 +142,26 @@ export default function StartPage() {
     });
 
   const next = () => {
-    if (step === 0 && !a.name.trim()) return toast.err("Add your name: it goes in your email signature.");
-    if (step === 1 || step === 0) ensureCycles();
-    if (step === 2 && !rp.cycles.length) return toast.err("Pick at least one thing you're recruiting for.");
-    if (step === 3 && rp.cycles.some((c) => !c.firms.length)) return toast.err("Pick at least one firm for each cycle.");
+    if (step === S.you && !a.name.trim()) return toast.err("Add your name: it goes in your email signature.");
+    if (step === S.you && !a.school.trim()) return toast.err("Add your school: your emails and hooks use it.");
+    if (step === S.resume) {
+      const bad = checkLinkedIn(a.linkedin, true);
+      if (bad) return toast.err(`LinkedIn: ${bad} It goes in your signature, and bankers look you up.`);
+      if (!resumeName && !demo) return toast.err("Upload your resume: it's attached to every first email.");
+    }
+    if (step <= S.auth) ensureCycles();
+    if (step === S.cycles && !rp.cycles.length) return toast.err("Pick at least one thing you're recruiting for.");
+    if (step === S.firms && rp.cycles.some((c) => !c.firms.length)) return toast.err("Pick at least one firm for each cycle.");
     setTab(0);
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
     window.scrollTo({ top: 0 });
   };
 
   const finish = () => {
+    if (!googleOk) return toast.err("Connect Google first: drafts, replies, your calendar and the 9 PM text all need it.");
     applySetup(a, fresh);
     useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, draft: undefined } }));
-    toast.ok("You're set up. Here's a quick tour.");
+    toast.ok("You're set up. Here's a quick tour, then each section's tour from Home.");
     router.push("/");
     setTimeout(() => startTour(), 400);
   };
@@ -160,20 +177,28 @@ export default function StartPage() {
           Step {step + 1} of {STEPS.length}
           {savedAt && " · Saved"}
         </span>
-        <button
-          type="button"
-          className="text-[12px] text-muted underline hover:text-ink"
-          title="Your answers are saved. Come back from the ? button in the header or Home's checklist."
-          onClick={() => {
-            saveNow(a, reached);
-            useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, skippedAt: s.onboarding?.skippedAt ?? new Date().toISOString() } }));
-            router.push("/");
-          }}
-        >
-          {fresh ? "Finish later" : "Close"}
-        </button>
+        {/* Required for a new account (owner: "not a skip for now"); an existing one can close it. */}
+        {(!fresh || demo) && (
+          <button
+            type="button"
+            className="text-[12px] text-muted underline hover:text-ink"
+            title="Your answers are saved. Come back from the ? button in the header."
+            onClick={() => {
+              saveNow(a, reached);
+              router.push("/");
+            }}
+          >
+            Close
+          </button>
+        )}
       </div>
-      <ol className="mb-3 grid grid-cols-7 gap-1" aria-label="Steps">
+      {fresh && !demo && step === 0 && (
+        <p className="mb-3 rounded bg-subtle px-3 py-2 text-[12.5px] text-ink-2">
+          About 5 minutes. Coverage needs this to work: your emails, firms and reminders are built from it. It&apos;s saved as you go, so connecting Google or installing the
+          extension brings you back to the same step.
+        </p>
+      )}
+      <ol className="mb-3 grid grid-cols-8 gap-1" aria-label="Steps">
         {STEPS.map((s, i) => (
           <li key={s}>
             <button
@@ -194,13 +219,14 @@ export default function StartPage() {
 
       <Card className="p-5">
         <h2 className="mb-1 text-[16px] font-semibold text-ink">{STEPS[step]}</h2>
-        {step === 0 && <AboutYou a={a} setA={setA} />}
-        {step === 1 && <WorkAuthStep rp={rp} setRp={setRp} />}
-        {step === 2 && <CyclesStep rp={rp} setRp={setRp} options={options} />}
-        {step === 3 && <FirmsStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} setRp={setRp} />}
-        {step === 4 && <OfficesStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} />}
-        {step === 5 && <StoryStep a={a} setA={setA} fresh={fresh} />}
-        {step === 6 && <ToolsStep save={() => saveNow(a, reached)} />}
+        {step === S.you && <AboutYou a={a} setA={setA} />}
+        {step === S.resume && <ResumeStep a={a} setA={setA} />}
+        {step === S.auth && <WorkAuthStep rp={rp} setRp={setRp} />}
+        {step === S.cycles && <CyclesStep rp={rp} setRp={setRp} options={options} />}
+        {step === S.firms && <FirmsStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} setRp={setRp} />}
+        {step === S.offices && <OfficesStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} />}
+        {step === S.story && <StoryStep a={a} setA={setA} fresh={fresh} />}
+        {step === S.connect && <ToolsStep save={() => saveNow(a, reached)} />}
       </Card>
 
       <div className="mt-3 flex items-center gap-2">
@@ -215,7 +241,7 @@ export default function StartPage() {
               Next <ArrowRight className="ml-1 size-3.5" />
             </Button>
           ) : (
-            <Button variant="primary" icon={<Check className="size-3.5" />} onClick={finish}>
+            <Button variant="primary" icon={<Check className="size-3.5" />} onClick={finish} disabled={!googleOk} title={googleOk ? undefined : "Connect Google above first"}>
               Finish and take the tour
             </Button>
           )}
@@ -326,14 +352,27 @@ function AboutYou({ a, setA }: { a: SetupAnswers; setA: (f: (x: SetupAnswers) =>
         <Field label="School email">
           <Input type="email" value={a.email} onChange={set("email")} autoComplete="email" />
         </Field>
-        <Field label="Phone (optional)">
-          <Input value={a.phone} onChange={set("phone")} autoComplete="tel" />
-        </Field>
-        <Field label="LinkedIn URL (optional)">
-          <Input value={a.linkedin} onChange={set("linkedin")} placeholder="https://www.linkedin.com/in/…" />
-        </Field>
         <Field label="Hometown (optional)" hint="Bankers from the same place are a good reason to reach out.">
           <Input value={a.hometown} onChange={set("hometown")} placeholder="Vancouver, BC" />
+        </Field>
+      </div>
+    </>
+  );
+}
+
+/** Resume + LinkedIn (owner, 2026-11-30: "have it ask for more stuff (resume, linkedin url)"): both required. */
+function ResumeStep({ a, setA }: { a: SetupAnswers; setA: (f: (x: SetupAnswers) => SetupAnswers) => void }) {
+  const bad = a.linkedin.trim() ? checkLinkedIn(a.linkedin, true) : undefined;
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">Your resume goes on every first email (never on follow-ups). Your LinkedIn goes in your signature: bankers look you up before they reply.</p>
+      <ResumeCard />
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Your LinkedIn URL" error={bad}>
+          <Input value={a.linkedin} onChange={(e) => setA((x) => ({ ...x, linkedin: e.target.value }))} placeholder="https://www.linkedin.com/in/your-name" />
+        </Field>
+        <Field label="Phone (optional)" hint="Shown in your signature; also where your 9 PM text goes.">
+          <Input value={a.phone} onChange={(e) => setA((x) => ({ ...x, phone: e.target.value }))} autoComplete="tel" placeholder="+1 425 555 0123" />
         </Field>
       </div>
     </>
@@ -623,7 +662,40 @@ function ToolsStep({ save }: { save: () => void }) {
   const linkBtn = "text-[12.5px] font-medium text-brass-ink hover:underline";
   return (
     <>
-      <p className="mb-1 text-[13px] text-muted">All optional, and all doable from here. You can also come back to them from Home&apos;s checklist.</p>
+      <p className="mb-1 text-[13px] text-muted">
+        Google is required to finish. The rest you can do here or in each section&apos;s tour after (Email sets up the AI key and a test draft; Your 9 PM text sets up WhatsApp).
+      </p>
+      <ToolRow
+        done={google}
+        title="Connect Google (required)"
+        body={
+          google
+            ? `Connected (${settings.server?.email}).`
+            : "Gmail drafts and scheduling, replies tracked, your calendar's coffee chats, the 9 PM text. Google's screen opens (if it says the app isn't verified: Advanced → Continue), then you're back on this step."
+        }
+        action={
+          google ? null : (
+            <Button
+              size="sm"
+              variant="primary"
+              loading={connecting}
+              onClick={async () => {
+                save();
+                setConnecting(true);
+                try {
+                  const { connectServer } = await import("@/lib/serverSync");
+                  await connectServer(`/start?step=${SETUP_STEPS.length}`);
+                } catch (e) {
+                  toast.err((e as Error).message);
+                  setConnecting(false);
+                }
+              }}
+            >
+              Connect
+            </Button>
+          )
+        }
+      />
       <ToolRow
         done={!!ext}
         title="Add the Coverage Chrome extension (recommended)"
@@ -643,32 +715,6 @@ function ToolsStep({ save }: { save: () => void }) {
                 Installed it? Check again
               </button>
             </div>
-          )
-        }
-      />
-      <ToolRow
-        done={google}
-        title="Connect Google"
-        body={google ? `Connected (${settings.server?.email}).` : "Gmail drafts and scheduling, replies tracked, your calendar's coffee chats. Google's screen opens, then you're back on this step."}
-        action={
-          google ? null : (
-            <Button
-              size="sm"
-              loading={connecting}
-              onClick={async () => {
-                save();
-                setConnecting(true);
-                try {
-                  const { connectServer } = await import("@/lib/serverSync");
-                  await connectServer("/start?step=7");
-                } catch (e) {
-                  toast.err((e as Error).message);
-                  setConnecting(false);
-                }
-              }}
-            >
-              Connect
-            </Button>
           )
         }
       />

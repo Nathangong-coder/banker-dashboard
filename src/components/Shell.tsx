@@ -24,7 +24,7 @@ import { syncServer } from "@/lib/serverSync";
 import { setSignatureLogoSource } from "@/lib/gmail";
 import { savedSignatureLogo } from "@/lib/signatureLogo";
 import { Logo } from "./Logo";
-import { Tour, startTour } from "./Tour";
+import { Tour, startTour, tourFromUrl } from "./Tour";
 import { HelpButton, SetupNudge } from "./HelpMenu";
 import { ExtensionUpdateBar } from "./ExtensionUpdateBar";
 import { useBoot } from "./useBoot";
@@ -244,14 +244,17 @@ export function Shell({ children }: { children: ReactNode }) {
   useExtensionBridge(ready && mode !== "demo");
   useAccountLink(mode === "account");
   useFirstRunSetup(ready && mode === "account" && !isPublic, path);
-  // ?tour=1 (the landing page's "Try the live demo"): start the tour once the page is up.
+  // ?tour=1 (the landing page's "Try the live demo") or ?tour=<id>&tstep=<n> (back from Google's screen or a reload
+  // mid-tour): start that tour there once the page is up.
   useEffect(() => {
     if (!ready || isPublic) return;
+    const want = tourFromUrl();
+    if (!want) return;
     const q = new URLSearchParams(window.location.search);
-    if (q.get("tour") !== "1") return;
     q.delete("tour");
+    q.delete("tstep");
     window.history.replaceState(null, "", window.location.pathname + (q.size ? `?${q}` : ""));
-    const t = setTimeout(startTour, 600);
+    const t = setTimeout(() => startTour(want.id, want.step), 600);
     return () => clearTimeout(t);
   }, [ready, isPublic]);
   // The server switched to a backup model (primary hit a rate/quota limit): say so once per model.
@@ -372,16 +375,18 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 /**
- * A new, empty account goes to the guided setup first (owner, 2026-11-30: a friend needs onboarding). Only once per
- * account: finishing or skipping it stamps `settings.onboarding`, and anyone with contacts or a workbook never sees it.
+ * A new, empty account goes to the guided setup first, and stays there until it's finished (owner, 2026-11-30: a friend
+ * needs onboarding; "make it required, not a skip for now"). Anyone with contacts or a workbook never sees it.
+ * Settings and the pages its steps link to stay reachable (keys, Google's return).
  */
+const SETUP_OK = ["/start", "/settings", "/extension", "/privacy", "/terms"];
 function useFirstRunSetup(on: boolean, path: string) {
   const router = useRouter();
-  const onboarding = useStore((s) => s.settings.onboarding);
+  const done = useStore((s) => !!s.settings.onboarding?.doneAt);
   const empty = useStore((s) => s.contacts.length === 0 && !s.workbook);
   useEffect(() => {
-    if (on && empty && !onboarding && path !== "/start") router.replace("/start");
-  }, [on, empty, onboarding, path, router]);
+    if (on && empty && !done && !SETUP_OK.some((p) => path === p || path.startsWith(`${p}/`))) router.replace("/start");
+  }, [on, empty, done, path, router]);
 }
 
 /** Signed in: tie this browser's automatic-sending account to the user whenever it isn't yet (or was just made). */

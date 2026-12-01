@@ -11,6 +11,9 @@ import type { EmailHook, Settings } from "./types";
  * Pure: the setup page (app/start) and `npm run check:onboarding` use it.
  */
 
+/** The guided setup's steps (app/start). Most of the setup is bundled here; each section's tour does the rest. */
+export const SETUP_STEPS = ["You", "Resume & LinkedIn", "Work authorization", "What you're recruiting for", "Firms", "Offices & timeline", "Your story", "Connect"] as const;
+
 export type SchoolYear = "freshman" | "sophomore" | "junior" | "senior" | "masters";
 export type CycleKind = "freshman" | "sophomore" | "junior" | "fulltime";
 /** Months as "YYYY-MM". Typical timing, editable: every school and firm differs. */

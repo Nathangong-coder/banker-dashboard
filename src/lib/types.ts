@@ -582,6 +582,12 @@ export interface Settings {
     /** Hid the "take the tour" / "finish setting up" reminder. */
     nudgeHidden?: boolean;
     checklistHidden?: boolean;
+    /** Section tours finished (components/Tour.tsx TOURS id → when). */
+    tours?: Record<string, string>;
+    /** Where you left each tour (index of the stop), so "Continue" picks up there. */
+    tourStep?: Record<string, number>;
+    /** The real tests the tours ask for: a draft in your own Gmail, a WhatsApp text to your phone. */
+    tests?: { draft?: string; draftId?: string; text?: string };
     /** Setup in progress, saved on every step (owner, 2026-11-30: leave and come back where you were). */
     draft?: { answers: import("./onboarding").SetupAnswers; step: number; at: string };
   };

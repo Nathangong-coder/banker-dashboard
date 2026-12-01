@@ -1,159 +1,293 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type ComponentType } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { create } from "zustand";
-import { X } from "lucide-react";
+import { Bell, Building2, Coffee, Compass, Lock, Mail, Search, X } from "lucide-react";
+import { IceCube } from "./navData";
 import { useStore } from "@/lib/store";
 import { cycleName } from "@/lib/onboarding";
 import { Button, toast } from "./ui";
+import { TourTask, useTaskDone, type TaskId } from "./TourTasks";
 
 /**
- * The guided tour (owner, 2026-11-30): a few stops over the header, each pointing at the real thing
- * (`data-tour="…"` on the category tabs, + New, profile menu). On a phone (no category bar) the cards show centered.
- * Started after setup and from the profile menu → Take the tour. Finishing / closing stamps `onboarding.tourAt`.
+ * Tours (owner, 2026-11-30: "the tour was too brief and a bit vague… explore each section… go through that part of the
+ * settings… make sure the Gmail [connection] is set… WhatsApp key and tested"). "basics" walks the header; each section
+ * tour goes page by page through that section (navigating for you), points at the real controls (`data-tour` anchors),
+ * opens the settings behind it, and has hands-on tasks (TourTasks.tsx). A required task blocks Next until it works.
+ * The page stays usable underneath (the dimming never catches clicks), so you can try things as you go.
  */
-export const useTour = create<{ step: number | null }>(() => ({ step: null }));
-export const startTour = () => useTour.setState({ step: 0 });
+export type TourId = "basics" | "email" | "texts" | "find" | "banks" | "followups" | "prep";
 
+interface Ctx {
+  cycles: string[];
+}
 interface Stop {
+  /** Go here first (in-app navigation). */
+  path?: string;
+  /** `data-tour` anchor to point at; none = a card docked on the right. */
   target?: string;
   title: string;
-  body: (ctx: { cycles: string[] }) => string;
+  body: string | ((c: Ctx) => string);
+  task?: TaskId;
+  /** Can't move on until the task is done. */
+  required?: boolean;
+}
+export interface TourDef {
+  title: string;
+  blurb: string;
+  icon: ComponentType<{ className?: string }>;
+  /** What the Home checklist asks you to try once the tour is done. */
+  test?: string;
+  stops: Stop[];
 }
 
-const STOPS: Stop[] = [
-  {
-    title: "Welcome to Coverage",
-    body: () => "A 1-minute tour of where things are. Coverage tracks every banker you reach out to, writes and schedules your emails, and tells you who to follow up with.",
+export const TOURS: Record<TourId, TourDef> = {
+  basics: {
+    title: "The basics",
+    blurb: "Where everything is, in a minute.",
+    icon: Compass,
+    stops: [
+      { path: "/", title: "Welcome to Coverage", body: "A quick look at where things are. After this, each section has its own tour (Home → Learn each section) that sets it up with you and has you try it." },
+      { path: "/", target: "cat-Home", title: "Home", body: ({ cycles }) => `Your day: what needs you tonight, your recruiting cycles${cycles.length ? ` (${cycles.join("; ")})` : ""}, and the checklist of section tours.` },
+      { target: "cat-Banks", title: "Banks", body: "Every firm you picked: one Process board per cycle, Bank coverage by office, and your spreadsheet if you have one." },
+      { target: "cat-Outreach", title: "Outreach", body: "Find bankers, find their emails, draft first emails in your words and schedule them in Gmail." },
+      { target: "cat-Follow-ups", title: "Follow-ups", body: "To-do has everything due. Cold outreach = no reply yet; Warm = people you've talked to (thank-yous, replies, check-ins)." },
+      { target: "cat-Prep", title: "Prep", body: "Your calendar's coffee chats, a brief and questions before each one, and a log of how it went." },
+      { target: "new", title: "+ New", body: "Add a person, a chat log, a reminder or a calendar invite from any page." },
+      { target: "help", title: "Lost? Press ?", body: "Replays any tour, reopens your setup (it's saved) and shows the checklist." },
+      { target: "profile", title: "Settings", body: "Profile, email settings (templates, signature, send times), keys and reminders." },
+      { path: "/", target: "learn", title: "Next: each section's tour", body: "Start with Email: it sets up Gmail, shows exactly what your emails look like, and puts a test in your drafts." },
+    ],
   },
-  {
-    target: "cat-Home",
-    title: "Home",
-    body: ({ cycles }) =>
-      `Your day: what needs you tonight, your recruiting cycles${cycles.length ? ` (${cycles.join("; ")})` : ""} with where each one is, and a setup checklist.`,
+  email: {
+    title: "Drafting & sending emails",
+    blurb: "What your emails look like, Gmail connected, a test draft.",
+    icon: Mail,
+    test: "A test email in your Gmail drafts",
+    stops: [
+      { path: "/outreach", target: "outreach-steps", title: "Outreach home: 4 steps", body: "Find people → find their emails → draft → schedule. Most days you run these four from here in a few clicks." },
+      { path: "/outreach", target: "outreach-board", title: "Banks ranked by who you're missing", body: "Darker = more people missing at that office. Open a bank to see its people, tick who to email, and Draft & schedule." },
+      { path: "/templates", title: "Your templates", body: "The first email and two follow-ups. Blanks like {{first_name}} are filled per banker; [[AI: …]] lines are written only from facts on their LinkedIn. Edit the wording here any time." },
+      { path: "/settings?tab=email&sub=writing", title: "What your emails look like", body: "Your real first email, filled for a made-up banker, in your font and signature. Change either and the preview follows.", task: "emailLook" },
+      { title: "AI key", body: "Writes the one personal line per email and reads replies. Required for drafting.", task: "ai", required: true },
+      { title: "Connect Google", body: "Drafts go straight into your Gmail, and Coverage sees replies so follow-ups stop by themselves. Required.", task: "google", required: true },
+      { title: "Try it: a test draft", body: "Put your first email in your own Gmail drafts, addressed to you with your resume, and open it. Nothing is sent.", task: "testDraft", required: true },
+      { path: "/outgoing", target: "outgoing-mode", title: "How emails go out", body: "Gmail schedules: drafts wait in Gmail's own Schedule send (the extension can press it for you). Coverage sends: Coverage's server sends at the time. Everything on its way out is listed here, with Cancel." },
+      { path: "/settings?tab=email&sub=sending", title: "When they go out", body: "Your send window (default 9–11 AM their time, Tue–Thu) and follow-up rules (6–8 days apart, then move on). Coverage never sends outside it." },
+    ],
   },
-  {
-    target: "cat-Banks",
-    title: "Banks",
-    body: ({ cycles }) =>
-      `Every firm you picked. Process has one board per cycle${cycles.length > 1 ? `, so ${cycles[0].split(" · ")[1]} firms and ${cycles[1].split(" · ")[1]} firms stay apart` : ""}: drag a firm from Watching to Networking to Applied to Offer. Bank coverage shows who you know at each office.`,
+  texts: {
+    title: "Your 9 PM text",
+    blurb: "WhatsApp set up and tested; what's in tonight's list.",
+    icon: Bell,
+    test: "A test text on your phone",
+    stops: [
+      { path: "/reminders", title: "Every night at 9 PM", body: "One WhatsApp text with tonight's list: thank-yous owed, replies you owe, follow-ups due before the next text, and your big banks' progress." },
+      { title: "Set up WhatsApp", body: "Free, through CallMeBot. Send yourself a test: the number and key are saved only once it arrives.", task: "whatsapp", required: true },
+      { title: "Connect Google", body: "The text comes from Coverage's server, so it arrives even with this tab closed. That needs Google connected.", task: "google", required: true },
+      { path: "/reminders", target: "text-builder", title: "Make the text yours", body: "Pick what's in it, how many names, which banks first. The preview is exactly what you'll get." },
+      { path: "/todo", title: "The same list, here", body: "To-do shows everything the text does, by when it's due. Tick things off and they leave tonight's text." },
+    ],
   },
-  {
-    target: "cat-Outreach",
-    title: "Outreach",
-    body: () => "Find bankers at your firms (the Chrome extension searches LinkedIn from your own browser), find their emails, draft first emails, and schedule them in Gmail.",
+  find: {
+    title: "Finding bankers",
+    blurb: "The extension, an email finder, your first search.",
+    icon: Search,
+    test: "Find people at one firm",
+    stops: [
+      { title: "Add the Chrome extension", body: "Searches LinkedIn from your own browser (nothing runs on a server) and adds people in one click. Required for Find people.", task: "extension", required: true },
+      { title: "Turn on LinkedIn people search", body: "Click the extension's icon → Options → switch on “Find people on LinkedIn”, then reload this tab. If the switch isn't there, you have the Web Store version: ask for the full build." },
+      { title: "Add an email finder", body: "Finds each banker's verified work email. Required before drafting.", task: "finder", required: true },
+      { path: "/find", title: "Find people", body: "Pick firms → who qualifies (levels, your hooks) → checks → run. The first time walks you through it; after that, “Use your last settings?”. Try one firm now." },
+      { path: "/settings?tab=email&sub=search", title: "Your search hooks", body: "School, hometown, clubs… ranked. LinkedIn is searched for people who share the top ones first." },
+    ],
   },
-  {
-    target: "cat-Follow-ups",
+  banks: {
+    title: "Banks & your cycles",
+    blurb: "One board per cycle, coverage by office.",
+    icon: Building2,
+    stops: [
+      { path: "/process", target: "process-cycles", title: "One board per cycle", body: ({ cycles }) => `Switch boards here${cycles.length > 1 ? ` (${cycles.join(" / ")})` : ""}. Each cycle keeps its own firms and steps.` },
+      { path: "/process", title: "Drag firms along", body: "Watching → Networking → Applied → First round → Superday → Offer. Coverage guesses the step from your emails and applications; drag to correct it. Star the firms you care most about." },
+      { path: "/coverage", title: "Bank coverage", body: "Each firm by office: who you know there, emailed, talked to, referral. Click a firm for why it's ranked and what to do next." },
+      { path: "/corrections", title: "Fix anything Coverage guessed", body: "Firms, tiers, offices, people's teams and addresses. Your fix always wins." },
+    ],
+  },
+  followups: {
     title: "Follow-ups",
-    body: () => "To-do lists everything due. Cold outreach = follow-ups for emails with no reply; Warm = thank-yous, replies and check-ins with people you've talked to.",
+    blurb: "To-do, cold follow-ups, warm thank-yous.",
+    icon: IceCube,
+    stops: [
+      { path: "/todo", title: "To-do", body: "Everything that needs you, by when it's due: follow-ups, thank-yous, replies, reminders, your checklists." },
+      { path: "/followups", title: "Cold outreach", body: "Emails with no reply yet. Follow-up #1 after a week, #2 a week later, then they move on by themselves. Draft & schedule them all in a few clicks." },
+      { path: "/think", title: "Warm follow-ups", body: "People who replied or talked to you: thank-yous within a day, replies you owe, a check-in when someone goes quiet." },
+    ],
   },
-  {
-    target: "cat-Prep",
-    title: "Prep",
-    body: () => "Before a coffee chat: a brief on the person and good questions. After: log how it went, and Coverage reminds you to send the thank-you.",
+  prep: {
+    title: "Coffee chats",
+    blurb: "Calendar, a brief before, a log after.",
+    icon: Coffee,
+    stops: [
+      { title: "Connect Google", body: "Your calendar's coffee chats are found by themselves, and invites go out from your calendar.", task: "google", required: true },
+      { path: "/calendar", title: "Calendar", body: "Coffee chats and info sessions. Before: Prep. After: Log how it went (it reminds you to thank them)." },
+      { path: "/prep", title: "Coffee chat prep", body: "Pick the person, press Prep me: their path, common ground, a 30-second intro and questions to ask." },
+      { path: "/log", title: "Activity log", body: "Every chat and call, graded if you want. Notes feed later emails (“I just talked to Ben on your team…”)." },
+    ],
   },
-  {
-    target: "new",
-    title: "+ New",
-    body: () => "Add a person, a chat log, a reminder or a calendar invite from anywhere.",
-  },
-  {
-    target: "help",
-    title: "Lost? Press ?",
-    body: () => "This button replays the tour, reopens your setup (it's saved, so you pick up where you left off) and shows the setup checklist.",
-  },
-  {
-    target: "profile",
-    title: "Settings",
-    body: () => "Connect Google and add your AI key in Settings. Recruiting setup changes your year, cycles and firms.",
-  },
-  {
-    title: "Start with the checklist",
-    body: () => "Home has a short checklist: add the Chrome extension, connect Google, then find your first bankers. Good luck!",
-  },
-];
+};
+export const SECTION_TOURS: TourId[] = ["email", "texts", "find", "banks", "followups", "prep"];
 
-function useRect(selector?: string, step?: number | null) {
+export const useTour = create<{ tour: TourId | null; step: number }>(() => ({ tour: null, step: 0 }));
+/** Start (or continue) a tour: from `step`, else where you left it. */
+export function startTour(id: TourId = "basics", step?: number) {
+  const saved = useStore.getState().settings.onboarding?.tourStep?.[id] ?? 0;
+  const at = step ?? (saved < TOURS[id].stops.length ? saved : 0);
+  useTour.setState({ tour: id, step: Math.max(0, Math.min(TOURS[id].stops.length - 1, at)) });
+}
+
+const pathOf = (p: string) => p.split("?")[0];
+/** The page to come back to mid-tour (Google's screen, a reload after installing the extension). */
+const resumeUrl = (id: TourId, step: number, path: string) => `${path}${path.includes("?") ? "&" : "?"}tour=${id}&tstep=${step + 1}`;
+
+function useRect(selector: string | undefined, key: string) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   useLayoutEffect(() => {
     if (!selector) return;
+    let tries = 0;
+    let scrolled = false;
     const read = () => {
       const el = document.querySelector<HTMLElement>(`[data-tour="${selector}"]`);
       const r = el?.getBoundingClientRect();
+      if (el && r && r.width > 0 && !scrolled && (r.top < 60 || r.bottom > window.innerHeight - 40)) {
+        scrolled = true;
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
       setRect(r && r.width > 0 && r.height > 0 ? r : null);
     };
+    // The page may still be loading after a navigation: look again for a few seconds.
+    const timer = setInterval(() => (++tries > 20 ? clearInterval(timer) : read()), 300);
     read();
     window.addEventListener("resize", read);
     window.addEventListener("scroll", read, true);
     return () => {
+      clearInterval(timer);
       window.removeEventListener("resize", read);
       window.removeEventListener("scroll", read, true);
     };
-  }, [selector, step]);
+  }, [selector, key]);
   return selector ? rect : null;
 }
 
 export function Tour() {
-  const step = useTour((s) => s.step);
+  const { tour, step } = useTour();
+  const router = useRouter();
+  const path = usePathname();
   const recruiting = useStore((s) => s.settings.recruiting);
-  const stop = step === null ? undefined : STOPS[step];
-  const rect = useRect(stop?.target, step);
-  // Finishing stamps `tourAt`; closing early only `tourClosedAt`, so the corner reminder and ? button keep offering it.
+  const def = tour ? TOURS[tour] : undefined;
+  const stop = def?.stops[step];
+  // The page the tour wants: navigate there when the stop says so.
+  useEffect(() => {
+    if (!stop?.path) return;
+    const query = stop.path.split("?")[1];
+    if (pathOf(stop.path) !== path || (query && !window.location.search.includes(query))) router.push(stop.path);
+  }, [stop, path, router]);
+  const rect = useRect(stop?.target, `${tour}:${step}:${path}`);
+  const done = useTaskDone(stop?.task);
+  const remember = (id: TourId, at: number) => useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, tourStep: { ...s.onboarding?.tourStep, [id]: at } } }));
+  const go = (n: number) => {
+    if (!tour) return;
+    remember(tour, n);
+    useTour.setState({ step: n });
+  };
+  // Finishing stamps the tour; closing early only remembers where you were (the checklist says "Continue").
   const end = (finished = false) => {
-    useTour.setState({ step: null });
+    if (!tour) return;
     const at = new Date().toISOString();
-    useStore.getState().setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, ...(finished ? { tourAt: at } : { tourClosedAt: at }) } }));
-    if (!finished) toast.info("Tour closed. Pick it up any time from the ? button at the top.");
+    useTour.setState({ tour: null, step: 0 });
+    useStore.getState().setSettings((s) => ({
+      ...s,
+      onboarding: {
+        ...s.onboarding,
+        ...(tour === "basics" ? (finished ? { tourAt: at } : { tourClosedAt: at }) : {}),
+        tours: finished ? { ...s.onboarding?.tours, [tour]: at } : s.onboarding?.tours,
+        tourStep: { ...s.onboarding?.tourStep, [tour]: finished ? 0 : step },
+      },
+    }));
+    if (finished && tour !== "basics" && def?.test) toast.ok(`${def.title}: done. Home's checklist has the next one.`);
+    if (!finished) toast.info("Tour paused. Continue it from Home's checklist or the ? button at the top.");
   };
   useEffect(() => {
-    if (step === null) return;
+    if (!tour) return;
     const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest("input, textarea, select")) return;
       if (e.key === "Escape") end();
-      if (e.key === "ArrowRight") useTour.setState({ step: Math.min(STOPS.length - 1, step + 1) });
-      if (e.key === "ArrowLeft") useTour.setState({ step: Math.max(0, step - 1) });
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  if (step === null || !stop) return null;
+  if (!tour || !def || !stop) return null;
   const cycles = [...(recruiting?.cycles ?? [])].sort((a, b) => (a.summer === recruiting?.focus ? -1 : b.summer === recruiting?.focus ? 1 : a.summer - b.summer)).map(cycleName);
-  const last = step === STOPS.length - 1;
+  const last = step === def.stops.length - 1;
+  const blocked = !!stop.required && !done;
   const pad = 6;
-  const W = 340;
-  const left = rect ? Math.min(Math.max(12, rect.left), window.innerWidth - W - 12) : undefined;
+  const W = stop.task ? 400 : 340;
+  // Under the target when there's room, else above it, else docked bottom-right.
+  let pos: React.CSSProperties = { right: 16, bottom: 16 };
+  if (rect && !stop.task) {
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - W - 12);
+    if (rect.bottom + pad + 230 < window.innerHeight) pos = { top: rect.bottom + pad + 10, left };
+    else if (rect.top - 240 > 0) pos = { bottom: window.innerHeight - rect.top + pad + 10, left };
+  }
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={`Tour: ${stop.title}`}>
-      {rect ? (
+    <div className="pointer-events-none fixed inset-0 z-[60]" aria-live="polite">
+      {rect && (
         <div
-          className="pointer-events-none absolute rounded-md ring-2 ring-brass-strong transition-all duration-200"
-          style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2, boxShadow: "0 0 0 9999px rgba(0,0,0,0.45)" }}
+          className="absolute rounded-md ring-2 ring-brass-strong transition-all duration-200"
+          style={{ top: rect.top - pad, left: rect.left - pad, width: rect.width + pad * 2, height: rect.height + pad * 2, boxShadow: "0 0 0 9999px rgba(0,0,0,0.35)" }}
         />
-      ) : (
-        <div className="absolute inset-0 bg-black/45" />
       )}
       <div
-        className="absolute w-[min(340px,calc(100vw-24px))] rounded-lg border border-line bg-panel p-4 text-ink shadow-[0_0_7px_rgba(0,0,0,0.14),0_5px_5px_rgba(0,0,0,0.14)]"
-        style={rect ? { top: rect.bottom + pad + 10, left } : { top: "50%", left: "50%", transform: "translate(-50%, -50%)" }}
+        role="dialog"
+        aria-label={`${def.title}: ${stop.title}`}
+        className="pointer-events-auto absolute flex max-h-[calc(100vh-32px)] flex-col rounded-lg border border-line bg-panel text-ink shadow-[0_0_7px_rgba(0,0,0,0.14),0_5px_5px_rgba(0,0,0,0.14)]"
+        style={{ width: `min(${W}px, calc(100vw - 24px))`, ...pos }}
       >
-        <div className="mb-1 flex items-start gap-2">
-          <h2 className="flex-1 text-[15px] font-semibold">{stop.title}</h2>
-          <button type="button" onClick={() => end()} aria-label="Close the tour" className="grid size-6 place-items-center rounded text-muted hover:bg-hover hover:text-ink">
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2">
+          <def.icon className="size-4 text-brass-ink" />
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-muted">{def.title}</span>
+          <span className="num text-[11.5px] text-muted">
+            {step + 1}/{def.stops.length}
+          </span>
+          <button type="button" onClick={() => end()} aria-label="Pause the tour" title="Pause (continue later from Home or ?)" className="grid size-6 place-items-center rounded text-muted hover:bg-hover hover:text-ink">
             <X className="size-3.5" />
           </button>
         </div>
-        <p className="text-[13px] text-ink-2">{stop.body({ cycles })}</p>
-        <div className="mt-3 flex items-center gap-2">
-          <span className="text-[12px] text-muted">
-            {step + 1} of {STOPS.length}
-          </span>
+        <div className="h-0.5 bg-track">
+          <div className="h-0.5 bg-brass-strong transition-[width]" style={{ width: `${((step + 1) / def.stops.length) * 100}%` }} />
+        </div>
+        <div className="min-h-0 overflow-y-auto px-4 py-3">
+          <h2 className="text-[15px] font-semibold">{stop.title}</h2>
+          <p className="mt-1 text-[13px] text-ink-2">{typeof stop.body === "function" ? stop.body({ cycles }) : stop.body}</p>
+          {stop.task && (
+            <div className="mt-3 rounded-md border border-line bg-subtle p-3">
+              <TourTask task={stop.task} resumeUrl={resumeUrl(tour, step, window.location.pathname + window.location.search)} />
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-2 border-t border-line px-4 py-2.5">
+          {blocked && (
+            <span className="inline-flex items-center gap-1 text-[11.5px] text-amber">
+              <Lock className="size-3" /> Required to go on
+            </span>
+          )}
           <div className="ml-auto flex gap-1.5">
             {step > 0 && (
-              <Button size="sm" onClick={() => useTour.setState({ step: step - 1 })}>
+              <Button size="sm" onClick={() => go(step - 1)}>
                 Back
               </Button>
             )}
-            <Button size="sm" variant="primary" onClick={() => (last ? end(true) : useTour.setState({ step: step + 1 }))}>
+            <Button size="sm" variant="primary" disabled={blocked} onClick={() => (last ? end(true) : go(step + 1))}>
               {last ? "Done" : "Next"}
             </Button>
           </div>
@@ -162,3 +296,15 @@ export function Tour() {
     </div>
   );
 }
+
+/** ?tour=<id>&tstep=<n> (back from Google's screen, a reload, the landing page's demo link): start that tour there. */
+export function tourFromUrl(): { id: TourId; step?: number } | null {
+  const q = new URLSearchParams(window.location.search);
+  const t = q.get("tour");
+  if (!t) return null;
+  const id = (t === "1" ? "basics" : t) as TourId;
+  if (!TOURS[id]) return null;
+  const n = Number(q.get("tstep"));
+  return { id, step: n > 0 ? n - 1 : undefined };
+}
+

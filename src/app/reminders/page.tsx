@@ -103,7 +103,9 @@ export default function RemindersPage() {
           </li>
         </ol>
       </Card>
-      <TextBuilder />
+      <div data-tour="text-builder">
+        <TextBuilder />
+      </div>
       <Reminders />
     </>
   );

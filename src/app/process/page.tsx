@@ -138,7 +138,7 @@ export default function ProcessPage() {
 
       <Legend />
 
-      <Card className="flex flex-wrap items-center gap-2 p-3">
+      <Card data-tour="process-cycles" className="flex flex-wrap items-center gap-2 p-3">
         <Segmented
           value={String(cycle.cycle)}
           onChange={(v) => setCycleYear(Number(v) === cycle.target && !recruiting?.cycles.length ? undefined : Number(v))}

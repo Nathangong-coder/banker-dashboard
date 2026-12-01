@@ -59,7 +59,7 @@ export function DemoBar() {
       <span>
         <b className="font-semibold">Demo</b> · made-up bankers, jobs and chats. Nothing you do here is saved.
       </span>
-      <button type="button" onClick={startTour} className="font-semibold underline underline-offset-2">
+      <button type="button" onClick={() => startTour()} className="font-semibold underline underline-offset-2">
         Take the tour
       </button>
       {user ? (

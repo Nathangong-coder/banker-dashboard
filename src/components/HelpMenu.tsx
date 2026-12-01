@@ -5,19 +5,21 @@ import { CircleHelp, Compass, ListChecks, Sparkles, X } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
+import { SETUP_STEPS } from "@/lib/onboarding";
 import { Menu } from "./ui";
-import { startTour, useTour } from "./Tour";
+import { SECTION_TOURS, TOURS, startTour, useTour } from "./Tour";
 
 /**
  * Finding the tour and setup again (owner, 2026-11-30: "some users might just skip the tour; have an easier way for them
  * to recognize and do it"): a ? button in the header (always), and a reminder pill in the corner until the tour is
  * finished and setup is done (or you hide it).
  */
-const STEP_COUNT = 7;
+const STEP_COUNT = SETUP_STEPS.length;
 
 export function HelpButton() {
   const draft = useStore((s) => s.settings.onboarding?.draft);
   const done = useStore((s) => !!s.settings.onboarding?.doneAt);
+  const tours = useStore((s) => s.settings.onboarding?.tours);
   const router = useRouter();
   // In-app navigation (a full load would wipe the demo).
   const checklist = () => {
@@ -34,7 +36,13 @@ export function HelpButton() {
         </button>
       )}
       items={[
-        { label: "Take the tour", hint: "1 minute: where everything is", icon: <Compass />, onClick: startTour },
+        { label: "Take the tour", hint: "1 minute: where everything is", icon: <Compass />, onClick: () => startTour() },
+        ...SECTION_TOURS.map((id) => {
+          const t = TOURS[id];
+          const Icon = t.icon;
+          return { label: `${tours?.[id] ? "✓ " : ""}${t.title}`, hint: t.blurb, icon: <Icon />, onClick: () => startTour(id) };
+        }),
+        "divider" as const,
         {
           label: draft && !done ? `Finish setting up (step ${draft.step + 1} of ${STEP_COUNT})` : done ? "Recruiting setup" : "Set up Coverage",
           hint: draft && !done ? "Your answers are saved" : "Your year, cycles, firms and timeline",
@@ -52,7 +60,7 @@ export function SetupNudge() {
   const path = usePathname();
   const ob = useStore((s) => s.settings.onboarding);
   const setSettings = useStore((s) => s.setSettings);
-  const touring = useTour((s) => s.step !== null);
+  const touring = useTour((s) => s.tour !== null);
   const mode = useSession((s) => s.mode);
   if (path === "/start" || touring || ob?.nudgeHidden) return null;
   const unfinished = !!ob?.draft && !ob?.doneAt;
@@ -67,7 +75,7 @@ export function SetupNudge() {
           <Sparkles className="size-3.5" /> Finish setting up · step {ob!.draft!.step + 1} of {STEP_COUNT}
         </Link>
       ) : (
-        <button type="button" onClick={startTour} className="flex items-center gap-2 rounded-full bg-brass-strong px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-brass-hover">
+        <button type="button" onClick={() => startTour()} className="flex items-center gap-2 rounded-full bg-brass-strong px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-brass-hover">
           <Compass className="size-3.5" /> {ob?.tourClosedAt ? "Finish the tour" : "Take the 1-minute tour"}
         </button>
       )}

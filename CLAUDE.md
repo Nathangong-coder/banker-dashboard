@@ -301,7 +301,18 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   tech-deal hook), `coverage.added` (`firmsToAdd`), `processCycle` (`boardsFrom`: one cycle = that board, several =
   "both"), plan desks (`desksFrom`), My info's work authorization. Process boards = the cycles (focus first,
   `?cycle=`), cards say "may not sponsor". Home: `RecruitingHome.tsx` (cycles with phase / next date, Get set up
-  checklist). `Tour.tsx` = header stops on `data-tour` anchors. **Extension version bar** (`ExtensionUpdateBar.tsx`):
+  checklist). **Round 2 (same day):** setup is required for a new empty account (`useFirstRunSetup` until
+  `onboarding.doneAt`; only /start, /settings, /extension reachable), 8 steps (`SETUP_STEPS`: + Resume & LinkedIn,
+  both required; Connect = Google required to finish), autosaved as `onboarding.draft` (resumes on its step,
+  `?step=N`). Tours (`Tour.tsx#TOURS`): `basics` (header) + section tours email / texts / find / banks / followups /
+  prep that navigate page to page, point at `data-tour` anchors (outreach-steps, outreach-board, outgoing-mode,
+  text-builder, process-cycles, learn…) and run hands-on tasks (`TourTasks.tsx`: google, emailLook, testDraft, ai,
+  extension, finder, whatsapp); a `required` task blocks Next (never in the demo). Real tests in
+  `lib/tourTests.ts`: `sendTestDraft` (your first-email template for a sample banker, to yourself, resume attached,
+  `onboarding.tests.draft`), `sendTestText` (CallMeBot via api/notify; keys saved only after it goes through).
+  `?tour=<id>&tstep=<n>` resumes a tour (Google's return, a reload); `onboarding.tours` / `tourStep` = done / where
+  you left off. Home's "Learn each section" (`GetStarted`) lists the tours and their tests; ? button
+  (`HelpMenu.tsx`) lists every tour. Landing: `ProductTour.tsx` + `?demo=1` (demo even when signed in, `useBoot`). **Extension version bar** (`ExtensionUpdateBar.tsx`):
   any page warns when the extension is older than `SITE.extension.version` (the owner's Coverage tab ran 1.20.0
   from an unpacked folder holding 1.22.0, so Gmail scheduling read as off). Extension 1.22.1: Gmail scheduling and
   open tracking share mail.google.com access (`options.js#SHARED`; turning one off no longer revokes the other).

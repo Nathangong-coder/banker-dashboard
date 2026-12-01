@@ -4,12 +4,11 @@ import { Check, Puzzle, X } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
 import { useExtension } from "@/lib/applyBridge";
-import { aiReady, hasKey } from "@/lib/keys";
 import { SITE } from "@/lib/site";
-import { PHASE_LABEL, cycleName, monthLabel, phaseOf, sponsorWarning, type RecruitingCycle } from "@/lib/onboarding";
+import { PHASE_LABEL, SETUP_STEPS, cycleName, monthLabel, phaseOf, sponsorWarning, type RecruitingCycle } from "@/lib/onboarding";
 import { cn } from "@/lib/util";
 import { Card, CardHeader } from "./ui";
-import { startTour } from "./Tour";
+import { SECTION_TOURS, TOURS, startTour, type TourDef, type TourId } from "./Tour";
 
 /**
  * Home's recruiting cards (owner, 2026-11-30): each cycle from setup kept apart (its own firms, timeline, board), the
@@ -96,28 +95,42 @@ export function GetStarted() {
   const ext = useExtension((s) => s.version);
   if (settings.onboarding?.checklistHidden) return null;
   const ob = settings.onboarding;
-  const items: { done: boolean; title: string; body: string; href: string; label: string; external?: boolean; onClick?: () => void }[] = [
+  // Owner, 2026-11-30: each section has a tour that sets it up with you, and the checklist prompts you to test it.
+  const tested: Partial<Record<TourId, boolean>> = { email: !!ob?.tests?.draft, texts: !!ob?.tests?.text, find: contacts.length > 0 };
+  const tourItem = (id: TourId) => {
+    const t = TOURS[id];
+    const finished = !!ob?.tours?.[id];
+    const at = ob?.tourStep?.[id] ?? 0;
+    const testDone = t.test ? !!tested[id] : true;
+    return {
+      done: finished && testDone,
+      title: t.title,
+      body: finished && !testDone ? `Try it: ${t.test!.toLowerCase()}.` : `${t.blurb}${t.test ? ` Then try it: ${t.test.toLowerCase()}.` : ""}`,
+      href: "#",
+      label: finished ? (testDone ? "Replay" : "Try it") : at > 0 ? `Continue (step ${at + 1})` : "Start the tour",
+      onClick: () => startTour(id, finished ? 0 : undefined),
+      icon: t.icon,
+    };
+  };
+  const items: { done: boolean; title: string; body: string; href: string; label: string; external?: boolean; onClick?: () => void; icon?: TourDef["icon"] }[] = [
     {
       done: !!ob?.doneAt,
       title: "Set up your recruiting",
-      body: ob?.draft ? `Saved at step ${ob.draft.step + 1} of 7: pick up where you left off.` : "Your year, each cycle's firms and timeline.",
+      body: ob?.draft ? `Saved at step ${ob.draft.step + 1} of ${SETUP_STEPS.length}: pick up where you left off.` : "Your year, each cycle's firms and timeline.",
       href: "/start",
       label: ob?.draft ? "Continue" : "Start",
     },
-    { done: !!ob?.tourAt, title: "Take the 1-minute tour", body: "Where everything is. Replay it any time from the ? button at the top.", href: "#", label: ob?.tourClosedAt ? "Finish it" : "Start the tour", onClick: startTour },
-    { done: !!ext, title: "Add the Chrome extension", body: "Finds bankers on LinkedIn from your browser and schedules emails in Gmail.", href: SITE.extension.chromeUrl || "/extension", label: "Add to Chrome", external: true },
-    { done: !!settings.server?.email, title: "Connect Google", body: "Gmail drafts, reply tracking and your calendar.", href: "/settings?tab=account", label: "Connect" },
-    { done: aiReady(settings), title: "Add an AI key", body: "A free Gemini key is enough to start.", href: "/settings?tab=data", label: "Add key" },
-    { done: hasKey(settings, "apollo") || hasKey(settings, "hunter"), title: "Add an email finder", body: "Apollo or Hunter (free plans) to find bankers' work emails.", href: "/settings?tab=data", label: "Add key" },
-    { done: contacts.length > 0, title: "Find your first bankers", body: "Pick firms and who qualifies; Coverage searches LinkedIn.", href: "/find", label: "Find people" },
-    { done: contacts.some((c) => c.draft || c.sentAt), title: "Draft and schedule your first emails", body: "Outreach home: find emails, draft, schedule in a few clicks.", href: "/outreach", label: "Open" },
+    { done: !!ob?.tourAt, title: "The basics", body: "Where everything is, in a minute. Replay it any time from the ? button at the top.", href: "#", label: ob?.tourClosedAt ? "Continue" : "Start the tour", onClick: () => startTour() },
+    ...SECTION_TOURS.map(tourItem),
+    { done: !!ext, title: "Add the Chrome extension", body: "Finds bankers on LinkedIn from your browser and schedules emails in Gmail. (Finding bankers sets it up with you.)", href: SITE.extension.chromeUrl || "/extension", label: "Add to Chrome", external: true },
+    { done: contacts.some((c) => c.draft || c.sentAt), title: "Draft and schedule your first real emails", body: "Outreach home: find emails, draft, schedule in a few clicks.", href: "/outreach", label: "Open" },
   ];
   const left = items.filter((i) => !i.done).length;
   if (!left) return null;
   return (
-    <Card id="get-started" className="scroll-mt-28">
+    <Card id="get-started" data-tour="learn" className="scroll-mt-28">
       <CardHeader
-        title={`Get set up · ${items.length - left} of ${items.length} done`}
+        title={`Learn each section · ${items.length - left} of ${items.length} done`}
         right={
           <button type="button" aria-label="Hide the checklist" title="Hide the checklist" onClick={() => setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, checklistHidden: true } }))} className="grid size-7 place-items-center rounded text-muted hover:bg-hover hover:text-ink">
             <X className="size-3.5" />
@@ -130,7 +143,9 @@ export function GetStarted() {
       <ul className="divide-y divide-line">
         {items.map((i) => (
           <li key={i.title} className="flex items-center gap-3 px-4 py-2.5">
-            <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", i.done ? "border-green bg-green text-white" : "border-line-2")}>{i.done && <Check className="size-3" />}</span>
+            <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border", i.done ? "border-green bg-green text-white" : "border-line-2")}>
+              {i.done ? <Check className="size-3" /> : i.icon && <i.icon className="size-3 text-muted" />}
+            </span>
             <span className="min-w-0 flex-1">
               <span className={cn("block text-[13px]", i.done ? "text-muted line-through" : "font-medium text-ink")}>{i.title}</span>
               {!i.done && <span className="block text-[12px] text-muted">{i.body}</span>}

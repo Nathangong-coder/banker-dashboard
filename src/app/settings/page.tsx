@@ -2,7 +2,7 @@
 
 import { AccountSettings, restoreBackupHere } from "@/components/Account";
 import { isFullBackup } from "@/lib/backup";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { OutreachRulesEditor } from "@/components/OutreachRules";
 import { HooksEditor } from "@/components/Hooks";
@@ -221,6 +221,11 @@ function SettingsTabs({ tab, sub, onTab }: { tab: Tab; sub: Sub; onTab: (t: Tab,
 export default function SettingsPage() {
   const { settings, setSettings, clearAll, replaceAll } = useStore();
   const [{ tab, sub }, setTabState] = useState(readTab);
+  // An in-app navigation (a tour step, a link) can render this before the address bar has the new ?tab=: read it again.
+  useEffect(() => {
+    const t = setTimeout(() => setTabState(readTab()), 0);
+    return () => clearTimeout(t);
+  }, []);
   const go = (t: Tab, s?: Sub) => {
     const next = { tab: t, sub: s ?? (t === "email" ? sub : "writing") };
     setTabState(next);

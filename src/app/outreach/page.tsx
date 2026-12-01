@@ -294,7 +294,7 @@ function Steps(p: {
     },
   ];
   return (
-    <Card className="grid grid-cols-[minmax(0,1fr)] divide-y divide-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+    <Card data-tour="outreach-steps" className="grid grid-cols-[minmax(0,1fr)] divide-y divide-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
       {cells.map((c) => (
         <div key={c.n} className="flex flex-col gap-2 px-4 py-3">
           <div className="flex items-center gap-2">
@@ -333,7 +333,7 @@ function BankTable(p: {
       </Card>
     );
   return (
-    <Card>
+    <Card data-tour="outreach-board">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <h3 className="text-[14px] font-semibold">Banks missing people</h3>
         <label className="flex items-center gap-1.5 text-[12px] text-muted">
