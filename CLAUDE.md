@@ -575,8 +575,14 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `sites/gmailSchedule.js`, Options "Let Coverage schedule my drafts in Gmail", store build gets a stub; never presses
   plain Send; recipient checked, subject too unless blank for in-thread follow-ups) via `lib/gmailScheduleRun.ts`;
   **B** connector tools `emails_to_schedule` / `confirm_scheduled` (`lib/server/scheduled.ts#readScheduled`) + plugin
-  skill `schedule-in-gmail` (Recruitify 0.3.0). Gmail selectors are in `gmailSchedule.js` SEL: **not yet checked on live
-  Gmail**.
+  skill `schedule-in-gmail` (Recruitify 0.3.0). Gmail selectors are in `gmailSchedule.js` SEL. **Checked on live Gmail
+  2026-12-01 (extension 1.22.2):** `#drafts?compose=<message id>` now opens a blank New Message and `#drafts/<thread>`
+  doesn't open a reply draft, so the worker opens Gmail search `in:drafts to:<them>` and the page clicks the row whose
+  `data-legacy-thread-id` = `gmailSchedule.threadId` (`gmailScheduleRun.ts#prepare` looks it up with `gmail.ts#draftIds`;
+  a first email's thread = its message id). The send arrow sits in a one-row `<table>`, so the draft box is the
+  `[role=dialog]` / `.M9` around it, and only a box addressed to them counts. `prepare` also re-slots waiting items whose
+  time has passed (the worker refuses past times, so they sat on "waiting"). Menus, "Pick date & time", the Date / Time
+  text boxes ("Dec 1, 2026" / "12:52 PM") and the dialog's Schedule send were checked; the final press was not.
 - **Visible cursor:** `background.js#trustedClick` draws an arrow (CDP `Runtime.evaluate`) that glides and pulses before
   every real click (test build; pointer-events none, removed after 6 s).
 - **Holiday check-ins:** Warm overview → tick → "Draft check-ins" (`lib/checkIns.ts`, `HOLIDAY_TEMPLATE` `tpl_holiday`,

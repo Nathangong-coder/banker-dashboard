@@ -1,6 +1,6 @@
 // Schedule a Gmail draft with Gmail's own Schedule send (test build; owner, 2026-11-23). Google's API can't create a
 // Schedule-send email, so the worker (background.js#scheduleInGmail) opens the draft in your Gmail tab
-// (#drafts?compose=<message id>) and runs this in the page: check the recipient (and subject when given), open
+// (#drafts/<thread id>; Gmail turns the old #drafts?compose=<message id> into a blank New Message) and runs this in the page: check the recipient (and subject when given), open
 // More send options → Schedule send → Pick date & time, type the date and time, press Schedule send, wait for Gmail's
 // "Send scheduled". It never presses Send. Clicks and typing go through the worker as real input (cov-click /
 // cov-type), which also draws the cursor you see.
@@ -55,14 +55,27 @@ export async function scheduleDraftInPage(item, when) {
   };
   const byWords = (re, root = document) => [...root.querySelectorAll(SEL.menuItem)].filter(visible).find((el) => re.test(textOf(el)) && !isPlainSend(el));
 
-  // 1. The draft's compose window (the newest one with a send-options arrow).
-  const more = await waitFor(() => [...document.querySelectorAll(SEL.moreSend)].filter(visible).pop());
-  if (!more) return { ok: false, error: "the draft didn't open (deleted or already sent?)" };
-  const compose = more.closest('[role="dialog"], form, .M9, table') || document;
-  // 2. Is it the right email?
+  // 1. The draft: a compose window (first email) or the reply box in its thread (follow-up). Checked on live Gmail
+  // 2026-12-01: the send arrow sits in a one-row <table> inside the compose dialog, so scope to the dialog / reply box
+  // (`closest` with "table" in the list stopped at that toolbar and found no recipients). Another draft left open
+  // can't be picked: only a box addressed to this person counts.
   const to = item.to.toLowerCase();
-  const chips = [...compose.querySelectorAll(SEL.recipients)].map((el) => (el.getAttribute("email") || el.getAttribute("data-hovercard-id") || el.value || el.textContent || "").toLowerCase());
-  if (!chips.some((c) => c.includes(to))) return { ok: false, error: `draft changed (it isn't to ${item.to})` };
+  // 0. The worker opened Gmail's search for drafts to them: click this draft's row (its thread; a new email's thread
+  // id is its message id). Several drafts to them and no thread id = don't guess.
+  const rows = () => [...document.querySelectorAll("tr.zA")].filter(visible);
+  const want = item.threadId || item.messageId;
+  const row = await waitFor(() => rows().find((r) => r.querySelector(`[data-legacy-thread-id="${want}"]`)) || (!item.threadId && rows().length === 1 ? rows()[0] : null), 8_000);
+  if (!row) return { ok: false, error: rows().length ? "couldn't tell which of your drafts to them it is (open it in Gmail)" : "no draft to them in Gmail (deleted or already sent?)" };
+  row.click();
+  await sleep(1500);
+  const scopeOf = (el) => el.closest('[role="dialog"]') || el.closest("form") || el.closest(".M9");
+  const chipsOf = (root) => [...root.querySelectorAll(SEL.recipients)].map((el) => (el.getAttribute("email") || el.getAttribute("data-hovercard-id") || el.value || el.textContent || "").toLowerCase());
+  const boxes = () => [...document.querySelectorAll(SEL.moreSend)].filter(visible).map((el) => ({ el, scope: scopeOf(el) })).filter((b) => b.scope);
+  if (!(await waitFor(() => boxes().length > 0))) return { ok: false, error: "the draft didn't open (deleted or already sent?)" };
+  const box = (await waitFor(() => boxes().find((b) => chipsOf(b.scope).some((c) => c.includes(to))), 4_000)) || null;
+  if (!box) return { ok: false, error: `draft changed (it isn't to ${item.to})` };
+  const more = box.el;
+  const compose = box.scope;
   if (item.subject) {
     const subj = compose.querySelector(SEL.subject)?.value ?? "";
     if (!subj.toLowerCase().includes(item.subject.toLowerCase().replace(/^re:\s*/, ""))) return { ok: false, error: "draft changed (different subject)" };

@@ -14,6 +14,7 @@ export interface HandoffItem {
   subject: string;
   draftId: string;
   messageId: string;
+  threadId?: string;
   step: number;
   /** When it should go out. */
   at: string;
@@ -28,7 +29,7 @@ export function handoffItems(contacts: Contact[]): HandoffItem[] {
     .filter((c) => c.gmailSchedule?.state === "waiting" && !c.serverSend && c.email)
     .map((c) => {
       const g = c.gmailSchedule!;
-      return { id: c.id, name: c.name, to: c.email.trim().toLowerCase(), subject: g.subject, draftId: g.draftId, messageId: g.messageId, step: g.step, at: g.at };
+      return { id: c.id, name: c.name, to: c.email.trim().toLowerCase(), subject: g.subject, draftId: g.draftId, messageId: g.messageId, threadId: g.threadId, step: g.step, at: g.at };
     })
     .sort((a, b) => a.at.localeCompare(b.at));
 }

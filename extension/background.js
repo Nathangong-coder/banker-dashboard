@@ -1287,7 +1287,8 @@ function cleanJobs(raw) {
 function cleanSchedule(raw) {
   return (Array.isArray(raw) ? raw : []).slice(0, 50).flatMap((i) => {
     if (!i || typeof i !== "object" || !ID.test(String(i.id)) || !/^[0-9a-f]{6,24}$/i.test(String(i.messageId)) || !/^[^\s@]+@[^\s@]+$/.test(String(i.to)) || Number.isNaN(Date.parse(i.at))) return [];
-    return [{ id: String(i.id), to: String(i.to).slice(0, 320), subject: String(i.subject ?? "").slice(0, 300), messageId: String(i.messageId), at: String(i.at) }];
+    const threadId = /^[0-9a-f]{6,24}$/i.test(String(i.threadId ?? "")) ? String(i.threadId) : undefined;
+    return [{ id: String(i.id), to: String(i.to).slice(0, 320), subject: String(i.subject ?? "").slice(0, 300), messageId: String(i.messageId), threadId, at: String(i.at) }];
   });
 }
 async function scheduleInGmail(items) {
@@ -1311,7 +1312,12 @@ async function scheduleInGmail(items) {
       }
       // Gmail's picker takes your browser's local time ("Nov 24, 2026" / "9:07 AM").
       const when = { date: d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), time: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) };
-      await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#drafts?compose=${it.messageId}` });
+      // Gmail search "in:drafts to:<them>", then the page script clicks the row of this draft's thread. Checked on
+      // live Gmail 2026-12-01: #drafts?compose=<message id> now opens a blank New Message, and #drafts/<thread id>
+      // opens a new-email draft but not a reply in its thread. Through #drafts first so the hash always changes.
+      await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#drafts` });
+      await sleep(1200);
+      await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#search/${encodeURIComponent(`in:drafts to:${it.to}`).replace(/%20/g, "+")}` });
       await sleep(2500);
       const [{ result }] = await chrome.scripting
         .executeScript({ target: { tabId }, func: scheduleDraftInPage, args: [it, when] })

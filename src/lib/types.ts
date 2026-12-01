@@ -746,9 +746,11 @@ export const EMAIL_FONTS = {
 export type EmailFont = keyof typeof EMAIL_FONTS;
 
 export interface GmailSchedule {
-  /** Gmail draft id and its message id (the draft link is #drafts?compose=<messageId>). */
+  /** Gmail draft id and its message id. */
   draftId: string;
   messageId: string;
+  /** The draft's thread (the extension opens #drafts/<threadId>); filled in when the extension is asked to schedule it. */
+  threadId?: string;
   subject: string;
   /** 0 = first email, n = follow-up #n, -1 = a check-in. */
   step: number;
