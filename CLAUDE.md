@@ -583,6 +583,15 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `[role=dialog]` / `.M9` around it, and only a box addressed to them counts. `prepare` also re-slots waiting items whose
   time has passed (the worker refuses past times, so they sat on "waiting"). Menus, "Pick date & time", the Date / Time
   text boxes ("Dec 1, 2026" / "12:52 PM") and the dialog's Schedule send were checked; the final press was not.
+  **1.22.3 (owner, 2026-12-01: "don't change my browser, create a new tab"; "it opens Gmail but doesn't schedule"):**
+  the worker opens Gmail in its own unfocused window (closed after; focused only if Gmail reports hidden, then your
+  window gets focus back) and attaches the debugger BEFORE the page measures anything: lazily attached, Chrome's
+  "started debugging" bar shrank the page after the send arrow was measured and the bottom-anchored compose window
+  moved out from under the click. Each click is checked for its effect and retried (re-measured, then dispatched
+  pointer + mouse events, which Gmail's menus accept); the typed date / time is read back before Schedule send;
+  success = the `[role=alert]` "Send scheduled for …". The whole page script was run on live Gmail (throwaway draft,
+  cancelled + deleted). Failed items show on Outgoing with the reason + Try again (they used to vanish), and
+  `confirmHandoff` confirms a failed one you then scheduled yourself.
 - **Visible cursor:** `background.js#trustedClick` draws an arrow (CDP `Runtime.evaluate`) that glides and pulses before
   every real click (test build; pointer-events none, removed after 6 s).
 - **Holiday check-ins:** Warm overview → tick → "Draft check-ins" (`lib/checkIns.ts`, `HOLIDAY_TEMPLATE` `tpl_holiday`,
