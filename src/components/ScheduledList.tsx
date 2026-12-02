@@ -27,6 +27,16 @@ export function ScheduledList() {
   const [busy, setBusy] = useState<"refresh" | "gmail" | null>(null);
   const rows = useMemo(() => scheduledRows(gmail, contacts), [gmail, contacts]);
   const waiting = useMemo(() => handoffItems(contacts), [contacts]);
+  // Ones the extension couldn't schedule (owner, 2026-12-01: "it opens Gmail but doesn't actually schedule anything"):
+  // they used to drop off this list, so the reason was never seen.
+  const failed = useMemo(() => contacts.filter((c) => c.gmailSchedule?.state === "failed" && !c.serverSend), [contacts]);
+  const retry = async (id: string) => {
+    const st = useStore.getState();
+    const c = st.contacts.find((x) => x.id === id);
+    if (!c?.gmailSchedule) return;
+    st.updateContacts([{ id, patch: { gmailSchedule: { ...c.gmailSchedule, state: "waiting", error: undefined, updatedAt: new Date().toISOString() } } }]);
+    if (canSchedule) await toGmail();
+  };
 
   const refresh = async () => {
     setBusy("refresh");
@@ -76,6 +86,7 @@ export function ScheduledList() {
           <h3 className="text-[14px] font-semibold">Scheduled</h3>
           <p className="text-[12px] text-muted">
             {rows.length} going out{waiting.length ? ` · ${waiting.length} waiting to be scheduled in Gmail` : ""}
+            {failed.length ? ` · ${failed.length} couldn't be scheduled` : ""}
             {checkedAt ? ` · Gmail read ${new Date(checkedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}
           </p>
         </div>
@@ -99,8 +110,25 @@ export function ScheduledList() {
             ))}
         </div>
       </div>
-      {rows.length || waiting.length ? (
+      {rows.length || waiting.length || failed.length ? (
         <div className="divide-y divide-line text-[13px]">
+          {failed.map((c) => (
+            <div key={`f:${c.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+              <span className="num w-36 shrink-0 text-ink-2">{when(c.gmailSchedule!.at)}</span>
+              <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+                {c.name}
+              </Link>
+              <span className="min-w-0 flex-1 truncate text-red" title={c.gmailSchedule!.error}>
+                Not scheduled: {c.gmailSchedule!.error ?? "unknown error"}
+              </span>
+              <button type="button" disabled={busy !== null} onClick={() => void retry(c.id)} className="text-[12px] font-medium text-brass-ink hover:underline disabled:opacity-50">
+                Try again
+              </button>
+              <button type="button" onClick={() => void cancel("waiting", c.id)} className="text-[12px] font-medium text-red hover:underline">
+                Cancel
+              </button>
+            </div>
+          ))}
           {waiting.map((w) => (
             <div key={`w:${w.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
               <span className="num w-36 shrink-0 text-ink-2">{when(w.at)}</span>

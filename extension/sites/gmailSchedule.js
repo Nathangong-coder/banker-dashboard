@@ -1,14 +1,16 @@
 // Schedule a Gmail draft with Gmail's own Schedule send (test build; owner, 2026-11-23). Google's API can't create a
-// Schedule-send email, so the worker (background.js#scheduleInGmail) opens the draft in your Gmail tab
-// (#drafts/<thread id>; Gmail turns the old #drafts?compose=<message id> into a blank New Message) and runs this in the page: check the recipient (and subject when given), open
-// More send options → Schedule send → Pick date & time, type the date and time, press Schedule send, wait for Gmail's
-// "Send scheduled". It never presses Send. Clicks and typing go through the worker as real input (cov-click /
-// cov-type), which also draws the cursor you see.
+// Schedule-send email, so the worker (background.js#scheduleInGmail) opens Gmail in a window of its own, searches
+// `in:drafts to:<them>`, and runs this in the page: open the draft's row, check the recipient (and subject when
+// given), open More send options → Schedule send → Pick date & time, type the date and time, check Gmail read them,
+// press Schedule send, wait for Gmail's "Send scheduled for …". It never presses Send. Clicks and typing go through the
+// worker as real input (cov-click / cov-type, which also draws the cursor you see); every click is checked for its
+// effect and retried, last by dispatched pointer + mouse events (Gmail's menus answer those too, checked 2026-12-01).
 // Self-contained (passed to chrome.scripting.executeScript as `func`): no imports, no outer variables.
 
 export async function scheduleDraftInPage(item, when) {
-  // Every Gmail selector / word in one place. Written 2026-11-23 from Gmail's markup; check on live Gmail first.
+  // Every Gmail selector / word in one place (checked on live Gmail 2026-12-01).
   const SEL = {
+    rows: "tr.zA",
     moreSend: '[role="button"][aria-label="More send options"], [role="button"][data-tooltip="More send options"]',
     send: '[role="button"][data-tooltip^="Send"]',
     subject: 'input[name="subjectbox"]',
@@ -19,6 +21,7 @@ export async function scheduleDraftInPage(item, when) {
   };
   const sleep = (ms) => chrome.runtime.sendMessage({ type: "cov-sleep", ms }).catch(() => new Promise((r) => setTimeout(r, ms)));
   const visible = (el) => {
+    if (!el?.isConnected) return false;
     const r = el.getBoundingClientRect();
     return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== "hidden";
   };
@@ -33,72 +36,94 @@ export async function scheduleDraftInPage(item, when) {
   const textOf = (el) => (el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim();
   // Never "Send" by itself: only controls whose words say schedule / pick / date.
   const isPlainSend = (el) => /^send(\s*\(.*\))?$/i.test(textOf(el)) || (el.matches(SEL.send) && !/schedule/i.test(textOf(el)));
-  const click = async (el) => {
-    if (isPlainSend(el)) throw new Error("refused to press Send");
-    el.scrollIntoView({ block: "center" });
+  /** A person's click in the page's own events: Gmail's menus act on the whole pointer + mouse sequence. */
+  const dispatchClick = (el) => {
     const r = el.getBoundingClientRect();
-    const real = window.top === window && (await chrome.runtime.sendMessage({ type: "cov-click", x: r.left + r.width / 2, y: r.top + r.height / 2 }).catch(() => false)) === true;
-    if (!real) for (const type of ["mousedown", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
-    await sleep(500);
+    const at = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    for (const type of ["pointerover", "mouseover", "pointermove", "mousemove", "pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+      el.dispatchEvent(type.startsWith("pointer") ? new PointerEvent(type, { ...at, pointerType: "mouse", isPrimary: true }) : new MouseEvent(type, at));
+  };
+  const realClick = async (el) => {
+    el.scrollIntoView({ block: "center" });
+    // Measured right before the click (the page can move: Chrome's debugging bar, Gmail re-laying out).
+    const r = el.getBoundingClientRect();
+    return window.top === window && (await chrome.runtime.sendMessage({ type: "cov-click", x: r.left + r.width / 2, y: r.top + r.height / 2 }).catch(() => false)) === true;
+  };
+  /**
+   * Click `el` until `after()` finds what the click should open: a real click, then a re-measured real click, then
+   * dispatched events. Stops as soon as `el` is gone (the click worked and Gmail closed it) or `after()` answers.
+   */
+  const press = async (el, after, ms = 4_000) => {
+    if (isPlainSend(el)) throw new Error("refused to press Send");
+    for (const how of ["real", "real", "dispatch"]) {
+      const target = visible(el) ? el : null;
+      if (!target) break;
+      if (how === "dispatch" || !(await realClick(target))) dispatchClick(target);
+      const got = await waitFor(after, ms);
+      if (got) return got;
+    }
+    return after();
   };
   const type = async (input, text) => {
     input.focus();
     input.select?.();
     const real = window.top === window && (await chrome.runtime.sendMessage({ type: "cov-type", text }).catch(() => false)) === true;
-    if (!real) {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-      set.call(input, text);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!real || input.value.trim() !== text) {
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text);
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    await sleep(250);
+    await sleep(300);
   };
   const byWords = (re, root = document) => [...root.querySelectorAll(SEL.menuItem)].filter(visible).find((el) => re.test(textOf(el)) && !isPlainSend(el));
+  const fail = (step, error) => ({ ok: false, step, error });
 
-  // 1. The draft: a compose window (first email) or the reply box in its thread (follow-up). Checked on live Gmail
-  // 2026-12-01: the send arrow sits in a one-row <table> inside the compose dialog, so scope to the dialog / reply box
-  // (`closest` with "table" in the list stopped at that toolbar and found no recipients). Another draft left open
-  // can't be picked: only a box addressed to this person counts.
+  // 1. The worker opened Gmail's search for drafts to them: open this draft's row (its thread; a new email's thread id
+  // is its message id). Several drafts to them and no thread id = don't guess.
   const to = item.to.toLowerCase();
-  // 0. The worker opened Gmail's search for drafts to them: click this draft's row (its thread; a new email's thread
-  // id is its message id). Several drafts to them and no thread id = don't guess.
-  const rows = () => [...document.querySelectorAll("tr.zA")].filter(visible);
+  const rows = () => [...document.querySelectorAll(SEL.rows)].filter(visible);
   const want = item.threadId || item.messageId;
-  const row = await waitFor(() => rows().find((r) => r.querySelector(`[data-legacy-thread-id="${want}"]`)) || (!item.threadId && rows().length === 1 ? rows()[0] : null), 8_000);
-  if (!row) return { ok: false, error: rows().length ? "couldn't tell which of your drafts to them it is (open it in Gmail)" : "no draft to them in Gmail (deleted or already sent?)" };
-  row.click();
-  await sleep(1500);
+  const row = await waitFor(() => rows().find((r) => r.querySelector(`[data-legacy-thread-id="${want}"]`)) || (!item.threadId && rows().length === 1 ? rows()[0] : null), 10_000);
+  if (!row) return fail("find", rows().length ? "couldn't tell which of your drafts to them it is (open it in Gmail)" : "no draft to them in Gmail (deleted or already sent?)");
+
+  // 2. The draft: a compose window (first email) or the reply box in its thread (follow-up). The send arrow sits in a
+  // one-row <table>, so the draft box is the dialog / form / reply box around it; another draft left open can't be
+  // picked: only a box addressed to this person counts.
   const scopeOf = (el) => el.closest('[role="dialog"]') || el.closest("form") || el.closest(".M9");
   const chipsOf = (root) => [...root.querySelectorAll(SEL.recipients)].map((el) => (el.getAttribute("email") || el.getAttribute("data-hovercard-id") || el.value || el.textContent || "").toLowerCase());
-  const boxes = () => [...document.querySelectorAll(SEL.moreSend)].filter(visible).map((el) => ({ el, scope: scopeOf(el) })).filter((b) => b.scope);
-  if (!(await waitFor(() => boxes().length > 0))) return { ok: false, error: "the draft didn't open (deleted or already sent?)" };
-  const box = (await waitFor(() => boxes().find((b) => chipsOf(b.scope).some((c) => c.includes(to))), 4_000)) || null;
-  if (!box) return { ok: false, error: `draft changed (it isn't to ${item.to})` };
-  const more = box.el;
-  const compose = box.scope;
+  const boxFor = () => [...document.querySelectorAll(SEL.moreSend)].filter(visible).map((el) => ({ el, scope: scopeOf(el) })).find((b) => b.scope && chipsOf(b.scope).some((c) => c.includes(to)));
+  row.click();
+  const box = (await waitFor(boxFor, 8_000)) || (await press(row, boxFor, 8_000));
+  if (!box) return fail("open", "the draft didn't open (deleted or already sent?)");
   if (item.subject) {
-    const subj = compose.querySelector(SEL.subject)?.value ?? "";
-    if (!subj.toLowerCase().includes(item.subject.toLowerCase().replace(/^re:\s*/, ""))) return { ok: false, error: "draft changed (different subject)" };
+    const subj = box.scope.querySelector(SEL.subject)?.value ?? "";
+    if (subj && !subj.toLowerCase().includes(item.subject.toLowerCase().replace(/^re:\s*/, ""))) return fail("check", "draft changed (different subject)");
   }
+
   // 3. More send options → Schedule send → Pick date & time.
-  await click(more);
-  const sched = await waitFor(() => byWords(/^schedule send$/i), 5_000);
-  if (!sched) return { ok: false, error: "Gmail's Schedule send option wasn't there" };
-  await click(sched);
-  const pick = await waitFor(() => byWords(/pick date (&|and) time/i), 5_000);
-  if (!pick) return { ok: false, error: "Gmail's \"Pick date & time\" wasn't there" };
-  await click(pick);
-  // 4. Date and time, then the dialog's Schedule send.
-  const date = await waitFor(() => [...document.querySelectorAll(SEL.dateInput)].filter(visible).pop(), 5_000);
+  const sched = await press(box.el, () => byWords(/^schedule send$/i));
+  if (!sched) return fail("menu", "the arrow next to Send didn't open Gmail's menu");
+  const pick = await press(sched, () => byWords(/pick date (&|and) time/i));
+  if (!pick) return fail("schedule", "Gmail's \"Pick date & time\" wasn't there");
+  const dateBox = () => [...document.querySelectorAll(SEL.dateInput)].filter(visible).pop();
+  const date = await press(pick, dateBox);
   const time = [...document.querySelectorAll(SEL.timeInput)].filter(visible).pop();
-  if (!date || !time) return { ok: false, error: "the date / time boxes weren't there" };
+  if (!date || !time) return fail("picker", "the date / time boxes weren't there");
+
+  // 4. Date and time; check Gmail read them as that moment before pressing anything.
   await type(date, when.date);
   await type(time, when.time);
+  date.focus();
+  await sleep(300);
+  const read = Date.parse(`${date.value} ${time.value}`.replace(/[  ]/g, " "));
+  if (!Number.isFinite(read) || Math.abs(read - when.ms) > 60_000) return fail("time", `Gmail's date / time boxes say "${date.value} ${time.value}", not ${when.date} ${when.time}`);
   const dialog = date.closest('[role="dialog"], [role="alertdialog"]') || document;
   const go = byWords(/^schedule send$/i, dialog);
-  if (!go) return { ok: false, error: "the dialog's Schedule send button wasn't there" };
-  await click(go);
-  // 5. Gmail confirms ("Send scheduled for …"); the compose window closes.
-  const done = await waitFor(() => /send scheduled|scheduled for/i.test(document.body.innerText.slice(-4000) + ([...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent).join(" "))), 10_000);
-  return done ? { ok: true } : { ok: false, error: "no \"Send scheduled\" from Gmail (check the draft)" };
+  if (!go) return fail("confirm", "the dialog's Schedule send button wasn't there");
+
+  // 5. Gmail confirms in its message bar ("Send scheduled for Tue, Dec 8, 9:54 AM  Undo  View message").
+  const confirmed = () => [...document.querySelectorAll('[role="alert"]')].some((a) => /send scheduled/i.test(a.textContent || "")) || null;
+  const done = await press(go, confirmed, 8_000);
+  return done ? { ok: true } : fail("confirm", "no \"Send scheduled\" from Gmail (check the draft)");
 }

@@ -1296,14 +1296,34 @@ async function scheduleInGmail(items) {
   if (!(await chrome.permissions.contains({ origins: [`${GMAIL_ORIGIN}/*`] }).catch(() => false)))
     throw new Error("Turn on “Schedule emails in Gmail” in the Coverage extension's Options (it asks for access to Gmail), then try again.");
   if (typeof scheduleDraftInPage !== "function") throw new Error("This copy of the extension can't schedule in Gmail (store build).");
-  const [existing] = await chrome.tabs.query({ url: `${GMAIL_ORIGIN}/mail/u/0/*` });
-  const tab = existing ?? (await chrome.tabs.create({ url: `${GMAIL_ORIGIN}/mail/u/0/#drafts`, active: true }));
-  const tabId = tab.id;
-  await chrome.tabs.update(tabId, { active: true });
-  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-  if (!existing) await loadedWithin(tabId, 30_000);
+  // Gmail in a window of its own, opened behind yours and closed when done (owner, 2026-12-01: "I don't want it to
+  // change my browser, just create a new tab and have it do it itself"). It used to take over your Gmail tab.
+  const yours = await chrome.windows.getLastFocused().catch(() => null);
+  const win = await chrome.windows.create({ url: `${GMAIL_ORIGIN}/mail/u/0/#drafts`, focused: false, state: "normal", width: 1280, height: 900 });
+  const tabId = win.tabs?.[0]?.id ?? (await chrome.tabs.query({ windowId: win.id }))[0]?.id;
+  if (!tabId) throw new Error("Couldn't open a Gmail window.");
+  await chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {});
+  let focusedIt = false;
   const results = [];
   try {
+    await loadedWithin(tabId, 30_000);
+    // Real input attaches Chrome's debugger, whose "Coverage started debugging this browser" bar shrinks the page when
+    // it appears. Attached lazily on the first click, it appeared AFTER the page had measured the send arrow, and
+    // Gmail's compose window (anchored to the bottom) moved up under the click, so More send options was never opened
+    // (owner, 2026-12-01: "it opens Gmail but doesn't actually schedule anything"). Attach first, let Gmail re-lay
+    // out, and have Gmail act as if it had focus (its menus close on blur).
+    if (canDebug()) {
+      await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+      await sleep(1200);
+    }
+    // A window fully behind yours can count as hidden, and Gmail doesn't draw its menus then: bring it forward for the
+    // run (your window gets focus back at the end).
+    const [{ result: shown } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: () => document.visibilityState }).catch(() => []);
+    if (shown !== "visible") {
+      await chrome.windows.update(win.id, { focused: true }).catch(() => {});
+      focusedIt = true;
+      await sleep(800);
+    }
     for (const it of items) {
       const d = new Date(it.at);
       if (d.getTime() < Date.now() + 2 * 60_000) {
@@ -1311,7 +1331,13 @@ async function scheduleInGmail(items) {
         continue;
       }
       // Gmail's picker takes your browser's local time ("Nov 24, 2026" / "9:07 AM").
-      const when = { date: d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), time: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) };
+      // Plain spaces: some ICU versions put a narrow no-break space before AM / PM, which Gmail's box may not read.
+      const plain = (s) => s.replace(/[  ]/g, " ");
+      const when = {
+        date: plain(d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })),
+        time: plain(d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })),
+        ms: d.getTime(),
+      };
       // Gmail search "in:drafts to:<them>", then the page script clicks the row of this draft's thread. Checked on
       // live Gmail 2026-12-01: #drafts?compose=<message id> now opens a blank New Message, and #drafts/<thread id>
       // opens a new-email draft but not a reply in its thread. Through #drafts first so the hash always changes.
@@ -1327,6 +1353,8 @@ async function scheduleInGmail(items) {
     }
   } finally {
     await detachDebugger(tabId);
+    await chrome.windows.remove(win.id).catch(() => {});
+    if (focusedIt && yours?.id) await chrome.windows.update(yours.id, { focused: true }).catch(() => {});
   }
   return { results };
 }

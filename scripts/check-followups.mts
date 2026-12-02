@@ -119,6 +119,9 @@ check("10 minutes off → not confirmed", confirmHandoff([waitingJane], [far]).l
 check("an alias address confirms too", confirmHandoff([waitingJane], [{ ...near, to: ["jpark@gs.com"] }]).length === 1);
 const gone = confirmHandoff([{ ...jane, gmailSchedule: hs("scheduled") }], []);
 check("confirmed, then gone from Gmail before its time → back to waiting", gone.length === 1 && gone[0].patch.gmailSchedule?.state === "waiting", gone);
+const fixed = confirmHandoff([{ ...jane, gmailSchedule: hs("failed") }], [near]);
+check("the extension failed, then you scheduled it in Gmail → confirmed", fixed.length === 1 && fixed[0].patch.gmailSchedule?.state === "scheduled", fixed);
+check("failed and not in Gmail → stays failed", confirmHandoff([{ ...jane, gmailSchedule: hs("failed") }], []).length === 0);
 check("confirmed and its time passed (it went out) → left alone", confirmHandoff([{ ...jane, gmailSchedule: hs("scheduled", at(-2)) }], []).length === 0);
 
 /* ---- Final review: a draft waiting on the Gmail list counts as handled ---- */

@@ -47,9 +47,10 @@ export function confirmHandoff(contacts: Contact[], items: GmailScheduledItem[],
   const stamp = new Date(now).toISOString();
   for (const c of contacts) {
     const g = c.gmailSchedule;
-    if (!g || g.state === "failed") continue;
+    if (!g) continue;
     const there = inGmail(c, g.at, items);
-    if (g.state === "waiting" && there) out.push({ id: c.id, patch: { gmailSchedule: { ...g, state: "scheduled", error: undefined, updatedAt: stamp }, scheduledAt: g.at } });
+    // A failed one you then scheduled in Gmail yourself counts too.
+    if ((g.state === "waiting" || g.state === "failed") && there) out.push({ id: c.id, patch: { gmailSchedule: { ...g, state: "scheduled", error: undefined, updatedAt: stamp }, scheduledAt: g.at } });
     else if (g.state === "scheduled" && !there && Date.parse(g.at) > now) out.push({ id: c.id, patch: { gmailSchedule: { ...g, state: "waiting", updatedAt: stamp } } });
   }
   return out;
