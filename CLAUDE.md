@@ -599,6 +599,23 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **9 PM text:** Reminders page syncs on open (its "Last sent / Last text" only exist after a sync in that tab, so they
   read "never"); header Sync ▾ → "Update tonight's text". The plan still only reaches the server from an open tab.
 
+## Editing people, the VP override, finding settings (owner, 2026-12-01; `check:followups`)
+
+- **Edit anywhere:** `lib/contactEdit.ts#editPatch` = the one set of hand-edit rules (only changed fields; office / team
+  / email you set = `manual` sources; a status change dates sent / replied and adds history), used by ContactModal and
+  the person page. Person page fields are `components/InlineEdit.tsx` (click the value or its pencil; Enter / leaving
+  saves, Esc cancels) + an Edit button. `components/EditContact.tsx#openContactEditor(id)` opens the full editor from
+  anywhere (host mounted in Shell); `EditContactButton` = the pencil next to names on the bank page, Bank coverage,
+  cold overview, follow-up calendar, Outreach, To-do, Outgoing / Scheduled, hand-off panel, Find people.
+- **VP override:** `contact.seniorOk` (person page "Email them anyway", or the error toast's button) and
+  `OutreachRules.allowSenior` (Settings → Outreach rules `#senior`) make `seniority.ts#vpPlusWarning` return a tie, so
+  every VP+ check (drafts, Gmail, scheduling, queueSends, Find's `seniorSkipReason`) lets them through, still warned.
+- **Toasts carry actions** (`ui.tsx#toast.err(text, actions)`); errors / notes that name a place ("Settings → Outreach
+  rules", "Email drafts", "Find people"…) get a link button automatically (`placeLinks`). Settings follows `?tab=` /
+  `#section` changes while open. Header has a Settings gear; global search also matches page hints and
+  `navData.ts#SETTINGS_INDEX` ("VP", "signature", "send window"…). Applications moved from the profile menu to the
+  bar; the profile menu gained "Chrome extension". Don't run prettier with defaults here (80 cols); the repo is ~220.
+
 ## Outreach home, LinkedIn people search, Email settings (owner, 2026-11-27; `check:outreachhome`, extension 1.21.0)
 
 - **Why:** "within 3–4 clicks draft & schedule send emails, within 2 schedule generic follow-ups, very easy to check

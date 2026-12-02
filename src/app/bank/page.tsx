@@ -15,6 +15,7 @@ import { cn } from "@/lib/util";
 import { careersFor, hostOf } from "@/lib/firmProfile";
 import { FirmEditor, fetchFirmInfo, saveFirm } from "@/components/FirmEditor";
 import { openedLabel } from "@/lib/applied";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * A bank (docs/DESIGN.md L-2): highlights + the Process tracker's steps as a Path (one click sets the step), the people
@@ -200,9 +201,9 @@ function Bank() {
               <ul className="grid gap-1.5 text-[13px]">
                 {talked.map(({ c, n, q }) => (
                   <li key={c.id} className="flex items-baseline justify-between gap-2">
-                    <Link href={`/person?id=${enc(c.id)}`} className="truncate text-brass-ink hover:underline">
+                    <><Link href={`/person?id=${enc(c.id)}`} className="truncate text-brass-ink hover:underline">
                       {c.name}
-                    </Link>
+                    </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                     <span className="shrink-0 text-[12px] text-muted">
                       {n} chat{n === 1 ? "" : "s"}
                       {q > 0 && <span className="text-amber"> +{q} to confirm</span>}
@@ -220,9 +221,9 @@ function Bank() {
               <ul className="grid gap-1.5 text-[13px]">
                 {checks.map(({ c, r }) => (
                   <li key={`${c.id}|${r.day}`}>
-                    <Link href={`/person?id=${enc(c.id)}`} className="text-brass-ink hover:underline">
+                    <><Link href={`/person?id=${enc(c.id)}`} className="text-brass-ink hover:underline">
                       {c.name}
-                    </Link>
+                    </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                     <span className="text-muted"> · {new Date(`${r.day}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
                     <div className="text-[12px] text-muted">{r.why}</div>
                   </li>

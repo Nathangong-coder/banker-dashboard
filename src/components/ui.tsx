@@ -451,42 +451,102 @@ export function Kpi({ label, value, sub, tone }: { label: string; value: ReactNo
 }
 
 /* ---------------- toasts ---------------- */
-type Toast = { id: number; kind: "ok" | "err" | "info"; text: string };
-export const useToasts = create<{ list: Toast[]; push: (kind: Toast["kind"], text: string) => void; drop: (id: number) => void }>(
-  (set, get) => ({
-    list: [],
-    push: (kind, text) => {
-      const id = Date.now() + Math.random();
-      set({ list: [...get().list, { id, kind, text }] });
-      setTimeout(() => get().drop(id), kind === "err" ? 8000 : 4500);
-    },
-    drop: (id) => set({ list: get().list.filter((t) => t.id !== id) }),
-  }),
-);
+/**
+ * A button on a toast (owner, 2026-12-01: "I can't override the setting or get to the settings… it should be in the
+ * error that pops up"): a link to where you fix it, or an action that fixes it here.
+ */
+export type ToastAction = { label: string; href?: string; onClick?: () => void };
+type Toast = { id: number; kind: "ok" | "err" | "info"; text: string; actions: ToastAction[] };
+
+/**
+ * Places a message names ("Settings → Outreach rules", "Email drafts", "Find people"…) become links on the toast, so
+ * every existing message that says where to go also takes you there.
+ */
+const PLACES: [RegExp, string, string][] = [
+  [/Settings → Outreach rules|senior exceptions|VP\+ rule/i, "/settings?tab=outreach#senior", "Outreach rules"],
+  [/Settings → Email → Sending|send window/i, "/settings?tab=email&sub=sending", "Sending settings"],
+  [/Settings → Email → Scheduling/i, "/settings?tab=email&sub=scheduling", "Scheduling settings"],
+  [/Settings → Email(?! →)/i, "/settings?tab=email", "Email settings"],
+  [/Settings → Profile|Your profile/i, "/settings?tab=profile", "Profile"],
+  [/Settings → Data|AI key|Serper|Apollo key|Hunter key/i, "/settings?tab=data", "Data & AI keys"],
+  [/Settings → Account|Connect Google|connect Gmail/i, "/settings?tab=account", "Account"],
+  [/Settings → Reminders|WhatsApp|ntfy/i, "/settings?tab=reminders", "Reminders"],
+  [/Settings → Backup/i, "/settings?tab=backup", "Backup"],
+  [/Include VP\+|Email drafts/i, "/drafts", "Email drafts"],
+  [/Find people/i, "/find", "Find people"],
+  [/Outgoing/, "/outgoing", "Outgoing"],
+  [/Cold outreach/i, "/followups", "Cold outreach"],
+  [/chrome:\/\/extensions|the extension/i, "/extension", "Extension help"],
+];
+export function placeLinks(text: string): ToastAction[] {
+  const out: ToastAction[] = [];
+  for (const [re, href, label] of PLACES) if (re.test(text) && !out.some((a) => a.href === href)) out.push({ label, href });
+  return out.slice(0, 2);
+}
+
+export const useToasts = create<{ list: Toast[]; push: (kind: Toast["kind"], text: string, actions?: ToastAction[]) => void; drop: (id: number) => void }>((set, get) => ({
+  list: [],
+  push: (kind, text, actions = []) => {
+    const id = Date.now() + Math.random();
+    // Errors and notes get links to the places they name; a success message doesn't need sending anywhere.
+    const auto = kind === "ok" ? [] : placeLinks(text).filter((p) => !actions.some((a) => a.href === p.href) && (typeof window === "undefined" || p.href !== window.location.pathname + window.location.search));
+    const all = [...actions, ...auto].slice(0, 3);
+    set({ list: [...get().list, { id, kind, text, actions: all }] });
+    // Something to click stays longer (and while the pointer is on it: see Toaster).
+    setTimeout(() => get().drop(id), all.length ? 20_000 : kind === "err" ? 8000 : 4500);
+  },
+  drop: (id) => set({ list: get().list.filter((t) => t.id !== id) }),
+}));
 export const toast = {
-  ok: (t: string) => useToasts.getState().push("ok", t),
-  err: (t: string) => useToasts.getState().push("err", t),
-  info: (t: string) => useToasts.getState().push("info", t),
+  ok: (t: string, actions?: ToastAction[]) => useToasts.getState().push("ok", t, actions),
+  err: (t: string, actions?: ToastAction[]) => useToasts.getState().push("err", t, actions),
+  info: (t: string, actions?: ToastAction[]) => useToasts.getState().push("info", t, actions),
 };
 
 export function Toaster() {
   const { list, drop } = useToasts();
   return (
-    <div className="fixed right-4 bottom-4 z-[60] flex w-[360px] flex-col gap-2" aria-live="polite">
+    <div className="fixed right-4 bottom-4 z-[60] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
       {list.map((t) => (
         <div
           key={t.id}
+          role={t.kind === "err" ? "alert" : "status"}
           className={cn(
-            "flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-[13px] shadow-[0_0_7px_rgba(0,0,0,0.14),0_5px_5px_rgba(0,0,0,0.14)]",
+            "rounded-lg border px-3.5 py-2.5 text-[13px] shadow-[0_0_7px_rgba(0,0,0,0.14),0_5px_5px_rgba(0,0,0,0.14)]",
             t.kind === "ok" && "border-green/20 bg-green-soft text-green",
             t.kind === "err" && "border-red/20 bg-red-soft text-red",
             t.kind === "info" && "border-line bg-panel text-ink",
           )}
         >
-          <span className="flex-1">{t.text}</span>
-          <button onClick={() => drop(t.id)} aria-label="Dismiss" className="opacity-60 hover:opacity-100">
-            <X className="size-3.5" />
-          </button>
+          <div className="flex items-start gap-2">
+            <span className="flex-1">{t.text}</span>
+            <button onClick={() => drop(t.id)} aria-label="Dismiss" className="opacity-60 hover:opacity-100">
+              <X className="size-3.5" />
+            </button>
+          </div>
+          {t.actions.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {t.actions.map((a) =>
+                a.href ? (
+                  <Link key={a.label} href={a.href} onClick={() => drop(t.id)} className="inline-flex h-7 items-center gap-1 rounded border border-line-2 bg-panel px-2.5 text-[12px] font-medium text-brass-ink hover:bg-hover">
+                    {a.label} <ArrowUpRight className="size-3" />
+                  </Link>
+                ) : (
+                  <button
+                    key={a.label}
+                    type="button"
+                    onClick={() => {
+                      drop(t.id);
+                      a.onClick?.();
+                    }}
+                    className="inline-flex h-7 items-center rounded border border-line-2 bg-panel px-2.5 text-[12px] font-medium text-brass-ink hover:bg-hover"
+                  >
+                    {a.label}
+                  </button>
+                ),
+              )}
+            </div>
+          )}
         </div>
       ))}
     </div>

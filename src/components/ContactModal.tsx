@@ -6,11 +6,11 @@ import { Coffee, ExternalLink } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { STATUS_LABEL, type Contact, type Region, type Status, REGIONS } from "@/lib/types";
 import { fmtDate } from "@/lib/util";
-import { detectRegion } from "@/lib/workbook";
-import { locationForRegion, normLocation, normTeam } from "@/lib/locationTeam";
+import { detectRegion } from "@/lib/region";
+import { editPatch } from "@/lib/contactEdit";
 import { LocationTeamFields } from "./LocationTeam";
 import { ContactOpens } from "./OpenBadge";
-import { Button, Field, Input, Modal, Select, Textarea } from "./ui";
+import { Button, Field, Input, Modal, Select, Textarea, toast } from "./ui";
 
 const toDateInput = (iso?: string) => (iso ? iso.slice(0, 10) : "");
 const fromDateInput = (v: string) => (v ? new Date(`${v}T12:00:00`).toISOString() : undefined);
@@ -30,23 +30,12 @@ function Editor({ c, onClose }: { c: Contact; onClose: () => void }) {
   const set = <K extends keyof Contact>(k: K, v: Contact[K]) => setD((x) => ({ ...x, [k]: v }));
 
   const save = () => {
-    const changedStatus = d.status !== c.status;
-    const now = new Date().toISOString();
-    const outreach = ["sent", "followed_up"].includes(d.status);
-    update(
-      c.id,
-      {
-        ...d,
-        regionSource: d.region !== c.region ? "manual" : c.regionSource,
-        location: d.region !== c.region ? locationForRegion(normLocation(d.location), d.region, detectRegion) : normLocation(d.location),
-        team: d.team?.trim() ? normTeam(d.team) : undefined,
-        sentAt: d.sentAt ?? (outreach ? now : undefined),
-        lastTouchAt: d.lastTouchAt ?? (outreach ? d.sentAt ?? now : undefined),
-        emailSource: d.email !== c.email ? "manual" : d.emailSource,
-        repliedAt: d.repliedAt ?? (["replied", "call_scheduled"].includes(d.status) ? new Date().toISOString() : undefined),
-      },
-      changedStatus ? { at: new Date().toISOString(), type: "status", note: `${STATUS_LABEL[c.status]} → ${STATUS_LABEL[d.status]}` } : undefined,
-    );
+    // The same rules as the person page's inline fields (lib/contactEdit.ts): only what changed is saved.
+    const { patch, event } = editPatch(c, d);
+    if (Object.keys(patch).length) {
+      update(c.id, patch, event);
+      toast.ok(`Saved ${patch.name ?? c.name}.`);
+    }
     onClose();
   };
 
@@ -83,6 +72,9 @@ function Editor({ c, onClose }: { c: Contact; onClose: () => void }) {
         </Field>
         <Field label="School">
           <Input value={d.school ?? ""} onChange={(e) => set("school", e.target.value)} />
+        </Field>
+        <Field label="Phone">
+          <Input type="tel" value={d.phone ?? ""} onChange={(e) => set("phone", e.target.value)} />
         </Field>
         <Field label="LinkedIn">
           <div className="flex gap-1.5">

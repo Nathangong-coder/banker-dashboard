@@ -14,6 +14,7 @@ import { cn, fmtDate, relDays } from "@/lib/util";
 import { Badge, Menu, StatusBadge, toast } from "./ui";
 import { markHandled, notThem } from "./CalendarActions";
 import { DeskChips, OfficePicker, SpecialtyPicker } from "./RecruitingPlan";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * One bank opened up (Bank coverage, Process tracker): what to do there, why it's urgent, its desks, and its people
@@ -165,9 +166,9 @@ export function BankDetail({ x }: { x: BankDetailView }) {
                   <tr key={c.id} className={cn(c.status === "ignored" && "opacity-55")}>
                     <td className="px-3 py-1.5">
                       <div className="flex items-center gap-1.5">
-                        <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-medium text-brass-ink hover:underline">
+                        <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-medium text-brass-ink hover:underline">
                           {c.name}
-                        </Link>
+                        </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                         <KindBadge c={c} />
                       </div>
                       <div className="truncate text-[11px] text-muted">{c.position || (c.email ? c.email : "no email")}</div>

@@ -12,6 +12,7 @@ import { officeSourceLabel } from "@/lib/officeEvidence";
 import { IconToggleGroup, MenuRow, NeutralButton, ObjectHeader, ViewSwitcher } from "./crm";
 import { toast } from "./ui";
 import type { BankView } from "./useBankViews";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * Bank coverage, CRM style (owner, 2026-11-22; docs/DESIGN.md L-1 + L-4 + D-2): saved views pick the offices, the grid
@@ -361,9 +362,9 @@ function PersonRow({ c }: { c: Contact }) {
   return (
     <li className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.9fr)] items-baseline gap-3 py-1.5 text-[13px]">
       <span className="min-w-0 truncate">
-        <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-medium text-brass-ink hover:underline">
+        <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-medium text-brass-ink hover:underline">
           {c.name}
-        </Link>{" "}
+        </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>{" "}
         <span className="text-muted">{c.position}</span>
       </span>
       <span className="min-w-0">

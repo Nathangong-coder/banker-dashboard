@@ -29,10 +29,11 @@ export interface SeniorWarning {
   text: string;
 }
 
-export function vpPlusWarning(c: Pick<Contact, "position" | "headline" | "school" | "comment" | "profile" | "location">, rules?: OutreachRules): SeniorWarning | undefined {
+export function vpPlusWarning(c: Pick<Contact, "position" | "headline" | "school" | "comment" | "profile" | "location"> & { seniorOk?: string }, rules?: OutreachRules): SeniorWarning | undefined {
   const title = c.position || c.headline;
   if (!isVpPlus(title)) return undefined;
-  const tie = seniorException(c, rules);
+  // Your "email them anyway" on this person, or the rule turned off, counts like a tie: warned, never blocked.
+  const tie = c.seniorOk ? "you chose to email them" : rules?.allowSenior ? "VP+ rule off" : seniorException(c, rules);
   return {
     title: title!,
     tie,

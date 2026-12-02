@@ -24,6 +24,7 @@ import { teamOf } from "@/lib/locationTeam";
 import { hasKey } from "@/lib/keys";
 import { cn, fmtDate, pool } from "@/lib/util";
 import type { Contact } from "@/lib/types";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * Outreach home (owner, 2026-11-27: "within the click of 3–4 buttons… draft & schedule send emails, and within 2
@@ -484,9 +485,9 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
               <div key={c.id} className="px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   {pickable.includes(c) ? <Checkbox checked={sel.has(c.id)} onChange={() => flip(c.id)} label={`Email ${c.name}`} /> : <span className="w-3.5" />}
-                  <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+                  <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
                     {c.name}
-                  </Link>
+                  </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                   <span className="text-[12px] text-muted">{[c.position, c.region, teamOf(c)].filter(Boolean).join(" · ")}</span>
                   {isVpPlus(c.position) && <Badge tone="amber">VP+</Badge>}
                   <span className="ml-auto text-[12px] text-ink-2">{state}</span>
@@ -591,9 +592,9 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
               <div key={c.id} className="px-4 py-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Checkbox checked={!off.has(c.id)} onChange={(v) => setOff((x) => { const n = new Set(x); if (v) n.delete(c.id); else n.add(c.id); return n; })} label={`Include ${c.name}`} />
-                  <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+                  <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
                     {c.name}
-                  </Link>
+                  </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                   <span className="text-[12px] text-muted">
                     {c.bank} · follow-up #{c.followUps + 1} · due {a.due ? fmtDate(a.due.toISOString()) : "now"}
                   </span>

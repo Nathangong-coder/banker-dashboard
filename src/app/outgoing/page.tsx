@@ -14,6 +14,7 @@ import { pendingFollowUpDraft } from "@/lib/followups";
 import { emailVerified } from "@/lib/outreach";
 import { sendModeOf } from "@/lib/outreachRun";
 import type { Contact } from "@/lib/types";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * Outgoing (owner, 2026-11-29: "I can't see scheduled emails / don't have a dashboard for outgoing emails"): every
@@ -140,9 +141,9 @@ export default function OutgoingPage() {
                   ) : (
                     <span className="w-3.5" />
                   )}
-                  <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline" title="Open their page to edit the email">
+                  <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline" title="Open their page to edit the email">
                     {c.name}
-                  </Link>
+                  </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                   <span className="text-[12px] text-muted">{c.bank}</span>
                   <span className="min-w-0 flex-1 truncate text-ink-2">{subject}</span>
                   <span className="text-[12px] text-muted">{fu ? `Follow-up #${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailVerified(c) ? "Only in Coverage" : "Needs a verified email"}</span>
@@ -173,9 +174,9 @@ export default function OutgoingPage() {
             {sent.map(({ c, at }) => (
               <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
                 <span className="num w-36 shrink-0 text-ink-2">{when(at)}</span>
-                <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+                <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
                   {c.name}
-                </Link>
+                </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                 <span className="text-[12px] text-muted">{c.bank}</span>
                 <span className="ml-auto text-[12px] text-ink-2">{c.followUps ? `Follow-up #${c.followUps}` : "First email"}</span>
               </li>

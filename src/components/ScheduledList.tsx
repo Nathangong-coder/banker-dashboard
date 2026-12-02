@@ -9,6 +9,7 @@ import { handoffItems } from "@/lib/handoff";
 import { useExtension } from "@/lib/applyBridge";
 import { useExtensionOutdated } from "./ExtensionUpdateBar";
 import { Button, Card, Empty, toast } from "@/components/ui";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * Every email waiting to go out, in one list (owner, 2026-11-28: "can't see my scheduled emails"): Gmail's own
@@ -115,9 +116,9 @@ export function ScheduledList() {
           {failed.map((c) => (
             <div key={`f:${c.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
               <span className="num w-36 shrink-0 text-ink-2">{when(c.gmailSchedule!.at)}</span>
-              <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+              <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
                 {c.name}
-              </Link>
+              </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
               <span className="min-w-0 flex-1 truncate text-red" title={c.gmailSchedule!.error}>
                 Not scheduled: {c.gmailSchedule!.error ?? "unknown error"}
               </span>
@@ -132,9 +133,9 @@ export function ScheduledList() {
           {waiting.map((w) => (
             <div key={`w:${w.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
               <span className="num w-36 shrink-0 text-ink-2">{when(w.at)}</span>
-              <Link href={`/person?id=${encodeURIComponent(w.id)}`} className="font-semibold hover:underline">
+              <><Link href={`/person?id=${encodeURIComponent(w.id)}`} className="font-semibold hover:underline">
                 {w.name}
-              </Link>
+              </Link><EditContactButton id={w.id} name={w.name} className="ml-0.5 align-middle" /></>
               <span className="min-w-0 flex-1 truncate text-muted">{w.subject || (w.step ? `Follow-up #${w.step}` : "First email")}</span>
               {canSchedule ? (
                 <span className="text-[12px] text-amber">Waiting for the extension to schedule it</span>
@@ -158,9 +159,9 @@ export function ScheduledList() {
             <div key={r.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
               <span className="num w-36 shrink-0 text-ink-2">{when(r.at)}</span>
               {r.contact ? (
-                <Link href={`/person?id=${encodeURIComponent(r.contact.id)}`} className="font-semibold hover:underline">
+                <><Link href={`/person?id=${encodeURIComponent(r.contact.id)}`} className="font-semibold hover:underline">
                   {r.contact.name}
-                </Link>
+                </Link><EditContactButton id={r.contact.id} name={r.contact.name} className="ml-0.5 align-middle" /></>
               ) : (
                 <span className="font-semibold">{r.to}</span>
               )}

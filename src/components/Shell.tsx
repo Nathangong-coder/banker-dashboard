@@ -3,7 +3,7 @@
 import Link from "@/components/Link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { KeyRound, Loader2 } from "lucide-react";
+import { KeyRound, Loader2, Settings2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useExtensionBridge } from "@/lib/applyBridge";
 import { useSaveShortcut } from "./useSaveShortcut";
@@ -28,6 +28,7 @@ import { Tour, startTour, tourFromUrl } from "./Tour";
 import { HelpButton, SetupNudge } from "./HelpMenu";
 import { ExtensionUpdateBar } from "./ExtensionUpdateBar";
 import { useBoot } from "./useBoot";
+import { ContactEditorHost } from "./EditContact";
 import { useSession } from "@/lib/session";
 import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadge, linkServerAccount } from "./Account";
 
@@ -372,6 +373,12 @@ export function Shell({ children }: { children: ReactNode }) {
           <SyncBadge />
           {ready && !isPublic && <HelpButton />}
           <ThemeToggle />
+          {/* Settings one click away (owner, 2026-12-01: "can't navigate nor find the link"); it was only in the profile menu. */}
+          {!isPublic && (
+            <Link href="/settings" title="Settings" aria-label="Settings" className={`grid size-8 place-items-center rounded hover:bg-hover ${path === "/settings" ? "text-top-ink" : "text-top-muted hover:text-top-ink"}`}>
+              <Settings2 className="size-4" />
+            </Link>
+          )}
           <ProfileMenu path={path} />
         </div>
       </header>
@@ -402,6 +409,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Toaster />
       <Tour />
       {ready && !isPublic && <SetupNudge />}
+      {ready && !isPublic && <ContactEditorHost />}
       <SignInNeededModal />
       <ConsentBanner />
     </div>

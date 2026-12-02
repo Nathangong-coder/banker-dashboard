@@ -8,6 +8,7 @@ import { PersonLinks } from "@/components/PersonLinks";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { coldBankPeople, type ColdPerson } from "@/lib/followupsOverview";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * Cold outreach → by bank (owner, 2026-11-24: "should look more like the dropdown list in Bank coverage, with each
@@ -79,9 +80,9 @@ export function ColdOverview() {
                       <ul>
                         {t.people.map((p) => (
                           <li key={p.c.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-[13px]">
-                            <Link href={`/person?id=${encodeURIComponent(p.c.id)}`} className="min-w-[140px] font-medium text-ink hover:text-brass-ink hover:underline">
+                            <><Link href={`/person?id=${encodeURIComponent(p.c.id)}`} className="min-w-[140px] font-medium text-ink hover:text-brass-ink hover:underline">
                               {p.c.name}
-                            </Link>
+                            </Link><EditContactButton id={p.c.id} name={p.c.name} className="ml-0.5 align-middle" /></>
                             <span className="min-w-[90px] text-[12px] text-muted">{p.c.position || ""}</span>
                             <span className={cn("min-w-[150px] text-[12px]", TONE[p.tone])}>{p.state}</span>
                             <PersonLinks c={p.c} />

@@ -2,15 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Building2, FileText, Search, UserRound } from "lucide-react";
+import { Building2, FileText, Search, Settings2, UserRound } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { cn } from "@/lib/util";
 import { ALL_PAGES } from "./AppNav";
+import { SETTINGS_INDEX } from "./navData";
 
-type Hit = { kind: "person" | "bank" | "page"; id: string; title: string; sub?: string; href: string };
+type Hit = { kind: "person" | "bank" | "page" | "setting"; id: string; title: string; sub?: string; href: string };
 
-const ICON = { person: UserRound, bank: Building2, page: FileText };
+const ICON = { person: UserRound, bank: Building2, page: FileText, setting: Settings2 };
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
@@ -65,10 +66,14 @@ export function GlobalSearch({ className }: { className?: string }) {
       .filter((b) => has(b.name))
       .slice(0, 4)
       .map<Hit>((b) => ({ kind: "bank", id: b.key, title: b.name, sub: `${contacts.filter((c) => canonBank(c.bank) === b.key).length} people`, href: `/bank?key=${encodeURIComponent(b.key)}` }));
-    const pages = ALL_PAGES.filter((p) => has(p.label))
+    // Pages by name or what they're for; settings by the words people use ("VP", "signature", "send window").
+    const pages = ALL_PAGES.filter((p) => has(`${p.label} ${p.hint ?? ""}`))
       .slice(0, 4)
-      .map<Hit>((p) => ({ kind: "page", id: p.href, title: p.label, href: p.href }));
-    return [...bankHits, ...people, ...pages];
+      .map<Hit>((p) => ({ kind: "page", id: p.href, title: p.label, sub: p.hint, href: p.href }));
+    const settings = SETTINGS_INDEX.filter((x) => has(`settings ${x.label} ${x.words}`))
+      .slice(0, 4)
+      .map<Hit>((x) => ({ kind: "setting", id: x.href, title: x.label, sub: "Settings", href: x.href }));
+    return [...bankHits, ...people, ...pages, ...settings];
   }, [q, contacts, banks]);
 
   const go = (h: Hit) => {
@@ -107,8 +112,8 @@ export function GlobalSearch({ className }: { className?: string }) {
           role="combobox"
           aria-expanded={open && hits.length > 0}
           aria-controls="global-search-list"
-          aria-label="Search people, banks and pages"
-          placeholder="Search people, banks, pages…"
+          aria-label="Search people, banks, pages and settings"
+          placeholder="Search people, banks, pages, settings…"
           className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-muted"
         />
         <kbd className="hidden rounded border border-current/30 px-1 text-[11px] leading-4 opacity-70 lg:inline">/</kbd>

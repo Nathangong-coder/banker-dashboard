@@ -136,9 +136,16 @@ export function OutreachRulesEditor() {
             </Button>
           </div>
         </div>
-        <div className="md:col-span-2">
-          <div className="mb-1 text-[12px] font-medium text-ink-2">Senior exceptions</div>
-          <p className="mb-2 text-[11.5px] text-muted">The rule is VPs and below. An MD / Head / Partner is still OK when they share one of these with you:</p>
+        <div className="scroll-mt-28 md:col-span-2" id="senior">
+          <div className="mb-1 text-[12px] font-medium text-ink-2">Senior people (VP and above)</div>
+          <label className="mb-2 flex items-start gap-2 text-[12.5px]">
+            <Checkbox checked={!!r.allowSenior} onChange={(on) => set((x) => ({ ...x, allowSenior: on || undefined }))} />
+            <span>
+              Let me email VPs and above without a shared tie
+              <span className="block text-[11.5px] text-muted">Off = Coverage skips them unless one of the ties below applies. You can also say yes for one person on their page (“Email them anyway”).</span>
+            </span>
+          </label>
+          <p className="mb-2 text-[11.5px] text-muted">Ties that make an MD / Head / Partner OK to email:</p>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px]">
             {EXCEPTIONS.map((e) => (
               <label key={e.key} className="flex items-center gap-1.5">

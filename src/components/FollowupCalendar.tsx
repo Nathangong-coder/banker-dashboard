@@ -11,6 +11,7 @@ import { todoFor } from "@/lib/thinkAbout";
 import { dismissNudge } from "@/lib/nudgeActions";
 import { dayLinks } from "@/lib/gmailLinks";
 import type { Contact } from "@/lib/types";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * Which days need you (owner, 2026-11-23): green = you emailed people that day who haven't written back; red = someone
@@ -123,9 +124,9 @@ function DayPanel({ day, v, mode }: { day: string; v: { green: Contact[]; red: C
         {red ? <ArrowDownLeft className="size-3" /> : <ArrowUpRight className="size-3" />}
       </span>
       <span className="min-w-0 flex-1 basis-[180px] text-[13px]">
-        <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold text-brass-ink hover:underline">
+        <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold text-brass-ink hover:underline">
           {c.name}
-        </Link>
+        </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
         <span className="text-muted"> · {c.bank}</span>
         <span className="block text-[12px] text-muted">
           {mode === "warm" ? (red ? "Talked; no follow-up yet, or time to check in" : "You talked") : red ? "Wrote you; you haven't answered" : "Your latest email; no reply yet"}

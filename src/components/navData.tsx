@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Puzzle, BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -72,13 +72,19 @@ export const NAV: NavCategory[] = [
       { href: "/info-sessions", label: "Info sessions", icon: Presentation, hint: "Sessions, who you met, thank-yous" },
     ],
   },
+  // On the bar since 2026-12-01 (owner: hidden pages were hard to find; it was only in the profile menu).
+  {
+    label: "Applications",
+    icon: BriefcaseBusiness,
+    pages: [{ href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to, autofill, and each firm's application status" }],
+  },
 ];
 
 /** In the profile menu, not the bar. */
 export const PROFILE_PAGES: NavPage[] = [
-  { href: "/settings", label: "Settings", icon: Settings2, hint: "Profile, email, keys, reminders" },
+  { href: "/settings", label: "Settings", icon: Settings2, hint: "Profile, email, keys, reminders, outreach rules, VP rule" },
   { href: "/corrections", label: "Corrections", icon: Wrench, hint: "Fix anything Coverage guessed" },
-  { href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to" },
+  { href: "/extension", label: "Chrome extension", icon: Puzzle, hint: "Install or update the Coverage extension" },
 ];
 
 /**
@@ -100,3 +106,23 @@ export const isActive = (href: string, path: string) => (href === "/" ? path ===
 export const categoryOf = (path: string) =>
   [...NAV, EMAIL_SETTINGS].find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
 
+
+/**
+ * Every settings section by what people call it (owner, 2026-12-01: "hard to edit settings… I can't navigate nor find
+ * the link"): global search matches these words, so typing "VP", "signature" or "send window" lands on the right tab.
+ */
+export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = [
+  { label: "Your profile", href: "/settings?tab=profile", words: "name school year major phone linkedin pitch club hometown resume graduation" },
+  { label: "Signature, font & hooks", href: "/settings?tab=email&sub=writing", words: "signature font logo hook pitch writing smart mentions" },
+  { label: "Send window & follow-up rules", href: "/settings?tab=email&sub=sending", words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens" },
+  { label: "Call availability & invites", href: "/settings?tab=email&sub=scheduling", words: "availability calendar invite call length scheduling reply times" },
+  { label: "Experiments", href: "/settings?tab=email&sub=experiments", words: "experiments a/b test shared wording base generator" },
+  { label: "Search hooks", href: "/settings?tab=email&sub=search", words: "search hooks find people linkedin tailored examples" },
+  { label: "Outreach rules: VP+ and ties", href: "/settings?tab=outreach#senior", words: "vp vice president md managing director senior seniority rule exceptions director partner head" },
+  { label: "Outreach rules: shared ties", href: "/settings?tab=outreach", words: "outreach rules school hometown heritage volunteer sports subject affinity" },
+  { label: "API keys & AI model", href: "/settings?tab=data", words: "api keys apollo hunter serper brave ai model gemini openai anthropic claude deepseek jev fallback quota" },
+  { label: "Reminders & texts", href: "/settings?tab=reminders", words: "reminders whatsapp 9 pm text callmebot ntfy twilio sms digest automatic sending" },
+  { label: "Account & Google", href: "/settings?tab=account", words: "account google gmail connect calendar sign out delete download everything" },
+  { label: "Appearance", href: "/settings?tab=appearance", words: "appearance theme dark mode light colors" },
+  { label: "Backup & admin", href: "/settings?tab=backup", words: "backup export import restore admin analytics consent" },
+];

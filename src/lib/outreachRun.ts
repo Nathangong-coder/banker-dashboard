@@ -192,7 +192,7 @@ const few = (list: Contact[], f: (c: Contact) => string = (c) => c.name) => `${l
 export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: string[] } {
   const info: string[] = [];
   const err: string[] = [];
-  if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). Tick "Include VP+" on Email drafts to draft them anyway.`);
+  if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). To email them anyway: tick "Include VP+" on Email drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
   if (r.unverified.length) info.push(`${r.unverified.length} skipped: no verified email (${few(r.unverified, (c) => c.firstName || c.name)}). Find their emails first.`);
   if (r.failed.length) err.push(`Not drafted: ${r.failed.slice(0, 3).join("; ")}${r.failed.length > 3 ? ` (+${r.failed.length - 3} more)` : ""}`);
   return { ok: r.drafted.length ? `Drafted ${r.drafted.length} email${r.drafted.length > 1 ? "s" : ""}.` : undefined, info, err };
@@ -200,7 +200,7 @@ export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: 
 
 export function gmailNotes(r: GmailResult): { ok?: string; info: string[]; err: string[] } {
   const err: string[] = [];
-  if (r.held.length) err.push(`Not sent to Gmail: ${r.held.length} VP or above (${few(r.held)}). Tick "Include VP+" on Email drafts if you really mean to.`);
+  if (r.held.length) err.push(`Not sent to Gmail: ${r.held.length} VP or above (${few(r.held)}). To email them anyway: tick "Include VP+" on Email drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
   if (r.failed.length) err.push(r.failed.slice(0, 3).join("; "));
   return {
     ok: r.ok.length ? `${r.ok.length} draft${r.ok.length > 1 ? "s are" : " is"} waiting in Gmail (existing ones were updated, not duplicated).${r.skipped ? ` ${r.skipped} skipped (no draft, or no verified email).` : ""}` : undefined,
@@ -315,6 +315,6 @@ export function whyNotSchedulable(c: Contact, s: Settings, allowSenior = false):
   if (c.sentAt && !pendingFollowUpDraft(c)) return `already emailed${c.sentAt ? ` on ${new Date(c.sentAt).toLocaleDateString("en-US", { month: "numeric", day: "numeric" })}` : ""}: their next email is a follow-up (Cold outreach)`;
   if (!c.email) return "no email address";
   if (!emailVerified(c)) return `email not verified (${c.emailSource ?? "unknown source"}): confirm it on their page`;
-  if (seniorBlocked(c, s, allowSenior)) return "VP or above without a shared tie (your rule): tick Include VP+";
+  if (seniorBlocked(c, s, allowSenior)) return "VP or above without a shared tie (your rule; press Email them anyway on their page, or change it in Settings → Outreach rules)";
   return undefined;
 }

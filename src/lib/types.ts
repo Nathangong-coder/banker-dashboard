@@ -200,6 +200,11 @@ export interface Contact {
   threadId?: string;
   lastMessageId?: string;
   snoozeUntil?: string;
+  /**
+   * You chose to email this VP+ anyway (owner, 2026-12-01: "trying to email a VP and I can't override"): when you said so.
+   * lib/seniority.ts#vpPlusWarning then treats it like an exception tie everywhere (drafts, Gmail, scheduling).
+   */
+  seniorOk?: string;
   /** Last time Gmail was searched for this person (throttles name lookups). */
   gmailCheckedAt?: string;
   /**

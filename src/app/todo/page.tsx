@@ -13,6 +13,7 @@ import { reminderRows } from "@/lib/thinkAbout";
 import { todoGroup, todoItems, type TodoGroup, type TodoItem, type TodoItemKind } from "@/lib/todoList";
 import { chatVerdict, dismissNudge, reminderDone } from "@/lib/nudgeActions";
 import { AddReminder } from "@/components/AddReminder";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * To-do (owner, 2026-11-24: "a new section that just has the to-do list, master set of things"): every nudge, cold and
@@ -64,9 +65,9 @@ export default function TodoPage() {
         <span className="min-w-0 flex-1 basis-[240px]">
           <span className="block truncate text-[13px] font-semibold text-ink">
             {i.c ? (
-              <Link href={`/person?id=${encodeURIComponent(i.c.id)}`} className="hover:text-brass-ink hover:underline">
+              <><Link href={`/person?id=${encodeURIComponent(i.c.id)}`} className="hover:text-brass-ink hover:underline">
                 {i.title}
-              </Link>
+              </Link><EditContactButton id={i.c.id} className="ml-0.5 align-middle" /></>
             ) : (
               i.title
             )}

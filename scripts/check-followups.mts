@@ -167,5 +167,27 @@ const gsb = cb.find((b) => /goldman/i.test(b.bank));
 check("cold by bank: grouped by office · team, only people you emailed", !!gsb && gsb.teams.length === 2 && gsb.emailed === 2 && !cb.some((b) => b.teams.some((t) => t.people.some((p) => p.c.id === "c"))), gsb?.teams.map((t) => t.label));
 check("cold by bank: each person says where it stands", gsb?.teams.flatMap((t) => t.people).every((p) => /Emailed|Follow-up|Replied|Scheduled/.test(p.state)) === true, gsb?.teams.flatMap((t) => t.people.map((p) => p.state)));
 
+// Editing a person by hand (lib/contactEdit.ts): only what changed, and what you set is marked as yours.
+{
+  const { editPatch } = await import("../src/lib/contactEdit");
+  const { vpPlusWarning } = await import("../src/lib/seniority");
+  const base = { ...mix[0], team: "Tech", teamSource: "position", email: "a@gs.com", emailSource: "apollo", emailStatus: "verified", region: "SF", location: "SF" } as Contact;
+  check("edit: nothing changed = empty patch", Object.keys(editPatch(base, { name: base.name, email: base.email }).patch).length === 0);
+  const t = editPatch(base, { team: "healthcare" }).patch;
+  check("edit: a team you type is yours (manual) and normalized", t.teamSource === "manual" && /health/i.test(t.team ?? ""), t);
+  const e = editPatch(base, { email: " new@gs.com " }).patch;
+  check("edit: a new email is manual, trimmed, old verification cleared", e.email === "new@gs.com" && e.emailSource === "manual" && e.emailStatus === undefined, e);
+  const l = editPatch(base, { location: "New York" }).patch;
+  check("edit: an office typed moves the region and is yours", l.region === "NY" && l.regionSource === "manual", l);
+  const n = editPatch(base, { name: "Smith, Jane" }).patch;
+  check("edit: a full name re-splits first / last", n.name === "Jane Smith" && n.firstName === "Jane" && n.lastName === "Smith", n);
+  const s = editPatch({ ...base, status: "new", sentAt: undefined, lastTouchAt: undefined }, { status: "sent" });
+  check("edit: marking sent with no date dates it today + a history note", !!s.patch.sentAt && !!s.patch.lastTouchAt && s.event?.type === "status");
+  const vp = { ...base, position: "Vice President" };
+  check("VP rule: blocked without a tie", !vpPlusWarning(vp)?.tie);
+  check("VP rule: 'Email them anyway' on the person lifts it", !!vpPlusWarning({ ...vp, seniorOk: new Date().toISOString() })?.tie);
+  check("VP rule: the setting turned off lifts it for everyone", !!vpPlusWarning(vp, { ...(await import("../src/lib/outreach")).DEFAULT_OUTREACH_RULES, allowSenior: true })?.tie);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");
 if (failed) process.exit(1);

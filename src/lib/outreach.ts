@@ -54,6 +54,8 @@ export interface OutreachRules {
   volunteer: { match: MatchList; mine: string; theirs: string }[];
   /** Ties that make an MD / Head / Partner OK to email (otherwise the rule is VPs and below). */
   seniorExceptions: ("school" | "grad" | "hometown" | "sports" | "heritage" | "city" | "system" | "state")[];
+  /** Turn the VP+ rule off: VP / MD / Head / Partner can be emailed without a tie (still shown as senior). */
+  allowSenior?: boolean;
   /** LinkedIn people search: your hooks, ranked (lib/peopleSearch.ts). Undefined = from the rules above. */
   searchHooks?: import("./peopleSearch").SearchHook[];
   /** When you last confirmed them (Settings → Email → Search hooks); unset = the Outreach page reminds you. */
@@ -211,9 +213,10 @@ export function seniorException(c: Pick<Contact, "school" | "comment" | "headlin
 }
 
 /** Why an MD+ shouldn't be emailed (undefined = fine). */
-export function seniorSkipReason(c: Pick<Contact, "position" | "headline" | "school" | "comment" | "profile" | "location">, rules: OutreachRules = DEFAULT_OUTREACH_RULES): string | undefined {
+export function seniorSkipReason(c: Pick<Contact, "position" | "headline" | "school" | "comment" | "profile" | "location"> & { seniorOk?: string }, rules: OutreachRules = DEFAULT_OUTREACH_RULES): string | undefined {
   const title = c.position || c.headline;
   if (!isTopSenior(title)) return undefined;
+  if (rules.allowSenior || c.seniorOk) return undefined;
   if (seniorException(c, rules)) return undefined;
   const ties = rules.seniorExceptions.map((t) => TIE_LABEL[t](rules)).join(" / ");
   return `${title} (MD / Head / Partner${ties ? `, no ${ties} tie` : ""})`;

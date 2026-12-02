@@ -3,17 +3,23 @@
 import Link from "@/components/Link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Building2, CalendarDays, CalendarPlus, Coffee, ExternalLink, Mail, MessageSquareText, NotebookPen, Send, StickyNote, UserRound } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Building2, CalendarDays, CalendarPlus, Coffee, ExternalLink, Mail, MessageSquareText, NotebookPen, Pencil, Send, StickyNote, UserRound } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { chatRecords, type ChatRecord } from "@/lib/chatEvidence";
 import { teamSourceLabel } from "@/lib/coverageGrid";
 import { officeSourceLabel } from "@/lib/officeEvidence";
-import { STATUS_LABEL, type Contact } from "@/lib/types";
+import { STATUS_LABEL, type Contact, type Status } from "@/lib/types";
+import { editPatch, type ContactEdit } from "@/lib/contactEdit";
 import { Path, RecordHeader, RelatedCard, Tabs, Timeline, type TimelineItem } from "@/components/crm";
 import { Badge, Button, Card, Empty, Modal, toast } from "@/components/ui";
 import { CallInvite } from "@/components/Scheduling";
 import { PersonEmail } from "@/components/PersonEmail";
+import { vpPlusWarning } from "@/lib/seniority";
+import { rulesOf } from "@/lib/outreach";
+import { InlineEdit } from "@/components/InlineEdit";
+import { openContactEditor } from "@/components/EditContact";
+import { useLocationTeamOptions } from "@/components/LocationTeam";
 
 /**
  * A person (docs/DESIGN.md L-2, HubSpot's record layout): About on the left, activity in the middle, related records
@@ -38,6 +44,9 @@ const STAGES: { id: Stage; label: string }[] = [
 
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—");
 const fmtTime = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const toDay = (iso?: string) => (iso ? iso.slice(0, 10) : "");
+const fromDay = (v: string) => (v ? new Date(`${v}T12:00:00`).toISOString() : undefined);
+const STATUS_OPTIONS = (Object.keys(STATUS_LABEL) as Status[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }));
 const dayDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 
 function stageOf(c: Contact, chats: ChatRecord[]): Stage {
@@ -57,6 +66,7 @@ function Person() {
   const [inviting, setInviting] = useState(false);
   const [now] = useState(() => Date.now());
   const chats = useMemo(() => (c ? chatRecords(c, now) : []), [c, now]);
+  const { locations, teams } = useLocationTeamOptions();
 
   if (!c)
     return (
@@ -75,6 +85,13 @@ function Person() {
   const colleagues = contacts.filter((x) => x.id !== c.id && canonBank(x.bank) === bankKey);
   const referredTo = (c.referral?.to ?? []).map((t) => ({ ...t, c: t.contactId ? contacts.find((x) => x.id === t.contactId) : undefined }));
   const referrer = c.referredBy?.contactId ? contacts.find((x) => x.id === c.referredBy!.contactId) : undefined;
+  // Every field below saves on its own (lib/contactEdit.ts: what you set is marked as yours and never re-guessed).
+  const save = (edit: ContactEdit) => {
+    const { patch, event } = editPatch(c, edit);
+    if (!Object.keys(patch).length) return;
+    useStore.getState().updateContact(c.id, patch, event);
+    toast.ok("Saved.");
+  };
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
@@ -84,6 +101,9 @@ function Person() {
         title={c.name}
         actions={
           <>
+            <Button icon={<Pencil className="size-4" />} onClick={() => openContactEditor(c.id)}>
+              Edit
+            </Button>
             <Button icon={<CalendarPlus className="size-4" />} onClick={() => setInviting(true)}>
               Send invite
             </Button>
@@ -102,39 +122,89 @@ function Person() {
           </>
         }
         fields={[
-          { label: "Bank", value: c.bank ? <Link href={`/bank?key=${encodeURIComponent(bankKey)}`} className="text-brass-ink hover:underline">{c.bank}</Link> : "—" },
-          { label: "Title", value: c.position || "—" },
-          { label: "Team", value: team.team ? <span className={team.confirmed ? "" : "text-amber italic"}>{team.team}{team.confirmed ? "" : "?"} <span className="text-[12px] text-muted not-italic">({team.source})</span></span> : "—" },
           {
-            label: "Office",
+            label: "Bank",
             value: (
-              <span className={office.confirmed ? "" : "text-amber italic"} title={office.conflict}>
-                {c.location || office.office}
-                {office.confirmed ? "" : "?"} <span className="text-[12px] text-muted not-italic">({office.source}{office.conflict ? `; ${office.conflict}` : ""})</span>
+              <span className="inline-flex items-start gap-1">
+                <InlineEdit label="Bank" value={c.bank} onSave={(v) => save({ bank: v })} />
+                {c.bank && (
+                  <Link href={`/bank?key=${encodeURIComponent(bankKey)}`} className="grid size-5 place-items-center rounded text-brass-ink hover:bg-hover" title={`Open ${c.bank}`} aria-label={`Open ${c.bank}`}>
+                    <ArrowUpRight className="size-3.5" />
+                  </Link>
+                )}
               </span>
             ),
           },
-          { label: "Status", value: STATUS_LABEL[c.status] },
+          { label: "Title", value: <InlineEdit label="Title" value={c.position} onSave={(v) => save({ position: v })} /> },
+          {
+            label: "Team",
+            value: (
+              <InlineEdit
+                label="Team"
+                value={team.confirmed ? (c.team ?? team.team ?? "") : ""}
+                suggestions={teams}
+                placeholder={team.team ? `${team.team}?` : "Tech, Healthcare…"}
+                onSave={(v) => save({ team: v })}
+                display={team.team ? <span className={team.confirmed ? "" : "text-amber italic"}>{team.team}{team.confirmed ? "" : "?"} <span className="text-[12px] text-muted not-italic">({team.source})</span></span> : undefined}
+              />
+            ),
+          },
+          {
+            label: "Office",
+            value: (
+              <InlineEdit
+                label="Office"
+                value={c.location}
+                suggestions={locations}
+                placeholder="SF, NY, Menlo Park…"
+                onSave={(v) => save({ location: v })}
+                display={
+                  <span className={office.confirmed ? "" : "text-amber italic"} title={office.conflict}>
+                    {c.location || office.office}
+                    {office.confirmed ? "" : "?"} <span className="text-[12px] text-muted not-italic">({office.source}{office.conflict ? `; ${office.conflict}` : ""})</span>
+                  </span>
+                }
+              />
+            ),
+          },
+          { label: "Status", value: <InlineEdit label="Status" kind="select" options={STATUS_OPTIONS} value={c.status} display={STATUS_LABEL[c.status]} onSave={(v) => save({ status: v as Status })} /> },
           { label: "Chats", value: <>{counted}{toCheck > 0 && <span className="text-amber"> (+{toCheck} to confirm)</span>}</> },
         ]}
       >
         <Path steps={STAGES} current={stageOf(c, chats)} label="Relationship" />
       </RecordHeader>
 
+      <SeniorNotice c={c} />
       <PersonEmail c={c} />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[280px_minmax(0,1fr)_280px]">
         <RelatedCard title="About" icon={<UserRound />}>
           <dl className="grid gap-2 text-[13px]">
-            <Field label="Email" value={c.email ? <a className="break-all text-brass-ink hover:underline" href={`mailto:${c.email}`}>{c.email}</a> : "—"} />
+            <Field label="Name" value={<InlineEdit label="Name" value={c.name} onSave={(v) => save({ name: v })} />} />
+            <Field label="Email" value={<InlineEdit label="Email" kind="email" value={c.email} display={c.email ? <span className="break-all">{c.email}</span> : undefined} onSave={(v) => save({ email: v })} />} />
             {(c.aliases?.length ?? 0) > 0 && <Field label="Also writes from" value={c.aliases!.join(", ")} />}
-            <Field label="LinkedIn" value={c.linkedin ? <a className="inline-flex items-center gap-1 text-brass-ink hover:underline" href={c.linkedin} target="_blank" rel="noreferrer">Profile <ExternalLink className="size-3" /></a> : "—"} />
-            <Field label="First emailed" value={fmt(c.sentAt)} />
-            <Field label="Last emailed" value={fmt(c.lastEmailedAt ?? c.lastTouchAt ?? c.sentAt)} />
-            <Field label="Follow-ups sent" value={c.followUps} />
+            <Field
+              label="LinkedIn"
+              value={
+                <span className="inline-flex max-w-full items-start gap-1">
+                  <InlineEdit label="LinkedIn URL" kind="url" value={c.linkedin} display={c.linkedin ? <span className="break-all">{c.linkedin.replace(/^https?:[/][/](www[.])?/, "")}</span> : undefined} onSave={(v) => save({ linkedin: v })} />
+                  {c.linkedin && (
+                    <a className="grid size-5 shrink-0 place-items-center rounded text-brass-ink hover:bg-hover" href={c.linkedin} target="_blank" rel="noreferrer" aria-label="Open LinkedIn profile" title="Open LinkedIn profile">
+                      <ExternalLink className="size-3" />
+                    </a>
+                  )}
+                </span>
+              }
+            />
+            <Field label="Phone" value={<InlineEdit label="Phone" kind="tel" value={c.phone ?? ""} onSave={(v) => save({ phone: v })} />} />
+            <Field label="School" value={<InlineEdit label="School" value={c.school ?? ""} onSave={(v) => save({ school: v })} />} />
+            <Field label="First emailed" value={<InlineEdit label="First emailed" kind="date" value={toDay(c.sentAt)} display={fmt(c.sentAt)} onSave={(v) => save({ sentAt: fromDay(v) })} />} />
+            <Field label="Last emailed" value={<InlineEdit label="Last emailed" kind="date" value={toDay(c.lastEmailedAt ?? c.lastTouchAt ?? c.sentAt)} display={fmt(c.lastEmailedAt ?? c.lastTouchAt ?? c.sentAt)} onSave={(v) => save({ lastTouchAt: fromDay(v) })} />} />
+            <Field label="Follow-ups sent" value={<InlineEdit label="Follow-ups sent" kind="number" value={String(c.followUps)} onSave={(v) => save({ followUps: Number(v) || 0 })} />} />
             <Field label="Last heard from" value={fmt(c.lastHeardAt ?? c.repliedAt)} />
             {c.call && <Field label="Call" value={fmtTime(c.call.at)} />}
-            {c.comment && <Field label="Notes" value={<span className="whitespace-pre-line">{c.comment}</span>} />}
+            <Field label="Snooze reminders until" value={<InlineEdit label="Snooze reminders until" kind="date" value={toDay(c.snoozeUntil)} display={c.snoozeUntil ? fmt(c.snoozeUntil) : undefined} onSave={(v) => save({ snoozeUntil: fromDay(v) })} />} />
+            <Field label="Notes" value={<InlineEdit label="Notes" kind="textarea" value={c.comment} display={c.comment ? <span className="whitespace-pre-line">{c.comment}</span> : undefined} placeholder="How you know them, what you talked about…" onSave={(v) => save({ comment: v })} />} />
           </dl>
         </RelatedCard>
 
@@ -349,7 +419,24 @@ function EmailThem({ c }: { c: Contact }) {
         router.push(`/drafts?ids=${encodeURIComponent(c.id)}`);
         return;
       }
-      r.err.forEach((m) => toast.err(m));
+      // The VP+ rule stopped it: say yes for this one person right from the message, or change the rule.
+      r.err.forEach((m) =>
+        toast.err(
+          m,
+          /VP or above/.test(m)
+            ? [
+                {
+                  label: `Email ${c.firstName || c.name} anyway`,
+                  onClick: () => {
+                    allowSenior(c);
+                    void go();
+                  },
+                },
+                { label: "Change the VP rule", href: "/settings?tab=outreach#senior" },
+              ]
+            : undefined,
+        ),
+      );
       r.info.forEach((m) => toast.info(m));
       r.ok.forEach((m) => toast.ok(m));
     } catch (e) {
@@ -362,5 +449,44 @@ function EmailThem({ c }: { c: Contact }) {
     <Button variant="primary" icon={<Send className="size-4" />} loading={busy} onClick={() => void go()} title={c.draft ? "Put the draft in Gmail and schedule it" : "Write the first email, put it in Gmail, schedule it"}>
       {c.draft ? "Schedule email" : "Draft & schedule"}
     </Button>
+  );
+}
+
+/** "Email them anyway" for one VP+ (lib/seniority.ts reads `seniorOk` as a tie: warned, never blocked). */
+function allowSenior(c: Contact, on = true) {
+  useStore.getState().updateContact(c.id, { seniorOk: on ? new Date().toISOString() : undefined }, { at: new Date().toISOString(), type: "note", note: on ? "You chose to email them although they're VP or above" : "Back under your VP+ rule" });
+  toast.ok(on ? `OK: ${c.firstName || c.name} can be drafted and scheduled like anyone else.` : "Back under your VP+ rule.");
+}
+
+/**
+ * Your VP+ rule, said where it bites (owner, 2026-12-01: "trying to email a VP and I can't override the setting or get
+ * to the settings"): why Coverage won't draft / schedule them, with the override and the setting one click away.
+ */
+function SeniorNotice({ c }: { c: Contact }) {
+  const settings = useStore((s) => s.settings);
+  const w = vpPlusWarning(c, rulesOf(settings));
+  if (!w) return null;
+  if (c.seniorOk)
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-panel px-4 py-2 text-[13px]">
+        <span className="text-ink-2">{w.title}: you chose to email them anyway.</span>
+        <button type="button" onClick={() => allowSenior(c, false)} className="text-[12px] font-medium text-brass-ink hover:underline">
+          Undo
+        </button>
+      </div>
+    );
+  if (w.tie) return null;
+  return (
+    <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber/30 bg-amber-soft px-4 py-2.5 text-[13px]">
+      <span className="min-w-0 flex-1 basis-[280px] text-amber">
+        <b>{w.title}</b> is VP or above. Your rule skips them unless you share a tie, so Coverage won&apos;t draft or schedule an email to them.
+      </span>
+      <Button size="sm" variant="primary" onClick={() => allowSenior(c)}>
+        Email them anyway
+      </Button>
+      <Link href="/settings?tab=outreach#senior" className="text-[12px] font-medium text-brass-ink hover:underline">
+        Change the VP rule
+      </Link>
+    </div>
   );
 }

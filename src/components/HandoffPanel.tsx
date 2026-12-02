@@ -9,6 +9,7 @@ import { cn } from "@/lib/util";
 import { gmailDraftUrl, gmailSearchUrl } from "@/lib/gmailLinks";
 import { handoffItems } from "@/lib/handoff";
 import { removeFromHandoff } from "@/lib/handoffActions";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * "To schedule in Gmail" (owner, 2026-11-23): drafts waiting for Gmail's own Schedule send. The extension does them
@@ -61,9 +62,9 @@ export function HandoffPanel({ onExtension, busy }: { onExtension?: () => void; 
       <ul className="divide-y divide-line border-t border-line">
         {failed.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-[13px]">
-            <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold text-brass-ink hover:underline">
+            <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold text-brass-ink hover:underline">
               {c.name}
-            </Link>
+            </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
             <Badge tone="red">Not scheduled: {c.gmailSchedule?.error ?? "unknown error"}</Badge>
             <button type="button" className="ml-auto text-[12px] text-muted hover:text-ink" onClick={() => removeFromHandoff([c.id])}>
               Remove
@@ -73,9 +74,9 @@ export function HandoffPanel({ onExtension, busy }: { onExtension?: () => void; 
         {waiting.map((w) => (
           <li key={w.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-[13px]">
             <span className="min-w-0 flex-1 basis-[200px]">
-              <Link href={`/person?id=${encodeURIComponent(w.id)}`} className="font-semibold text-brass-ink hover:underline">
+              <><Link href={`/person?id=${encodeURIComponent(w.id)}`} className="font-semibold text-brass-ink hover:underline">
                 {w.name}
-              </Link>
+              </Link><EditContactButton id={w.id} name={w.name} className="ml-0.5 align-middle" /></>
               <span className="text-muted"> · {w.step === 0 ? "First email" : w.step === -1 ? "Check-in" : `Follow-up #${w.step}`}</span>
             </span>
             <span className="num whitespace-nowrap text-ink-2">{when(w.at)}</span>

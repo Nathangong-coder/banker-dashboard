@@ -15,6 +15,7 @@ import { rulesOf } from "@/lib/outreach";
 import { boardInputs, outreachBoard, starsOf, type BoardRow } from "@/lib/outreachBoard";
 import { SENIORITY_LABEL, searchHooksOf, type Seniority } from "@/lib/peopleSearch";
 import { addChecked, startSearch, stopPeopleSearch, usePeopleRun, type RunOptions, type RunPerson } from "@/lib/peopleRun";
+import { EditContactButton } from "@/components/EditContact";
 
 /**
  * Find people (owner, 2026-11-28/29). First time: a short setup, one step at a time (companies → who qualifies →
@@ -503,9 +504,9 @@ function Results({ results, running, added }: { results: RunPerson[]; running: b
                 {rows.map((r) => (
                   <li key={r.slug} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-[13px]">
                     {r.contactId ? (
-                      <Link href={`/person?id=${encodeURIComponent(r.contactId)}`} className="font-semibold hover:underline">
+                      <><Link href={`/person?id=${encodeURIComponent(r.contactId)}`} className="font-semibold hover:underline">
                         {r.name}
-                      </Link>
+                      </Link><EditContactButton id={r.contactId} name={r.name} className="ml-0.5 align-middle" /></>
                     ) : (
                       <span className="font-semibold">{r.name}</span>
                     )}

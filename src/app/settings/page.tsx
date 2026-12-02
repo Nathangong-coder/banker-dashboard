@@ -2,7 +2,8 @@
 
 import { AccountSettings, restoreBackupHere } from "@/components/Account";
 import { isFullBackup } from "@/lib/backup";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { OutreachRulesEditor } from "@/components/OutreachRules";
 import { HooksEditor } from "@/components/Hooks";
@@ -219,6 +220,14 @@ function SettingsTabs({ tab, sub, onTab }: { tab: Tab; sub: Sub; onTab: (t: Tab,
 }
 
 export default function SettingsPage() {
+  return (
+    <Suspense>
+      <SettingsBody />
+    </Suspense>
+  );
+}
+
+function SettingsBody() {
   const { settings, setSettings, clearAll, replaceAll } = useStore();
   const [{ tab, sub }, setTabState] = useState(readTab);
   // An in-app navigation (a tour step, a link) can render this before the address bar has the new ?tab=: read it again.
@@ -226,6 +235,18 @@ export default function SettingsPage() {
     const t = setTimeout(() => setTabState(readTab()), 0);
     return () => clearTimeout(t);
   }, []);
+  // A link elsewhere (a toast's "Outreach rules" button, the profile menu) can change ?tab= while this page is open,
+  // and a #section in it is scrolled to once that tab has rendered.
+  const search = useSearchParams();
+  useEffect(() => {
+    const t1 = setTimeout(() => setTabState(readTab()), 0);
+    const id = window.location.hash.slice(1);
+    const t2 = id && id !== "alerts" ? setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 150) : undefined;
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [search]);
   const go = (t: Tab, s?: Sub) => {
     const next = { tab: t, sub: s ?? (t === "email" ? sub : "writing") };
     setTabState(next);
