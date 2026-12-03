@@ -3,6 +3,8 @@
 // tokens per step roughly flat instead of growing with every step.
 import { actPage, describePoint, describeTarget, observePage } from "./page.js";
 import { complete, parseJson } from "./llm.js";
+// The general browser agent (Coverage → Agent) lives in task.js; re-exported here so the store build's one stub covers it.
+export { runTask, gateOf } from "./task.js";
 
 const MAX_ELEMENTS = 150;
 const MAX_TEXT = 3500;
@@ -15,7 +17,7 @@ const HISTORY = 12;
 const MIN_GAP = 3500;
 /** Last call per provider (a provider's rate limit is its own: DeepSeek's calls don't wait on Qwen's). */
 const lastCall = new Map();
-async function paced(fn, onWait, lane = "default") {
+export async function paced(fn, onWait, lane = "default") {
   for (let tries = 0; ; tries++) {
     const last = lastCall.get(lane) ?? 0;
     const wait = last + MIN_GAP + Math.random() * 1500 - Date.now();

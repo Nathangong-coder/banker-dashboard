@@ -1,6 +1,7 @@
 "use client";
 
 import { PEOPLE_HANDLERS } from "./peopleRun";
+import { AGENT_HANDLERS } from "./agentRun";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { blobs, useStore } from "./store";
@@ -74,7 +75,7 @@ export const useFinderStatus = create<{ text?: string; running: boolean; set: (t
 
 let cmdSeq = 0;
 /** Ask the extension to do something (only these commands exist; see extension/content/dashboard.js). */
-export function sendCommand<T = unknown>(type: "fillJobs" | "focusJob" | "linkedinJobs" | "handshakeJobs" | "scheduleInGmail" | "findPeople" | "readProfiles" | "stopPeople", payload: unknown, timeoutMs = 15_000): Promise<T> {
+export function sendCommand<T = unknown>(type: "fillJobs" | "focusJob" | "linkedinJobs" | "handshakeJobs" | "scheduleInGmail" | "findPeople" | "readProfiles" | "stopPeople" | "agentTask" | "agentStop", payload: unknown, timeoutMs = 15_000): Promise<T> {
   const id = `cmd${Date.now()}_${cmdSeq++}`;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -901,7 +902,7 @@ export function useExtensionBridge(ready: boolean) {
         useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true, gmailSchedule: m.features?.gmailSchedule === true });
       if (m.kind !== "request" || typeof m.id !== "string" || typeof m.type !== "string") return;
       // peopleRun.ts imports this module too: its handlers are looked up now, not spread in at load (an import cycle).
-      const handler = HANDLERS[m.type] ?? PEOPLE_HANDLERS[m.type];
+      const handler = HANDLERS[m.type] ?? PEOPLE_HANDLERS[m.type] ?? AGENT_HANDLERS[m.type];
       if (!handler) return reply(m.id, { ok: false, error: "Unknown request." });
       try {
         reply(m.id, { ok: true, result: await handler(m.payload) });

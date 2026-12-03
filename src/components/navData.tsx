@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Puzzle, BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Bot, Puzzle, BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -77,6 +77,12 @@ export const NAV: NavCategory[] = [
     label: "Applications",
     icon: BriefcaseBusiness,
     pages: [{ href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to, autofill, and each firm's application status" }],
+  },
+  // Owner, 2026-12-02: "an actual Claude in Chrome harness/feature".
+  {
+    label: "Agent",
+    icon: Bot,
+    pages: [{ href: "/agent", label: "Agent", icon: Bot, hint: "An AI that uses your browser for you, step by step; asks before it sends or submits" }],
   },
 ];
 

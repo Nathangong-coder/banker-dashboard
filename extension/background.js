@@ -37,7 +37,7 @@ import {
   switchToSignIn,
 } from "./sites/apply.js";
 import { captureLinkedInJob, isLinkedInWall, linkedinJobsUrl, readLinkedInJobs, readLinkedInPeople, readLinkedInProfile } from "./sites/linkedin.js";
-import { runFill } from "./agent/agent.js";
+import { runFill, runTask, gateOf, paced } from "./agent/agent.js";
 // Tracking never opens a tab: with no Coverage tab open its calls fail fast and wait in the outbox.
 const askQuiet = (type, payload) => askDashboard(type, payload, { create: false });
 import { GMAIL_ORIGIN, TRACKING_TYPES, flushOutbox, fromGmail, syncPixelKey, watchGmailScript } from "./tracking.js";
@@ -1291,8 +1291,36 @@ function cleanSchedule(raw) {
     return [{ id: String(i.id), to: String(i.to).slice(0, 320), subject: String(i.subject ?? "").slice(0, 300), messageId: String(i.messageId), threadId, at: String(i.at) }];
   });
 }
-async function scheduleInGmail(items) {
+/**
+ * The AI agent's turn at one Gmail draft, in the Gmail tab that's already open (owner, 2026-12-02: "more like Claude
+ * in Chrome, where you read the screen"). The plain Send button and Discard are never allowed; Gmail's own Schedule
+ * send menu is. Success = it finished AND Gmail said "Send scheduled"; the dashboard still trusts only Gmail's
+ * Scheduled folder afterwards.
+ */
+const GMAIL_RULES = {
+  allow: ["schedul", "more send options", "pick date", "^\\s*(ok|done|save)\\s*$"],
+  block: ["^\\s*send\\b(?!.*schedul)", "discard", "delete", "^\\s*send now", "trash", "forward", "reply all"],
+};
+async function agentScheduleOne(tabId, it, when, model, vision, onStep) {
+  const subject = it.subject ? ` with the subject "${it.subject}"` : " (a reply in an existing thread)";
+  const task =
+    `In this Gmail tab, schedule ONE existing draft. The draft is addressed to ${it.to}${subject}. Find it in Drafts ` +
+    `(searching Gmail for "in:drafts to:${it.to}" works) and open it. Then use Gmail's Schedule send: the small arrow ` +
+    `next to the Send button → "Schedule send" → "Pick date & time" → type the date exactly as "${when.date}" and the time exactly as "${when.time}" (Gmail reads those formats) ` +
+    `→ press "Schedule send". NEVER press the plain Send button and never change the email's text or recipients. You're ` +
+    `done when Gmail shows "Send scheduled for …"; if you can't find the draft, finish with done/success:false.`;
+  const run = await runTask({ tabId, task, model, vision, canSee: canSee(model), see: "auto", maxSteps: 20, shot: canDebug() ? cdpShot : undefined, gate: gateOf(GMAIL_RULES), ask: async () => "skip", onStep, pace: paced, pressKey: agentKey });
+  const confirmed = await chrome.scripting
+    .executeScript({ target: { tabId }, func: () => [...document.querySelectorAll("[role=alert], .bAq, .vh")].some((n) => /send scheduled|scheduled for/i.test(n.textContent ?? "")) })
+    .then(([r]) => !!r?.result)
+    .catch(() => false);
+  return { ok: run.outcome === "done" && (confirmed || /scheduled/i.test(run.answer)), run };
+}
+
+async function scheduleInGmail(items, opts = {}) {
   if (!items.length) return { results: [] };
+  const agent = typeof runTask === "function" ? await modelFrom(opts.agent) : null;
+  const agentVision = agent ? ((await modelFrom(opts.vision)) ?? (await visionModel())) : undefined;
   if (!(await chrome.permissions.contains({ origins: [`${GMAIL_ORIGIN}/*`] }).catch(() => false)))
     throw new Error("Turn on “Schedule emails in Gmail” in the Coverage extension's Options (it asks for access to Gmail), then try again.");
   if (typeof scheduleDraftInPage !== "function") throw new Error("This copy of the extension can't schedule in Gmail (store build).");
@@ -1356,11 +1384,23 @@ async function scheduleInGmail(items) {
       await sleep(2500);
       // At most 90 s per email: a Gmail page that never answers used to hold the run open forever, so the window
       // was never closed.
-      const [{ result }] = await Promise.race([
-        chrome.scripting.executeScript({ target: { tabId }, func: scheduleDraftInPage, args: [it, when] }),
-        sleep(90_000).then(() => [{ result: { ok: false, error: "Gmail didn't respond within 90 seconds" } }]),
-      ]).catch((e) => [{ result: { ok: false, error: e.message } }]);
-      results.push({ id: it.id, ok: !!result?.ok, error: result?.ok ? undefined : String(result?.error ?? "no answer").slice(0, 200) });
+      const [{ result }] = opts.onlyAgent && agent
+        ? [{ result: { ok: false, error: "(AI agent only)" } }]
+        : await Promise.race([
+            chrome.scripting.executeScript({ target: { tabId }, func: scheduleDraftInPage, args: [it, when] }),
+            sleep(90_000).then(() => [{ result: { ok: false, error: "Gmail didn't respond within 90 seconds" } }]),
+          ]).catch((e) => [{ result: { ok: false, error: e.message } }]);
+      // The script couldn't (Gmail changed something, an odd draft): the AI agent reads the screen and tries.
+      if (!result?.ok && agent) {
+        await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#drafts` });
+        await sleep(2000);
+        const steps = [];
+        const a = await agentScheduleOne(tabId, it, when, agent, agentVision, (s) => steps.push(`${s.n}. ${s.thought} → ${s.results.join("; ")}`)).catch((e) => ({ ok: false, run: { answer: e.message } }));
+        results.push({ id: it.id, ok: a.ok, by: "agent", model: agent.model, error: a.ok ? undefined : `script: ${String(result?.error ?? "no answer").slice(0, 80)}; AI agent: ${String(a.run?.answer ?? "didn't finish").slice(0, 120)}`, steps: steps.slice(-20) });
+        await sleep(1500);
+        continue;
+      }
+      results.push({ id: it.id, ok: !!result?.ok, by: "script", error: result?.ok ? undefined : String(result?.error ?? "no answer").slice(0, 200) });
       await sleep(2000);
     }
   } finally {
@@ -1388,6 +1428,123 @@ async function closeLeftoverGmailWindow() {
 // A new worker means no run is going on: close a Gmail window an interrupted run left behind.
 closeLeftoverGmailWindow().catch(() => {});
 
+/* ---------------- The general AI agent (owner, 2026-12-02: "an actual Claude in Chrome harness") ----------------
+ * Your Coverage tab (Agent page) sends a task; the agent works in a window of its own, step by step (agent/task.js),
+ * reporting every step (what it saw, thought and did) back to that tab, and asking you there before any click that
+ * changes something outside the page. Test build only (the store build has no agent). */
+const agentRuns = new Map();
+const PROVIDER_IDS = /^(anthropic|openai|google|deepseek|qwen|glm|compatible)$/;
+const cdpShot = async (id) => `data:image/jpeg;base64,${(await cdp(id, "Page.captureScreenshot", { format: "jpeg", quality: 55, optimizeForSpeed: true })).data}`;
+const agentKey = async (id, k) => {
+  if (!canDebug() || !KEYS[k]) return false;
+  await trustedKey(id, k);
+  return true;
+};
+
+async function modelFrom(ref) {
+  if (!ref || !PROVIDER_IDS.test(String(ref.provider)) || typeof ref.model !== "string" || !ref.model) return null;
+  const S = await chrome.storage.local.get({ keys: {}, bases: {} });
+  const key = S.keys[ref.provider];
+  return key ? { provider: ref.provider, model: ref.model.slice(0, 120), key, baseURL: S.bases[ref.provider] } : null;
+}
+
+function cleanAgentTask(p) {
+  const runId = String(p.runId ?? "");
+  if (!/^[a-z0-9_-]{4,40}$/i.test(runId)) throw new Error("Bad run id.");
+  const task = String(p.task ?? "").trim().slice(0, 4000);
+  if (!task) throw new Error("Tell the agent what to do.");
+  const startUrl = /^https?:\/\//i.test(String(p.startUrl ?? "")) ? String(p.startUrl).slice(0, 2000) : "https://www.google.com/";
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.length <= 200).slice(0, 20) : []);
+  for (const r of [...list(p.rules?.allow), ...list(p.rules?.block)]) new RegExp(r, "i"); // throws on a bad pattern
+  return {
+    runId,
+    task,
+    startUrl,
+    model: p.model,
+    vision: p.vision,
+    see: p.see === "always" ? "always" : "auto",
+    maxSteps: Math.min(Math.max(Number(p.maxSteps) || 25, 1), 60),
+    watch: p.watch === true,
+    keepOpen: p.keepOpen === true,
+    allowLinkedIn: p.allowLinkedIn === true,
+    rules: { allow: list(p.rules?.allow), block: list(p.rules?.block) },
+  };
+}
+
+async function agentTask(p) {
+  if (typeof runTask !== "function") throw new Error("This copy of the extension has no AI agent (it's the store build). Load the test build from the repo's extension folder.");
+  const model = await modelFrom(p.model);
+  if (!model) throw new Error(`The extension has no ${p.model?.provider ?? "AI"} key yet. Reload this Coverage tab once (it hands the extension your keys from Settings → Data), then try again.`);
+  if (!(await chrome.permissions.contains({ origins: ["<all_urls>"] }).catch(() => false)))
+    throw new Error('Let the agent open websites first: extension Options → "Fill applications on any site" (Chrome asks you to allow access to all sites).');
+  const vision = (await modelFrom(p.vision)) ?? (await visionModel());
+  const yours = await chrome.windows.getLastFocused().catch(() => null);
+  const win = await chrome.windows.create({ url: p.startUrl, focused: p.watch, state: "normal", width: 1280, height: 900 });
+  const tabId = win.tabs?.[0]?.id ?? (await chrome.tabs.query({ windowId: win.id }))[0]?.id;
+  if (!tabId) throw new Error("Couldn't open a window for the agent.");
+  await chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {});
+  const ctrl = new AbortController();
+  agentRuns.set(p.runId, { ctrl, windowId: win.id, tabId });
+  const { agentWins = [] } = await chrome.storage.session.get("agentWins").catch(() => ({}));
+  await chrome.storage.session.set({ agentWins: [...agentWins, win.id] }).catch(() => {});
+  const send = (type, payload) => askDashboard(type, { runId: p.runId, ...payload }, { create: false });
+
+  (async () => {
+    let result;
+    let focusedIt = false;
+    try {
+      await loadedWithin(tabId, 30_000);
+      if (canDebug()) {
+        // Attach before anything is measured (the "started debugging" bar resizes the page), and keep menus open.
+        await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+        await sleep(800);
+      }
+      const [{ result: shown } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: () => document.visibilityState }).catch(() => []);
+      if (shown !== "visible" && !p.watch) {
+        await chrome.windows.update(win.id, { focused: true }).catch(() => {});
+        focusedIt = true;
+      }
+      result = await runTask({
+        tabId,
+        task: p.task,
+        model,
+        vision,
+        canSee: canSee(model),
+        see: p.see,
+        maxSteps: p.maxSteps,
+        shot: canDebug() ? cdpShot : undefined,
+        gate: gateOf(p.rules),
+        ask: (text) => send("agentAsk", { text }).then((v) => (["approve", "skip", "stop"].includes(v) ? v : "stop")),
+        onStep: (s) => void send("agentStep", { step: s }).catch(() => {}),
+        onWait: (msg) => void send("agentStep", { wait: msg }).catch(() => {}),
+        signal: ctrl.signal,
+        allowLinkedIn: p.allowLinkedIn,
+        pace: paced,
+        pressKey: agentKey,
+      });
+    } catch (e) {
+      result = { outcome: "error", answer: e instanceof Error ? e.message : String(e) };
+    } finally {
+      agentRuns.delete(p.runId);
+      await Promise.race([detachDebugger(tabId), sleep(3000)]);
+      if (!p.keepOpen) await chrome.windows.remove(win.id).catch(() => {});
+      const { agentWins: now = [] } = await chrome.storage.session.get("agentWins").catch(() => ({}));
+      await chrome.storage.session.set({ agentWins: now.filter((w) => w !== win.id) }).catch(() => {});
+      if (focusedIt && yours?.id) await chrome.windows.update(yours.id, { focused: true }).catch(() => {});
+    }
+    const { task: _t, ...summary } = result ?? {};
+    await send("agentDone", { result: summary }).catch(() => {});
+  })();
+  return { started: true };
+}
+
+/** Windows of agent runs a stopped worker left open (not kept open on purpose): closed by the next worker. */
+(async () => {
+  const { agentWins = [] } = await chrome.storage.session.get("agentWins").catch(() => ({}));
+  for (const w of agentWins) await chrome.windows.remove(w).catch(() => {});
+  if (agentWins.length) await chrome.storage.session.set({ agentWins: [] }).catch(() => {});
+})();
+
 /** Commands from your Coverage tab (through content/dashboard.js), only from the dashboard address you set. */
 async function fromDashboard(msg, sender) {
   const dashboard = await getDashboard();
@@ -1399,7 +1556,13 @@ async function fromDashboard(msg, sender) {
     return syncVault();
   }
   if (msg.type === "fillJobs") return fillJobs({ jobs: cleanJobs(p.jobs), watch: p.watch === true });
-  if (msg.type === "scheduleInGmail") return scheduleInGmail(cleanSchedule(p.items));
+  if (msg.type === "scheduleInGmail") return scheduleInGmail(cleanSchedule(p.items), { agent: p.agent, vision: p.vision, onlyAgent: p.onlyAgent === true });
+  if (msg.type === "agentTask") return agentTask(cleanAgentTask(p));
+  if (msg.type === "agentStop") {
+    const r = agentRuns.get(String(p.runId ?? ""));
+    r?.ctrl.abort();
+    return { stopped: !!r };
+  }
   if (msg.type === "focusJob" && ID.test(String(p.jobId))) return focusJob(String(p.jobId));
   if (msg.type === "findPeople") return findPeople({ searches: cleanSearches(p.searches), perSearch: Math.min(Math.max(Number(p.perSearch) || 10, 1), 20), watch: p.watch === true });
   if (msg.type === "readProfiles") {

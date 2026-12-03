@@ -82,7 +82,7 @@ const add = (dir) => {
 add(src);
 // The worker imports agent/agent.js (the AI agent that finishes applications); the store build gets a stand-in that
 // turns it off, so the store build still has no agent code.
-const AGENT_STUB = "// Store build: no AI agent (the test build has extension/agent/).\nexport const runAgent = null;\nexport const runFill = null;\n";
+const AGENT_STUB = "// Store build: no AI agent (the test build has extension/agent/).\nexport const runAgent = null;\nexport const runFill = null;\nexport const runTask = null;\nexport const gateOf = null;\nexport const paced = null;\n";
 if (!withAgent) zip.file("agent/agent.js", AGENT_STUB);
 // Gmail Schedule send (test build only): the worker imports it, so the store build gets a stand-in with nothing in it.
 const GMAIL_SCHEDULE_STUB = "// Store build: no Gmail scheduling (the test build has sites/gmailSchedule.js).\nexport const scheduleDraftInPage = null;\n";

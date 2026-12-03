@@ -564,6 +564,17 @@ export interface Settings {
    * undefined = gmail (owner, 2026-11-29: scheduled emails live in Gmail's own Scheduled folder by default).
    */
   sendMode?: "coverage" | "gmail";
+  /**
+   * The browser agent (Agent page, extension test build; owner 2026-12-02: "an actual Claude in Chrome harness").
+   * Providers are the extension's ids (agentRun.ts#extProviderOf). `gmail`: how Gmail's Schedule send is done:
+   * "script" = the fixed steps only, "fallback" (default) = the script, and the agent when the script can't, "agent" = the agent reads the screen every time.
+   */
+  agent?: {
+    model?: { provider: "anthropic" | "openai" | "google" | "deepseek" | "qwen" | "glm" | "compatible"; model: string };
+    vision?: { provider: "anthropic" | "openai" | "google" | "deepseek" | "qwen" | "glm" | "compatible"; model: string };
+    see?: "auto" | "always";
+    gmail?: "script" | "fallback" | "agent";
+  };
   /** Find people: your last setup (app/find, owner 2026-11-29: "the second time, ask \"use existing settings?\""). */
   findPeople?: { banks: Record<string, Record<string, number>>; levels: import("./peopleSearch").Seniority[]; verify: boolean; findEmails: boolean; watch?: boolean; at: string };
   /** When sends go out (lib/sendWindow.ts). undefined = 9–11 AM the recipient's time, weekdays. */

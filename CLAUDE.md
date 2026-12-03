@@ -616,6 +616,32 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `navData.ts#SETTINGS_INDEX` ("VP", "signature", "send window"…). Applications moved from the profile menu to the
   bar; the profile menu gained "Chrome extension". Don't run prettier with defaults here (80 cols); the repo is ~220.
 
+## Browser agent: Agent page + Gmail fallback (owner, 2026-12-02: "an actual Claude in Chrome harness"; extension 1.23.0)
+
+- **Loop** `extension/agent/task.js#runTask` (re-exported by agent.js so the store stub covers it): each step reads
+  the tab (`page.js#observePage`: numbered elements + visible text; a CDP screenshot every step with `see: "always"`
+  and a model that can see, else only when stuck, else the vision helper), the model returns ≤6 actions (click,
+  click_xy, type, choose, key, scroll, navigate, wait, done), real input through the debugger. `gateOf(rules)`: a
+  click on a RISKY label (send, submit, buy, delete, schedule…) asks you; task `rules.allow` / `block` (regex
+  sources, block wins) override. Page text is untrusted (system prompt); never passwords.
+- **Worker** `background.js#agentTask` (command from the dashboard, needs the all-sites permission = Options "Fill
+  applications on any site"): own window (focused when "Show its window"), steps → `agentStep`, questions →
+  `agentAsk` (the content script waits ≤150 s, then it's "stop"), end → `agentDone`; `agentStop` aborts; windows of
+  runs a dead worker left are closed by the next one (`session.agentWins`). Model keys = the ones the dashboard
+  hands over (`aiKeys`); `agentRun.ts#extProviderOf` maps dashboard providers to the extension's.
+- **Dashboard** `/agent` (nav category Agent; `lib/agentRun.ts` store `useAgent`, `AGENT_HANDLERS` looked up by
+  applyBridge): task, start URL, model (`settings.agent.model`), screenshots, show window / keep open, max steps;
+  live steps with screenshots, "Needs your OK" bar (Yes / No / Stop), answer, tokens + cost; history (no images) in
+  localStorage `coverage:agentRuns`; usage counted as route "/agent".
+- **Gmail:** `settings.agent.gmail` = "fallback" (default: the script, then the agent when it fails) / "agent" /
+  "script"; `agentScheduleOne` (GMAIL_RULES: plain Send, Discard, Delete, Forward blocked; schedule menu allowed;
+  asks are answered "skip"); success = done + Gmail's "Send scheduled" alert; results carry `by: "agent"`.
+- **Tested 2026-12-02:** `check:agent` (gate rules, a run that asks before "Buy now" and obeys "no"); live with
+  deepseek-v4.1-flash (DashScope) in headless Edge on made-up pages (scratch harness, not kept): booking form with a
+  custom dropdown, 5 steps / 13 s / ~4.8K tokens (it tried a decoy "Send now": the gate asked); Gmail-like schedule
+  menu 5 steps / 10.6 s, plain Send never pressed (it typed the date as 12/09/2026, so the task now says "exactly").
+  **Not run:** the extension end to end in Chrome (worker window, debugger, dashboard approvals), real Gmail.
+
 ## Applications tracker, step 1: one record per application (owner, 2026-12-02; `check:apprecords`; TODO.md)
 
 - `lib/appRecords.ts#buildRecords` (pure): key = canonBank + program kind + summer (no year on an SA = your target

@@ -10,8 +10,8 @@
 // The dashboard side is src/lib/applyBridge.ts. Messages are only exchanged with this same window.
 (() => {
   const CHANNEL = "coverage-ext";
-  const ALLOWED = new Set(["plan", "submitted", "fillStatus", "foundJob", "finderStatus", "vault", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "pixelKey", "pixelSent", "pixelSeen", "pixelStatus", "peopleFound", "peopleStatus", "profileRead"]);
-  const COMMANDS = new Set(["fillJobs", "focusJob", "linkedinJobs", "handshakeJobs", "scheduleInGmail", "findPeople", "readProfiles", "stopPeople"]);
+  const ALLOWED = new Set(["plan", "submitted", "fillStatus", "foundJob", "finderStatus", "vault", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "pixelKey", "pixelSent", "pixelSeen", "pixelStatus", "peopleFound", "peopleStatus", "profileRead", "agentStep", "agentAsk", "agentDone"]);
+  const COMMANDS = new Set(["fillJobs", "focusJob", "linkedinJobs", "handshakeJobs", "scheduleInGmail", "findPeople", "readProfiles", "stopPeople", "agentTask", "agentStop"]);
   const pending = new Map();
   // After the extension is reloaded or updated, this copy (already in the open tab) can't reach it any more: every
   // chrome.* call throws "Extension context invalidated". Say so to the page (it shows "reload this tab") instead.

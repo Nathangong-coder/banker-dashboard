@@ -27,12 +27,23 @@ export function DraftModelBench() {
   const candidates = useMemo(() => {
     const out: ModelRef[] = [...modelChain(settings)];
     const providers = [...new Set(settings.vault.ai.filter((k) => k.ok !== false).map((k) => k.provider!))];
-    for (const p of providers) for (const m of modelOptions(settings, p).filter((x) => CHEAP.test(x)).slice(0, 4)) out.push({ provider: p, model: m });
+    for (const p of providers)
+      for (const m of modelOptions(settings, p)
+        .filter((x) => CHEAP.test(x))
+        .slice(0, 4))
+        out.push({ provider: p, model: m });
     const seen = new Set<string>();
     return out.filter((m) => !seen.has(key(m)) && seen.add(key(m))).slice(0, 12);
   }, [settings]);
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  const chosen = picked ?? new Set(candidates.filter((m, i) => i === 0 || CHEAP.test(m.model)).slice(0, 5).map(key));
+  const chosen =
+    picked ??
+    new Set(
+      candidates
+        .filter((m, i) => i === 0 || CHEAP.test(m.model))
+        .slice(0, 5)
+        .map(key),
+    );
   const [running, setRunning] = useState<{ done: number; total: number } | null>(null);
   const [results, setResults] = useState<{ summary: ModelSummary; ref: ModelRef; cases: CaseResult[] }[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -88,9 +99,8 @@ export function DraftModelBench() {
       {open && (
         <div className="mt-2 space-y-2">
           <p className="text-[11.5px] text-muted">
-            Drafting only sends the blanks in your template (a career path, a detail from your notes) to the AI; your own wording and signature are put back by
-            Coverage, so a cheap model is usually enough. Test which of yours get {BENCH_CASES.length} made-up examples right, then pick one. Each test costs one
-            short AI call per example.
+            Drafting only sends the blanks in your template (a career path, a detail from your notes) to the AI; your own wording and signature are put back by Coverage, so a cheap model is usually enough. Test which of
+            yours get {BENCH_CASES.length} made-up examples right, then pick one. Each test costs one short AI call per example.
           </p>
           {drafting && (
             <p className="text-[12px] text-ink-2">
@@ -103,17 +113,19 @@ export function DraftModelBench() {
           <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
             <legend className="sr-only">Models to test</legend>
             {candidates.map((m) => (
-              <Checkbox
-                key={key(m)}
-                checked={chosen.has(key(m))}
-                onChange={(v) => {
-                  const next = new Set(chosen);
-                  if (v) next.add(key(m));
-                  else next.delete(key(m));
-                  setPicked(next);
-                }}
-                label={m.model}
-              />
+              <label key={key(m)} className="num flex items-center gap-1.5 text-[12px] text-ink-2">
+                <Checkbox
+                  checked={chosen.has(key(m))}
+                  onChange={(v) => {
+                    const next = new Set(chosen);
+                    if (v) next.add(key(m));
+                    else next.delete(key(m));
+                    setPicked(next);
+                  }}
+                  label={m.model}
+                />
+                {m.model}
+              </label>
             ))}
           </fieldset>
           <div className="flex items-center gap-2">
@@ -180,7 +192,10 @@ export function DraftModelBench() {
                                 <span className={c.ok ? "text-green" : "text-red"}>{c.ok ? "✓" : "✗"}</span> {BENCH_CASES.find((x) => x.id === c.id)?.label}
                                 {!c.ok && <span className="text-muted"> · {c.issues.join("; ")}</span>}
                                 <div className="num truncate text-muted" title={Object.values(c.fills).join(" | ")}>
-                                  → {Object.values(c.fills).map((f) => (f ? `“${f}”` : "(empty)")).join(" | ")}
+                                  →{" "}
+                                  {Object.values(c.fills)
+                                    .map((f) => (f ? `“${f}”` : "(empty)"))
+                                    .join(" | ")}
                                 </div>
                               </li>
                             ))}

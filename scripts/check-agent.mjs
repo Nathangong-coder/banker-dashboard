@@ -171,4 +171,51 @@ checks.push(["mix", mixOk]);
   console.log(`${pass ? "ok  " : "FAIL"} vision helper: only the screenshot step goes to it (${seen.join(", ")})`);
   checks.push(["vision helper", pass]);
 }
+// ---- The general agent (agent/task.js): the click gate, and one run where a risky click is asked and refused.
+{
+  const { gateOf, runTask } = await import(pathToFileURL(`${repo}/extension/agent/task.js`).href);
+  const gmail = gateOf({ allow: ["schedul", "more send options", "pick date"], block: ["^\\s*send\\b(?!.*schedul)", "discard", "delete"] });
+  const click = { type: "click" };
+  const g = [gmail("Send ‪(Ctrl-Enter)‬", click), gmail("Send", click), gmail("Schedule send", click), gmail("More send options", click), gmail("Discard draft", click), gmail("Pick date & time", click)];
+  const gateOk = g.join() === "block,block,ok,ok,block,ok";
+  const plain = gateOf();
+  const defOk = plain("Submit application", click) === "ask" && plain("Next", click) === "ok" && plain("Buy now", click) === "ask" && plain("Search", { type: "type", text: "x", enter: true }) === "ok" && plain("Send message", { type: "type", enter: true }) === "ask";
+  console.log(`${gateOk ? "ok  " : "FAIL"} gate (Gmail rules): plain Send / Discard blocked, Schedule send allowed (${g.join(",")})`);
+  console.log(`${defOk ? "ok  " : "FAIL"} gate (default): submit / buy / send ask you, ordinary clicks don't`);
+  checks.push(["gate gmail", gateOk], ["gate default", defOk]);
+
+  const shop = { url: "https://shop.example/item", title: "Item", elements: ['[0] input type=text "Search"', '[1] button "Buy now"', '[2] button "Reviews"'], text: "A thing", scroll: { y: 0, max: 900 }, view: { w: 1280, h: 800, dpr: 1 } };
+  const labels = ["Search", "Buy now", "Reviews"];
+  const did = [];
+  let n = 0;
+  globalThis.chrome = {
+    tabs: { get: async () => ({ status: "complete", url: shop.url, active: true }), update: async () => {} },
+    scripting: {
+      executeScript: async ({ func, args }) => {
+        if (func.name === "observePage") return [{ result: { ...shop, scroll: { y: n * 10, max: 900 } } }];
+        if (func.name === "describeTarget") return [{ result: labels[args[0]] }];
+        if (func.name === "actPage") {
+          did.push(`${args[0].type}:${labels[args[0].index] ?? ""}`);
+          return [{ result: { ok: true, note: "done" } }];
+        }
+        return [{ result: null }];
+      },
+    },
+  };
+  const script = [
+    { thought: "search then buy", actions: [{ type: "type", index: 0, text: "socks" }, { type: "click", index: 1 }] },
+    { thought: "user said no; read reviews", actions: [{ type: "click", index: 2 }] },
+    { thought: "done", actions: [{ type: "done", success: true, answer: "Read the reviews; didn't buy." }] },
+  ];
+  globalThis.fetch = async () => {
+    const text = JSON.stringify(script[n++] ?? { actions: [{ type: "done", success: false, answer: "out" }] });
+    return { ok: true, json: async () => ({ choices: [{ message: { content: text } }], usage: { prompt_tokens: 200, completion_tokens: 30 } }) };
+  };
+  const asked = [];
+  const steps = [];
+  const r = await runTask({ tabId: 1, task: "Look at this item", model: { provider: "compatible", model: "glm-5.3-flash", key: "k", baseURL: "https://example.invalid/v1" }, ask: async (t) => (asked.push(t), "skip"), onStep: (s) => steps.push(s), signal: new AbortController().signal });
+  const runOk = r.outcome === "done" && asked.length === 1 && /Buy now/.test(asked[0]) && did.join() === "type:Search,click:Reviews" && steps.length === 3 && r.inTokens === 600;
+  console.log(`${runOk ? "ok  " : "FAIL"} agent run: asked before "Buy now", didn't click it after "no", finished (${did.join(", ")}; asked ${asked.length}×; ${r.outcome})`);
+  checks.push(["agent run", runOk]);
+}
 process.exit(checks.every(([, ok]) => ok) ? 0 : 1);
