@@ -1299,9 +1299,18 @@ async function scheduleInGmail(items) {
   // Gmail in a window of its own, opened behind yours and closed when done (owner, 2026-12-01: "I don't want it to
   // change my browser, just create a new tab and have it do it itself"). It used to take over your Gmail tab.
   const yours = await chrome.windows.getLastFocused().catch(() => null);
+  await closeLeftoverGmailWindow();
   const win = await chrome.windows.create({ url: `${GMAIL_ORIGIN}/mail/u/0/#drafts`, focused: false, state: "normal", width: 1280, height: 900 });
+  // Remembered so a run Chrome cut short (the worker stopped mid-run) doesn't leave the window open: the next time
+  // the worker wakes it closes it (owner, 2026-12-02: "auto-close the browser once you're done; it still lingers").
+  gmailRunActive = true;
+  await chrome.storage.session.set({ gmailWin: win.id }).catch(() => {});
   const tabId = win.tabs?.[0]?.id ?? (await chrome.tabs.query({ windowId: win.id }))[0]?.id;
-  if (!tabId) throw new Error("Couldn't open a Gmail window.");
+  if (!tabId) {
+    gmailRunActive = false;
+    await chrome.windows.remove(win.id).catch(() => {});
+    throw new Error("Couldn't open a Gmail window.");
+  }
   await chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {});
   let focusedIt = false;
   const results = [];
@@ -1345,19 +1354,39 @@ async function scheduleInGmail(items) {
       await sleep(1200);
       await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#search/${encodeURIComponent(`in:drafts to:${it.to}`).replace(/%20/g, "+")}` });
       await sleep(2500);
-      const [{ result }] = await chrome.scripting
-        .executeScript({ target: { tabId }, func: scheduleDraftInPage, args: [it, when] })
-        .catch((e) => [{ result: { ok: false, error: e.message } }]);
+      // At most 90 s per email: a Gmail page that never answers used to hold the run open forever, so the window
+      // was never closed.
+      const [{ result }] = await Promise.race([
+        chrome.scripting.executeScript({ target: { tabId }, func: scheduleDraftInPage, args: [it, when] }),
+        sleep(90_000).then(() => [{ result: { ok: false, error: "Gmail didn't respond within 90 seconds" } }]),
+      ]).catch((e) => [{ result: { ok: false, error: e.message } }]);
       results.push({ id: it.id, ok: !!result?.ok, error: result?.ok ? undefined : String(result?.error ?? "no answer").slice(0, 200) });
       await sleep(2000);
     }
   } finally {
-    await detachDebugger(tabId);
+    // Close first: a detach that hangs must not keep the window open.
+    await Promise.race([detachDebugger(tabId), sleep(3000)]);
     await chrome.windows.remove(win.id).catch(() => {});
+    await chrome.storage.session.remove("gmailWin").catch(() => {});
+    gmailRunActive = false;
     if (focusedIt && yours?.id) await chrome.windows.update(yours.id, { focused: true }).catch(() => {});
   }
   return { results };
 }
+
+/** True while scheduleInGmail runs in this worker; a remembered window without a run is a leftover. */
+let gmailRunActive = false;
+async function closeLeftoverGmailWindow() {
+  if (gmailRunActive) return;
+  const { gmailWin } = await chrome.storage.session.get("gmailWin").catch(() => ({}));
+  if (typeof gmailWin !== "number") return;
+  // Only our own window: it still shows Gmail (never a window you've since used for something else).
+  const tabs = await chrome.tabs.query({ windowId: gmailWin }).catch(() => []);
+  if (tabs.length && tabs.every((t) => !t.url || t.url.startsWith(GMAIL_ORIGIN))) await chrome.windows.remove(gmailWin).catch(() => {});
+  await chrome.storage.session.remove("gmailWin").catch(() => {});
+}
+// A new worker means no run is going on: close a Gmail window an interrupted run left behind.
+closeLeftoverGmailWindow().catch(() => {});
 
 /** Commands from your Coverage tab (through content/dashboard.js), only from the dashboard address you set. */
 async function fromDashboard(msg, sender) {

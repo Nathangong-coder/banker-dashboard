@@ -5,7 +5,7 @@ import { HOLIDAY_TEMPLATE, holidayFor } from "./defaults";
 import { AI_SLOT, fillPlaceholders, hasAiSlots } from "./template";
 import { withSignature } from "./emailFormat";
 import { aiReady, googleClientId } from "./keys";
-import { callApi } from "./api";
+import { aiFill } from "./draftFill";
 import { connectGmail, upsertDraft } from "./gmail";
 import { listDrafts, type ListDraft } from "./handoffActions";
 import { EMAIL_FONTS, type Contact, type Template } from "./types";
@@ -53,13 +53,11 @@ export async function draftCheckIns(people: Contact[]): Promise<string> {
       let body = fillPlaceholders(t.body, c, st.settings, { holiday });
       const notes = notesOf(c);
       if (hasAiSlots(body) && notes && aiReady(st.settings)) {
-        const r = await callApi<{ subject: string; body: string }>(
-          "/api/draft",
+        const r = await aiFill(
           {
-            mode: "fill",
             contact: { id: c.id, name: c.name, bank: c.bank, position: c.position, location: [c.location, c.team].filter(Boolean).join(" · "), region: c.region, school: c.school, comment: notes },
             sender: { name: st.settings.profile.name, school: st.settings.profile.school },
-            subject,
+            subject: "",
             body,
           },
           st.settings,

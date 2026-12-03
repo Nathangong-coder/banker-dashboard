@@ -295,8 +295,10 @@ export function pickWeighted<T extends { id: string; weight?: number }>(arms: T[
 const JOURNEY = new Set<Affinity>(["school", "grad", "city", "system"]);
 
 /** The "{X} to {Y}" career-path fact, written by the AI from the captured LinkedIn Experience section only. */
-const PATH =
-  "[[AI: their career path as \"{previous firm + group} to {current firm + group}\", e.g. \"LionTree's software team to PJT's Software / AI group\". Use ONLY the Experience section of their LinkedIn profile in the facts; never guess]]";
+// One job only (a first-year analyst): every model in the 2026-12-02 benchmark left the blank empty, which breaks
+// "Your path from ___ stood out", so the instruction says what to write then: their school to their first job.
+export const PATH =
+  "[[AI: their career path as \"{previous firm + group} to {current firm + group}\", e.g. \"LionTree's software team to PJT's Software / AI group\". If their Experience shows only their current job, write \"{their school} to {current firm + group}\" instead, e.g. \"Boston College to Northgate's generalist pool\". Use ONLY their LinkedIn profile in the facts; never guess]]";
 
 /** "Greenhill-Mizuho" for the merged Greenhill / Mizuho M&A business (people list either name). */
 export function emailBankName(c: Pick<Contact, "bank" | "position" | "team">): string {

@@ -1,5 +1,24 @@
 # TODO
 
+## UI polish, second pass (owner, 2026-12-02: "remind me to have us polish the UI again… second-pass")
+
+The CRM redesign (docs/DESIGN.md) is in, and the 12-01 accessibility tour fixed labels / hidden pages. Next pass:
+walk every page in Chrome (demo data on 127.0.0.1, 390 px + desktop), list what still breaks DESIGN.md (KPI tiles,
+pill rows, long text above lists, buttons beyond one primary per header), the shared `DataTable` (D-1) and saved views
+for Applications / Info sessions / Activity log / Drafts / Find people, and the "Take the 1-minute tour" pill that
+covers Settings checkboxes. Ask the owner which pages bother them most before starting.
+
+## Applications tracker (owner, 2026-12-02: "your build order is good, start implementing")
+
+Design agreed 2026-12-01 (one record per firm + program + summer; status from email, portal, extension, sheet, you):
+1. **Unified record + table from what Coverage already has**: started 2026-12-02 (see CLAUDE.md).
+2. Workday portal reader in the extension (read-only "My Applications") + a daily check.
+3. Other systems: JPM's Oracle site, Oleeo, Goldman's site, iCIMS; AI reader for unknown portals.
+4. Alerts (text on interview / offer / rejection), Process board and To-do wiring.
+5. Gmail scan on the server so statuses update with no tab open.
+Open questions for the owner: which portals first, saved-login sign-in vs "sign in needed", daily vs on demand, text on
+every change vs big ones, which page showed Deutsche's status.
+
 ## Insta-text: banks that OPENED that you haven't applied to (owner, 2026-12-01)
 
 Built the same day: when you apply (the firm's "thank you for applying" email, the extension, a status you set),

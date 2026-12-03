@@ -616,6 +616,29 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `navData.ts#SETTINGS_INDEX` ("VP", "signature", "send window"…). Applications moved from the profile menu to the
   bar; the profile menu gained "Chrome extension". Don't run prettier with defaults here (80 cols); the repo is ~220.
 
+## Drafting with cheap models: blanks only + model benchmark (owner, 2026-12-02; `check:draftslots`, `bench:draft`)
+
+- **Why:** the owner hit an AI quota while "Draft & schedule" ran. The Gmail scheduling clicks use no AI; the
+  drafting step does (`/api/draft` fill), on the main model in Settings → Data. The old fill sent the whole email and
+  asked for it back word for word (a full email of output per person; weak models could reword it).
+- **Blanks only** (`lib/draftSlots.ts`, pure): `extractSlots` splits subject + body into `[[AI: …]]` / leftover
+  `{{x}}` blanks with this paragraph's text around each; `/api/draft` `mode: "slots"` (`lib/server/draftFill.ts#generateFills`,
+  one string per blank id, too-long answer → next model) answers only those; `spliceSlots` puts them back (space
+  after a sentence, empty blanks tidied), so template wording and signature never pass through a model. `checkFills`
+  / `unknownNames` flag names not in the facts → `DraftResult.checks` ("Check N drafts…"). All five callers go through
+  `lib/draftFill.ts#aiFill` (outreachRun, followUpDraft, checkIns, InfoSessionActions). The old `mode: "fill"` stays
+  for tabs on older code.
+- **Drafting model:** `settings.ai.drafting` (Settings → Data → "Model for email drafting", `DraftModelBench.tsx`):
+  `draftingSettings` puts it first with the main chain behind it. The bench runs `lib/draftBench.ts#BENCH_CASES` (8
+  made-up people: career path, one-job path, high school from notes / none, shared major, chat detail, info-session
+  comma form, unfilled fact) per model with no backups, scores them (`scoreCase`), ranks by right → cost → speed.
+- **Results 2026-12-02** (`npm run bench:draft`, keys from .env: DashScope serves DeepSeek / GLM / Qwen / Kimi):
+  8/8 for glm-5.3-flash (Z.ai, free, 2.4 s), deepseek-v4.1-flash (1.3 s, ~$0.03 / 100 emails), glm-5.3,
+  qwen3.8-max / flash (slow: they think, 9–15 s); kimi-k3 6/8 (schema misses; rejects `temperature`, so none is
+  set). Every model left a one-job career path empty → `outreach.ts#PATH` now says "{school} to {current firm}".
+- **Extension 1.22.4:** the Gmail scheduling window is remembered (`session.gmailWin`) and closed by a fresh worker
+  if a run was cut short; 90 s cap per email; the window closes before the debugger detach can hang.
+
 ## Outreach home, LinkedIn people search, Email settings (owner, 2026-11-27; `check:outreachhome`, extension 1.21.0)
 
 - **Why:** "within 3–4 clicks draft & schedule send emails, within 2 schedule generic follow-ups, very easy to check

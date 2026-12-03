@@ -12,6 +12,7 @@ import { blobs, localKey, useStore } from "@/lib/store";
 import { serverCall, syncServer } from "@/lib/serverSync";
 import { isInfoSessionTitle, meetingLink, parseSessionTitle, followUpTiming, type CalendarSession, type CaptureItem } from "@/lib/infoSessions";
 import { callApi } from "@/lib/api";
+import { aiFill } from "@/lib/draftFill";
 import { aiReady, googleClientId } from "@/lib/keys";
 import { addManualContact, enrichContacts } from "@/lib/actions";
 import { canonBank, STARTER_TARGETS } from "@/lib/banks";
@@ -682,10 +683,8 @@ export async function draftThankYous(sessionId: string, when: ThankYouWhen, onPr
       body = withSignature(body, settings.profile);
       if (hasAiSlots(subject + body) || missingPlaceholders(subject + body).length) {
         if (aiReady(settings)) {
-          const r = await callApi<{ subject: string; body: string }>(
-            "/api/draft",
+          const r = await aiFill(
             {
-              mode: "fill",
               contact: { id: c.id, name: c.name, bank: c.bank, position: c.position, location: [c.location, c.team].filter(Boolean).join(" · "), region: c.region, school: c.school, comment: c.comment },
               sender: { name: settings.profile.name, school: settings.profile.school, major: settings.profile.major },
               subject,

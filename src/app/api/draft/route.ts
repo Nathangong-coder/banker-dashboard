@@ -1,6 +1,8 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { aiJson, aiErrorResponse, withAi } from "@/lib/server/ai";
+import { aiJson, aiErrorResponse, aiUsageOf, withAi } from "@/lib/server/ai";
+import { generateFills } from "@/lib/server/draftFill";
+import { trimProfile } from "@/lib/draftSlots";
 
 export const maxDuration = 120;
 
@@ -33,6 +35,17 @@ const Body = z.discriminatedUnion("mode", [
     /** The sender's own tailored emails (Settings → Email → Search hooks): how to personalize, never facts. */
     examples: z.array(z.string().max(4000)).max(4).optional(),
   }),
+  // Only the blanks (lib/draftSlots.ts): the browser splits the email and puts it back together.
+  z.object({
+    mode: z.literal("slots"),
+    contact: ContactFacts,
+    sender: z.record(z.string(), z.string()),
+    slots: z
+      .array(z.object({ id: z.string().regex(/^s\d{1,2}$/), kind: z.enum(["ai", "placeholder"]), ask: z.string().max(3000), before: z.string().max(400), after: z.string().max(400) }))
+      .min(1)
+      .max(12),
+    examples: z.array(z.string().max(4000)).max(4).optional(),
+  }),
 ]);
 
 export async function POST(req: Request) {
@@ -57,6 +70,13 @@ export async function POST(req: Request) {
         }),
       );
       return aiJson(req, output);
+    }
+
+    if (input.mode === "slots") {
+      const { profile, ...rest } = input.contact;
+      const contact = { ...rest, profile: trimProfile(profile) };
+      const r = await withAi(req, (model, opts) => generateFills(model, opts, { contact, sender: input.sender, slots: input.slots, examples: input.examples }));
+      return aiJson(req, { fills: r.fills, issues: r.issues, usage: aiUsageOf(req) });
     }
 
     const { output } = await withAi(req, (model, opts) =>

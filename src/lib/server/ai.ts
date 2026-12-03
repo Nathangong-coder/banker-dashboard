@@ -303,6 +303,9 @@ export async function withAi<T>(req: Request, fn: (model: LanguageModel, opts: {
   throw last;
 }
 
+/** Tokens this request used, per model that answered (the model benchmark reads them from the body). */
+export const aiUsageOf = (req: Request): AiUsage[] => usageLog.get(req) ?? [];
+
 function aiHeaders(req: Request) {
   const h: Record<string, string> = {};
   const fallback = used.get(req);

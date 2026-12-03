@@ -1,0 +1,43 @@
+"use client";
+
+import { callApi } from "./api";
+import { aiKeysFor } from "./keys";
+import { extractSlots, spliceSlots, type FillIssue } from "./draftSlots";
+import type { Settings } from "./types";
+
+export type FillContact = { id: string; name: string; bank: string; position: string; location: string; region: string; school?: string; headline?: string; comment: string; profile?: string };
+export type FillUsage = { provider: string; model: string; in: number; out: number; cached?: number }[];
+
+/**
+ * Settings whose AI chain starts with your drafting model (Settings → Data), the main model and its backups behind it.
+ * Without a drafting model, or without a key for its provider, the settings are unchanged.
+ */
+export function draftingSettings(s: Settings): Settings {
+  const d = s.ai.drafting;
+  if (!d?.model || !aiKeysFor(s, d.provider).length) return s;
+  if (d.provider === s.ai.provider && d.model === s.ai.model) return s;
+  const rest = [{ provider: s.ai.provider, model: s.ai.model }, ...(s.ai.fallbacks ?? [])];
+  return { ...s, ai: { ...s.ai, provider: d.provider, model: d.model, fallbacks: rest.filter((m) => !(m.provider === d.provider && m.model === d.model)) } };
+}
+
+/**
+ * Write the [[AI: …]] blanks (and any {{placeholder}} still empty) of one email. Only the blanks go to the model;
+ * the email is put back together here, so your template's wording, line breaks and signature never pass through
+ * the model (lib/draftSlots.ts). `issues` = answers worth a look (a name that isn't in their facts).
+ */
+export async function aiFill(
+  input: { contact: FillContact; sender: Record<string, string | undefined>; subject: string; body: string; examples?: string[] },
+  s: Settings,
+  opts: { exact?: boolean } = {},
+): Promise<{ subject: string; body: string; issues: FillIssue[]; usage: FillUsage; fills: Record<string, string> }> {
+  const slots = extractSlots(input.subject, input.body);
+  if (!slots.length) return { subject: input.subject, body: input.body, issues: [], usage: [], fills: {} };
+  const sender = Object.fromEntries(Object.entries(input.sender).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1]));
+  const r = await callApi<{ fills: Record<string, string>; issues: FillIssue[]; usage?: FillUsage }>(
+    "/api/draft",
+    { mode: "slots", contact: input.contact, sender, slots: slots.map(({ id, kind, ask, before, after }) => ({ id, kind, ask, before, after })), ...(input.examples?.length ? { examples: input.examples } : {}) },
+    // `exact`: the benchmark asks one model only, so a failure isn't hidden by a backup answering.
+    opts.exact ? s : draftingSettings(s),
+  );
+  return { ...spliceSlots(input.subject, input.body, r.fills), issues: r.issues ?? [], usage: r.usage ?? [], fills: r.fills };
+}

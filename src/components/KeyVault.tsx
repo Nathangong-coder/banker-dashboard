@@ -9,6 +9,7 @@ import type { KeyTestResult } from "@/app/api/keys/test/route";
 import { cn, fmtDate, uid } from "@/lib/util";
 import { Badge, Button, Input, Select, toast } from "./ui";
 import { askSignIn } from "@/lib/session";
+import { DraftModelBench } from "./DraftModelBench";
 
 /** A stable empty list for services a saved vault has no entry for yet (a fresh [] in a selector re-renders forever). */
 const EMPTY_KEYS: ApiKeyEntry[] = [];
@@ -200,7 +201,7 @@ export function AiVault() {
     const r = await testKey({ service: "ai", provider: p, key: key.value, baseURL: key.baseURL, model });
     setModelBusy(false);
     if (!r.ok) return toast.err(r.note);
-    setSettings((s) => ({ ...s, ai: { provider: p, model } }));
+    setSettings((s) => ({ ...s, ai: { provider: p, model, drafting: s.ai.drafting } }));
     toast.ok(`Now using ${model}.`);
   };
 
@@ -303,6 +304,7 @@ export function AiVault() {
           </p>
         )}
         {providersWithKeys.includes(aiSel.provider) && <BackupModels />}
+        {providersWithKeys.includes(aiSel.provider) && <DraftModelBench />}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { blobs, useStore } from "./store";
-import { callApi } from "./api";
+import { aiFill } from "./draftFill";
 import { connectGmail, upsertDraft } from "./gmail";
 import { notePixelDraft, pixelFor, trackedKindOf } from "./trackingActions";
 import { fillPlaceholders, hasAiSlots, missingFacts, missingPlaceholders, ruleAssign, AI_SLOT } from "./template";
@@ -62,6 +62,8 @@ export interface DraftResult {
   senior: Contact[];
   /** Templates that need a fact first (their school…): nothing was drafted while any are open. */
   needs: Needs[];
+  /** Drafts where the AI wrote a name that isn't in that person's facts: "Jane Doe (Goldman)". Worth a look. */
+  checks: string[];
 }
 
 export async function draftFirstEmails(ids: string[], opts: { allowSenior?: boolean; skip?: Set<string>; onProgress?: (done: number, total: number) => void } = {}): Promise<DraftResult> {
@@ -69,7 +71,7 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
   const { settings, templates } = s;
   const initial = templates.filter((t) => t.kind === "initial");
   const chosen = s.contacts.filter((c) => ids.includes(c.id) && !opts.skip?.has(c.id) && (c.templateId || initial[0]));
-  const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [] };
+  const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [], checks: [] };
   out.unverified = chosen.filter((c) => !emailVerified(c));
   const verified = chosen.filter((c) => emailVerified(c));
   out.senior = verified.filter((c) => seniorBlocked(c, settings, opts.allowSenior));
@@ -106,14 +108,12 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
       const needsAi = hasAiSlots(subject + body) || missingPlaceholders(subject + body).length > 0;
       if (needsAi && aiReady(settings)) {
         try {
-          const r = await callApi<{ subject: string; body: string }>(
-            "/api/draft",
-            // Your own tailored emails as style examples, only when we have their LinkedIn profile to tailor from.
-            { mode: "fill", contact: factsOf(c), sender: senderFacts(settings), subject, body, ...(c.profile?.text && examples.length ? { examples } : {}) },
-            settings,
-          );
+          // Your own tailored emails as style examples, only when we have their LinkedIn profile to tailor from.
+          const r = await aiFill({ contact: factsOf(c), sender: senderFacts(settings), subject, body, examples: c.profile?.text && examples.length ? examples : undefined }, settings);
           subject = r.subject;
           body = r.body;
+          const names = r.issues.filter((i) => i.kind === "unknown_name").map((i) => i.text.replace(/ isn't.*/, ""));
+          if (names.length) out.checks.push(`${c.name} (${[...new Set(names)].join(", ")})`);
         } catch (e) {
           out.failed.push(`${c.name}: ${(e as Error).message}`);
           return;
@@ -193,6 +193,7 @@ export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: 
   const info: string[] = [];
   const err: string[] = [];
   if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). To email them anyway: tick "Include VP+" on Email drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
+  if (r.checks?.length) info.push(`Check ${r.checks.length} draft${r.checks.length > 1 ? "s" : ""} before sending: the AI used a name that isn't in their facts (${r.checks.slice(0, 3).join("; ")}${r.checks.length > 3 ? "…" : ""}).`);
   if (r.unverified.length) info.push(`${r.unverified.length} skipped: no verified email (${few(r.unverified, (c) => c.firstName || c.name)}). Find their emails first.`);
   if (r.failed.length) err.push(`Not drafted: ${r.failed.slice(0, 3).join("; ")}${r.failed.length > 3 ? ` (+${r.failed.length - 3} more)` : ""}`);
   return { ok: r.drafted.length ? `Drafted ${r.drafted.length} email${r.drafted.length > 1 ? "s" : ""}.` : undefined, info, err };

@@ -491,6 +491,11 @@ export interface Settings {
     model: string;
     /** Backup models tried in order when the primary hits a rate/quota limit. undefined = pick automatically. */
     fallbacks?: { provider: AiProvider; model: string }[];
+    /**
+     * The model that writes the blanks in emails (owner, 2026-12-02: cheap models are enough; Settings → Data →
+     * "Test models on email drafting"). undefined = the main model. The main chain stays behind it as backup.
+     */
+    drafting?: { provider: AiProvider; model: string };
   };
   followUp: {
     firstAfterDays: number;

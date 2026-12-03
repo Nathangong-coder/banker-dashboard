@@ -1,7 +1,7 @@
 "use client";
 
 import { useStore } from "./store";
-import { callApi } from "./api";
+import { aiFill } from "./draftFill";
 import { connectGmail, upsertDraft } from "./gmail";
 import { notePixelDraft, pixelFor } from "./trackingActions";
 import { fillPlaceholders, followUpTemplate, hasAiSlots, missingPlaceholders, AI_SLOT } from "./template";
@@ -35,13 +35,12 @@ export async function draftFollowUp(c: Contact, opts: { mailtoFallback: boolean;
   }
   if (hasAiSlots(body) || missingPlaceholders(body).length) {
     if (aiReady(s.settings) && !opts.templateOnly) {
-      const r = await callApi<{ subject: string; body: string }>(
-        "/api/draft",
+      // The subject stays yours (it threads the follow-up); only the body's blanks go to the model.
+      const r = await aiFill(
         {
-          mode: "fill",
           contact: { id: c.id, name: c.name, bank: c.bank, position: c.position, location: [c.location, c.team].filter(Boolean).join(" · "), region: c.region, school: c.school, comment: c.comment },
           sender: { name: s.settings.profile.name, school: s.settings.profile.school },
-          subject,
+          subject: "",
           body,
         },
         s.settings,
