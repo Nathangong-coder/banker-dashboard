@@ -41,7 +41,8 @@
     "check:outreachhome": "tsx scripts/check-outreach-home.mts",
     "check:onboarding": "tsx scripts/check-onboarding.mts",
     "bench:draft": "tsx --conditions=react-server scripts/bench-draft.mts",
-    "check:draftslots": "tsx scripts/check-draftslots.mts"
+    "check:draftslots": "tsx scripts/check-draftslots.mts",
+    "check:apprecords": "tsx scripts/check-apprecords.mts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.62",

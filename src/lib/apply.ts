@@ -78,6 +78,8 @@ export interface JobApplication {
   gradAs?: string;
   /** The cover letter made for this job (your template tailored to it), exactly as uploaded. */
   coverLetter?: { text: string; at: string; tailored: boolean };
+  /** A status you set on Applications → Status (lib/appRecords.ts): beats every other source until you clear it. */
+  manual?: { stage: import("./appRecords").AppStage; at: string };
 }
 
 /**

@@ -25,7 +25,7 @@ import { ApplyStatus } from "@/components/ApplyStatus";
 type Tab = "jobs" | "status" | "info" | "writing" | "resumes";
 const TABS: readonly (readonly [Tab, string])[] = [
   ["jobs", "Jobs"],
-  ["status", "Check status"],
+  ["status", "Status"],
   ["info", "My info"],
   ["writing", "Writing"],
   ["resumes", "Resumes"],

@@ -616,6 +616,21 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `navData.ts#SETTINGS_INDEX` ("VP", "signature", "send window"…). Applications moved from the profile menu to the
   bar; the profile menu gained "Chrome extension". Don't run prettier with defaults here (80 cols); the repo is ~220.
 
+## Applications tracker, step 1: one record per application (owner, 2026-12-02; `check:apprecords`; TODO.md)
+
+- `lib/appRecords.ts#buildRecords` (pure): key = canonBank + program kind + summer (no year on an SA = your target
+  summer). Evidence per source → `AppStage` (to_apply … superday, offer / rejected / withdrawn): `you`
+  (`job.manual`, always wins; newer disagreeing news → `conflict`), `email` (job.emails; "superday / final round"
+  subject = Superday), `portal` (submittedAt + checkedAt), `extension` (fill ready / submittedAt), `sheet`
+  (applications tab Status / Submitted, `sheetStage`), `board` (`coverage.processAt`, this summer's board only),
+  `tracker` (job.status, undated, left out when you set one). No manual: the furthest step, an ending wins unless
+  something dated after it is still active. Flags: offer + rejection, or sheet / board still active vs an email ending.
+- Applications → **Status** tab (`components/ApplyStatus.tsx`, was "Check status"): one row per record (status dot,
+  where it came from, next step, portal link), counts in the meta line, Open / To check / All filter, row → evidence
+  timeline + "Status (yours beats every other source)" (sets `job.manual` and the nearest `job.status` via
+  `STAGE_TO_JOB`; a sheet- or board-only record becomes a My list job, `url: ""`) + the portal "Submitted on" check.
+  Click-tested on demo data 2026-12-02 (set Superday, back to automatic, console clean). Next: step 2 (Workday reader).
+
 ## Drafting with cheap models: blanks only + model benchmark (owner, 2026-12-02; `check:draftslots`, `bench:draft`)
 
 - **Why:** the owner hit an AI quota while "Draft & schedule" ran. The Gmail scheduling clicks use no AI; the
