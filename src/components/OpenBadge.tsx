@@ -11,11 +11,11 @@ import { Badge } from "./ui";
  * "Opened 3× · Tue 9:14 AM ET" / "Not opened yet" for a contact's latest email, only when that email was tracked.
  * Links to the email on the Email tracking page (`plain` = no link, for use inside a button).
  */
-export function OpenBadge({ c, className, plain }: { c: Contact; className?: string; /** No link (inside another button). */ plain?: boolean }) {
+export function OpenBadge({ c, className, plain, fallback }: { c: Contact; className?: string; /** No link (inside another button). */ plain?: boolean; /** Shown when their latest email wasn't tracked. */ fallback?: React.ReactNode }) {
   const messages = useStore((s) => s.tracking.messages);
   const mx = useStore((s) => s.tracking.mx);
   const b = contactOpenBadge(c, messages, mx);
-  if (!b) return null;
+  if (!b) return fallback ?? null;
   if (plain)
     return (
       <span title={b.title} className={className}>

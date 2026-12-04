@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { rulesOf, type OutreachRules } from "@/lib/outreach";
-import { defaultSearchHooks, peopleQueries, searchHooksOf, type SearchHook } from "@/lib/peopleSearch";
+import { defaultSearchHooks, bankSearchPlan, searchHooksOf, type SearchHook } from "@/lib/peopleSearch";
 import { Button, Card, CardHeader, Checkbox, Input, Textarea, toast } from "@/components/ui";
 import { fmtDate } from "@/lib/util";
 
@@ -29,7 +29,7 @@ export function SearchHooksEditor() {
     save(next);
   };
   const patch = (i: number, p: Partial<SearchHook>) => save(hooks.map((h, k) => (k === i ? { ...h, ...p } : h)));
-  const example = peopleQueries("Evercore", { office: "SF", team: "Tech" }, hooks).slice(0, 2);
+  const example = bankSearchPlan("Evercore", [{ office: "SF", team: "Tech" }], hooks).slice(0, 4);
   const examples = rules.tailoredExamples ?? [];
   const [draft, setDraft] = useState("");
 
@@ -38,7 +38,7 @@ export function SearchHooksEditor() {
       <Card>
         <CardHeader
           title="Search hooks"
-          sub="What “Find people on LinkedIn” types after the bank and office, best first. Each bank × office gets one search per hook that's on, until the office has enough people."
+          sub="Extra words “Find people on LinkedIn” tries after its team and level searches (like “Evercore investment banking UCLA”), best first, until the bank has enough people. The office is checked at the end, from where each person works."
           right={
             <div className="flex gap-2">
               <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => save(defaultSearchHooks(rules))}>
@@ -92,7 +92,7 @@ export function SearchHooksEditor() {
         <div className="border-t border-line bg-subtle px-4 py-2 text-[12px] text-muted">
           {example.length ? (
             <>
-              For Evercore SF it searches: {example.map((q) => <code key={q.hookId} className="mx-1 rounded bg-panel px-1">{q.keywords}</code>)}
+              For Evercore SF Tech it searches: {example.map((q) => <code key={q.hookId} className="mx-1 rounded bg-panel px-1">{q.keywords}</code>)}
               {hooks.filter((h) => h.on).length > 2 ? "…" : ""}
             </>
           ) : (

@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Bot, Puzzle, BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Puzzle, BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -78,12 +78,8 @@ export const NAV: NavCategory[] = [
     icon: BriefcaseBusiness,
     pages: [{ href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to, autofill, and each firm's application status" }],
   },
-  // Owner, 2026-12-02: "an actual Claude in Chrome harness/feature".
-  {
-    label: "Agent",
-    icon: Bot,
-    pages: [{ href: "/agent", label: "Agent", icon: Bot, hint: "An AI that uses your browser for you, step by step; asks before it sends or submits" }],
-  },
+  // No Agent tab (owner, 2026-12-03: "don't make an agent tab, make things use agents as a default"): the browser
+  // agent backs up the fixed steps where they run; its settings are Settings → Data → AI backup.
 ];
 
 /** In the profile menu, not the bar. */
@@ -124,6 +120,7 @@ export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = 
   { label: "Call availability & invites", href: "/settings?tab=email&sub=scheduling", words: "availability calendar invite call length scheduling reply times" },
   { label: "Experiments", href: "/settings?tab=email&sub=experiments", words: "experiments a/b test shared wording base generator" },
   { label: "Search hooks", href: "/settings?tab=email&sub=search", words: "search hooks find people linkedin tailored examples" },
+  { label: "AI backup (browser agent)", href: "/settings?tab=data#agent", words: "agent ai backup browser agent model screenshots gmail scheduling fallback linkedin keywords reword" },
   { label: "Outreach rules: VP+ and ties", href: "/settings?tab=outreach#senior", words: "vp vice president md managing director senior seniority rule exceptions director partner head" },
   { label: "Outreach rules: shared ties", href: "/settings?tab=outreach", words: "outreach rules school hometown heritage volunteer sports subject affinity" },
   { label: "API keys & AI model", href: "/settings?tab=data", words: "api keys apollo hunter serper brave ai model gemini openai anthropic claude deepseek jev fallback quota" },

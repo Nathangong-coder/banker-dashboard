@@ -41,6 +41,7 @@ export function kindLabel(m: Pick<TrackedMessage, "kind" | "step">): string {
   if (m.kind === "follow-up") return `Follow-up #${m.step ?? 1}`;
   if (m.kind === "thank-you") return "Thank-you";
   if (m.kind === "reply") return "Reply";
+  if (m.kind === "test") return "Test to yourself";
   return "Sent from Gmail";
 }
 
@@ -233,4 +234,59 @@ export function firstEmailOpens(messages: TrackedMessage[], mx: Mx): Map<string,
 /** Async results for the detail panel: keep `next` only when it's for the message the panel still shows. */
 export function settleFor<T extends { for: string }>(prev: T, next: T): T {
   return prev.for === next.for ? next : prev;
+}
+
+/**
+ * Is open tracking really working, and on which emails? (owner, 2026-12-03: "how do I know it's fully turned on? does
+ * it only work on future emails?"). Pure, covered by `check:flow`. Only emails Coverage puts into Gmail while it's on
+ * carry the image; drafts made before (until redrafted), emails already in Gmail's Scheduled folder and emails you
+ * write in Gmail yourself don't.
+ */
+export interface TrackingHealth {
+  on: boolean;
+  since?: string;
+  /** A pixel key for this account: Coverage can add the image. */
+  ready: boolean;
+  tracked: number;
+  sent: number;
+  /** Sent tracked emails with at least one real open. */
+  opened: number;
+  lastHitAt?: string;
+  /** Unsent Gmail drafts Coverage made before tracking was on (they don't carry the image until redrafted). */
+  untrackedDrafts: { id: string; name: string }[];
+  /** The test email: made, and whether the server recorded it being opened. */
+  test?: { at: string; hits: number };
+}
+
+export function trackingHealth(
+  s: { tracking?: { on?: boolean; since?: string; test?: { id: string; at: string } }; server?: { id: string } },
+  t: { key?: string; account?: string; messages: TrackedMessage[]; mx: Mx },
+  contacts: Contact[],
+): TrackingHealth {
+  const on = !!s.tracking?.on;
+  const msgs = t.messages.filter((m) => m.kind !== "test");
+  const since = s.tracking?.since ?? (msgs.length ? msgs.map((m) => m.createdAt).sort()[0] : undefined);
+  const sent = msgs.filter((m) => m.sentAt);
+  const lastHitAt = t.messages.flatMap((m) => m.hits.map((h) => h.at)).sort().pop();
+  const hasPixel = new Set(t.messages.map((m) => m.gmailDraftId).filter(Boolean));
+  const untrackedDrafts = on
+    ? contacts
+        .filter((c) => {
+          const id = c.followUpDraft && c.followUpDraft.step > c.followUps ? c.followUpDraft.gmailDraftId : c.status === "drafted" && !c.sentAt ? c.draft?.gmailDraftId : undefined;
+          return !!id && !hasPixel.has(id) && c.gmailSchedule?.state !== "scheduled";
+        })
+        .map((c) => ({ id: c.id, name: c.name }))
+    : [];
+  const testMsg = s.tracking?.test ? t.messages.find((m) => m.id === s.tracking!.test!.id) : undefined;
+  return {
+    on,
+    since,
+    ready: !!t.key && !!s.server?.id && t.account === s.server.id,
+    tracked: msgs.length,
+    sent: sent.length,
+    opened: sent.filter((m) => openSummary(m, t.mx).opens > 0).length,
+    lastHitAt,
+    untrackedDrafts,
+    test: s.tracking?.test ? { at: s.tracking.test.at, hits: testMsg?.hits.length ?? 0 } : undefined,
+  };
 }

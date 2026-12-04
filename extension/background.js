@@ -1023,7 +1023,7 @@ async function readJobs(site, { urls, max, watch, known }) {
 
 const PEOPLE_FLAG = "linkedinPeople";
 /** Searches and profiles a day: kept low so it reads like a person looking people up. */
-const SEARCHES_PER_DAY = 60;
+const SEARCHES_PER_DAY = 90; // result pages, not searches: each search reads 1-3 pages (owner, 2026-12-03)
 const PROFILES_PER_DAY = 40;
 const PEOPLE_SEARCH = /^https:\/\/www\.linkedin\.com\/search\/results\/people\/\?keywords=[^#]{1,600}$/;
 let peopleStop = false;
@@ -1052,8 +1052,9 @@ async function findPeople({ searches, perSearch, watch }) {
   if (!(await peopleReady())) throw new Error("Turn on LinkedIn people search in the extension's Options first (test build only).");
   if (peopleRunning) throw new Error("A LinkedIn people search is already running. Stop it first.");
   const { today, used } = await dayCount("liPeopleDay");
-  const n = Math.max(0, Math.min(searches.length, SEARCHES_PER_DAY - used));
-  if (!n) throw new Error(`Reached today's limit of ${SEARCHES_PER_DAY} LinkedIn searches (kept low so it reads like a person). Try again tomorrow.`);
+  // n = result pages left today (each search reads 1-3 pages).
+  const n = Math.max(0, SEARCHES_PER_DAY - used);
+  if (!n || !searches.length) throw new Error(!n ? `Reached today's limit of ${SEARCHES_PER_DAY} LinkedIn result pages (kept low so it reads like a person). Try again tomorrow.` : "Nothing to search.");
   const dash = await dashboardTab();
   const tab = await chrome.tabs.create({ url: "about:blank", active: !!watch, windowId: dash.windowId });
   await addToGroup(tab.id);
@@ -1066,33 +1067,44 @@ async function findPeople({ searches, perSearch, watch }) {
     let final = { text: "Stopped.", done: true, error: true };
     // Offices the dashboard says have enough people: their remaining searches are skipped (no wasted searches).
     const full = new Set();
+    // The list grows while it runs: the dashboard adds reworded searches for a bank whose searches find nobody there.
+    const queue = [...searches];
+    let searchesRun = 0;
     try {
-      for (const s of searches) {
+      for (let qi = 0; qi < queue.length; qi++) {
+        const s = queue[qi];
         if (peopleStop) {
           why = "you pressed Stop";
           break;
         }
-        if (full.has(`${s.bank}|${s.office}`)) continue;
-        if (done >= n) {
-          why = `today's limit of ${SEARCHES_PER_DAY} searches`;
-          break;
+        if (full.has(s.bank)) continue;
+        searchesRun++;
+        for (let page = 1; page <= (s.pages || 1); page++) {
+          if (peopleStop) break;
+          if (done >= n) {
+            why = `today's limit of ${SEARCHES_PER_DAY} result pages`;
+            break;
+          }
+          peopleStatus({ text: `Searching LinkedIn: ${s.bank}, ${s.label}${page > 1 ? `, page ${page}` : ""} (${searchesRun} of ${queue.length} searches)…`, done: false, searched: done, total: queue.length, cards });
+          await chrome.tabs.update(tab.id, { url: page > 1 ? `${s.url}&page=${page}` : s.url });
+          if (!(await loadedWithin(tab.id, 30000))) throw new Error("LinkedIn didn't load in 30 seconds");
+          await sleep(3000 + Math.random() * 2500);
+          if (isLinkedInWall((await chrome.tabs.get(tab.id)).url)) throw new Error("LinkedIn asked you to sign in or pass a check. Do that in the tab, then run it again");
+          const list = (await inTab(tab.id, readLinkedInPeople, [perSearch])) ?? [];
+          done++;
+          cards += list.length;
+          await chrome.storage.local.set({ liPeopleDay: { date: today, count: used + done } });
+          const ans = await askDashboard("peopleFound", { bank: s.bank, office: s.office, hookId: s.hookId, label: s.label, url: s.url, page, cards: list }).catch(() => null);
+          if (ans?.enough) full.add(s.bank);
+          if (Array.isArray(ans?.more) && ans.more.length) queue.push(...cleanSearches(ans.more).slice(0, 6));
+          await sleep(5000 + Math.random() * 7000); // a person's pace between pages
+          if (ans?.enough || !ans?.nextPage || list.length === 0) break;
         }
-        peopleStatus({ text: `Searching LinkedIn ${done + 1} of ${n}: ${s.bank}${s.office ? ` ${s.office}` : ""}, ${s.label}…`, done: false, searched: done, total: n, cards });
-        await chrome.tabs.update(tab.id, { url: s.url });
-        if (!(await loadedWithin(tab.id, 30000))) throw new Error("LinkedIn didn't load in 30 seconds");
-        await sleep(3000 + Math.random() * 2500);
-        if (isLinkedInWall((await chrome.tabs.get(tab.id)).url)) throw new Error("LinkedIn asked you to sign in or pass a check. Do that in the tab, then run it again");
-        const list = (await inTab(tab.id, readLinkedInPeople, [perSearch])) ?? [];
-        done++;
-        cards += list.length;
-        await chrome.storage.local.set({ liPeopleDay: { date: today, count: used + done } });
-        const ans = await askDashboard("peopleFound", { bank: s.bank, office: s.office, hookId: s.hookId, cards: list }).catch(() => null);
-        if (ans?.enough) full.add(`${s.bank}|${s.office}`);
-        await sleep(5000 + Math.random() * 7000); // a person's pace between searches
+        if (why) break;
       }
-      final = { text: `Done: ${done} search${done === 1 ? "" : "es"}, ${cards} people read${why ? ` (stopped: ${why})` : ""}.`, done: true, searched: done, total: n, cards, stopped: why || undefined };
+      final = { text: `Done: ${searchesRun} search${searchesRun === 1 ? "" : "es"} (${done} result page${done === 1 ? "" : "s"}), ${cards} people read${why ? ` (stopped: ${why})` : ""}.`, done: true, searched: done, total: queue.length, cards, stopped: why || undefined };
     } catch (e) {
-      final = { text: `LinkedIn search stopped after ${done} of ${n}: ${e instanceof Error ? e.message : String(e)}.`, done: true, searched: done, total: n, cards, error: true };
+      final = { text: `LinkedIn search stopped after ${done} result page${done === 1 ? "" : "s"}: ${e instanceof Error ? e.message : String(e)}.`, done: true, searched: done, total: searches.length, cards, error: true };
     } finally {
       // Free first: the dashboard answers "done" by asking for the matches' profiles straight away.
       peopleRunning = false;
@@ -1100,7 +1112,7 @@ async function findPeople({ searches, perSearch, watch }) {
       peopleStatus(final);
     }
   })();
-  return { started: true, total: n };
+  return { started: true, total: searches.length };
 }
 
 /** The profiles of people you added (for tailored emails): each /in/ page's text, at a person's pace. */
@@ -1151,7 +1163,8 @@ function cleanSearches(raw) {
   return (Array.isArray(raw) ? raw : []).slice(0, 300).flatMap((s) => {
     const url = String(s?.url ?? "");
     if (!PEOPLE_SEARCH.test(url)) return [];
-    return [{ url, bank: String(s.bank ?? "").slice(0, 120), office: String(s.office ?? "").slice(0, 40), hookId: String(s.hookId ?? "").slice(0, 40), label: String(s.label ?? "").slice(0, 80) }];
+    const pages = Math.max(1, Math.min(5, Number(s.pages) || 1));
+    return [{ url, bank: String(s.bank ?? "").slice(0, 120), office: String(s.office ?? "").slice(0, 40), hookId: String(s.hookId ?? "").slice(0, 40), label: String(s.label ?? "").slice(0, 120), pages }];
   });
 }
 
@@ -1271,6 +1284,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
 /* ---------------- messages ---------------- */
 
 const ID = /^[A-Za-z0-9_-]{1,60}$/;
+/**
+ * A dashboard contact id: "c_ab12…" for people added in Coverage, "s:<tab>:<row>" for spreadsheet rows, and a tab name
+ * can hold spaces, "(NY)", "&". The job-style ID above silently dropped every spreadsheet person from Gmail scheduling
+ * (owner, 2026-12-03: Ian / Abhishek / Leo stayed "waiting" with no error). Echoed back only, never put in a URL.
+ */
+const CONTACT_ID = /^[^\u0000-\u001f<>"`]{1,200}$/;
 function cleanJobs(raw) {
   return (Array.isArray(raw) ? raw : []).slice(0, 50).flatMap((j) => {
     // https only (plain http just for a local dev server, as in settings.js).
@@ -1286,7 +1305,7 @@ function cleanJobs(raw) {
  * "Schedule emails in Gmail" (the optional mail.google.com access). */
 function cleanSchedule(raw) {
   return (Array.isArray(raw) ? raw : []).slice(0, 50).flatMap((i) => {
-    if (!i || typeof i !== "object" || !ID.test(String(i.id)) || !/^[0-9a-f]{6,24}$/i.test(String(i.messageId)) || !/^[^\s@]+@[^\s@]+$/.test(String(i.to)) || Number.isNaN(Date.parse(i.at))) return [];
+    if (!i || typeof i !== "object" || !CONTACT_ID.test(String(i.id)) || !/^[0-9a-f]{6,24}$/i.test(String(i.messageId)) || !/^[^\s@]+@[^\s@]+$/.test(String(i.to)) || Number.isNaN(Date.parse(i.at))) return [];
     const threadId = /^[0-9a-f]{6,24}$/i.test(String(i.threadId ?? "")) ? String(i.threadId) : undefined;
     return [{ id: String(i.id), to: String(i.to).slice(0, 320), subject: String(i.subject ?? "").slice(0, 300), messageId: String(i.messageId), threadId, at: String(i.at) }];
   });

@@ -42,14 +42,37 @@ const currentAt = (c: Contact) => c.serverSend?.sendAt ?? (c.gmailSchedule && c.
  * both send modes: Coverage's queue, or the "To schedule in Gmail" list. Nothing here is blocked by your send days or
  * the follow-up spacing: those are flagged in the preview, and a time that has passed today moves to the next minute.
  */
-export function BatchSchedule({ contacts, onClose }: { contacts: Contact[]; onClose: () => void }) {
+export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contact[]; onClose: () => void }) {
+  // Re-read after "Put in Gmail first" (their Gmail draft ids are new).
+  const [contacts, setContacts] = useState(initial);
   const saved = useStore((s) => s.settings.sendWindow);
   const settings = useStore((s) => s.settings);
   const mode = sendModeOf(settings);
   const w = windowOf({ sendWindow: saved });
   const usable0 = useMemo(() => contacts.filter(canSchedule), [contacts]);
   const inGmail = contacts.filter((c) => c.gmailSchedule?.state === "scheduled").length;
-  const unusable = contacts.length - usable0.length - inGmail;
+  // Named, never quietly drafted (owner, 2026-12-03: a Schedule button made Gmail drafts nobody approved).
+  const leftOut = contacts.filter((c) => !canSchedule(c) && c.gmailSchedule?.state !== "scheduled");
+  const unusable = leftOut.length;
+  // Left out but with a draft in Coverage you wrote: one click puts exactly these in Gmail (named, never silent).
+  const toGmail = leftOut.filter((c) => c.draft && !c.draft.gmailDraftId && c.email);
+  const [putting, setPutting] = useState(false);
+  const putInGmail = async () => {
+    setPutting(true);
+    try {
+      const { gmailDrafts, gmailNotes } = await import("@/lib/outreachRun");
+      const r = await gmailDrafts(toGmail.map((c) => c.id));
+      const n = gmailNotes(r);
+      if (n.ok) toast.ok(n.ok);
+      for (const e of n.err) toast.err(e);
+      const all = useStore.getState().contacts;
+      setContacts(initial.map((c) => all.find((x) => x.id === c.id) ?? c));
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setPutting(false);
+    }
+  };
   const anyQueued = usable0.some((c) => currentAt(c));
   const [dayPick, setDayPick] = useState<DayPick>(anyQueued ? "keep" : "auto");
   const [date, setDate] = useState(plusDays(0));
@@ -150,7 +173,19 @@ export function BatchSchedule({ contacts, onClose }: { contacts: Contact[]; onCl
           <span>
             {usable.length} email{usable.length === 1 ? "" : "s"}
             {warnings ? <span className="text-amber"> · {warnings} flagged</span> : null}
-            {unusable > 0 ? <span className="font-normal text-muted"> · {unusable} without a Gmail draft left out (draft them first)</span> : null}
+            {unusable > 0 ? (
+              <span className="font-normal text-muted" title={leftOut.map((c) => c.name).join(", ")}>
+                {" "}
+                · left out, no Gmail draft yet: {leftOut.slice(0, 4).map((c) => c.name).join(", ")}
+                {unusable > 4 ? ` +${unusable - 4} more` : ""}
+                {toGmail.length ? "" : " (draft them first if you want them)"}
+              </span>
+            ) : null}
+            {toGmail.length > 0 && (
+              <Button size="sm" className="ml-1" loading={putting} disabled={putting} onClick={() => void putInGmail()}>
+                Put {toGmail.length === 1 ? `${toGmail[0].name.split(" ")[0]}'s draft` : `these ${toGmail.length} drafts`} in Gmail first
+              </Button>
+            )}
             {inGmail > 0 ? <span className="font-normal text-muted"> · {inGmail} already in Gmail&apos;s Scheduled folder (change those in Gmail)</span> : null}
           </span>
           {(overrides.size > 0 || dropped.size > 0) && (

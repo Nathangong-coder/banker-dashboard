@@ -55,3 +55,44 @@ export function confirmHandoff(contacts: Contact[], items: GmailScheduledItem[],
   }
   return out;
 }
+
+/** What the extension said about one email of a run. */
+export interface RunResult {
+  id: string;
+  ok: boolean;
+  error?: string;
+  by?: "script" | "agent";
+}
+
+/**
+ * After a scheduling run, nothing may stay quietly "waiting" (owner, 2026-12-03: Ian / Abhishek / Leo did, because
+ * the extension dropped spreadsheet ids without a word). `sent` = the ids handed to the extension. An id with no
+ * answer, a failure, or (once Gmail's Scheduled folder was read: `confirmed`) a "done" that Gmail doesn't show, becomes
+ * "failed" with the reason, so it shows "Not scheduled" with Try again. Pure, covered by `check:flow`.
+ */
+export function afterScheduleRun(
+  contacts: Contact[],
+  sent: string[],
+  results: RunResult[],
+  confirmed?: boolean,
+  now = Date.now(),
+): { id: string; patch: Partial<Contact> }[] {
+  const stamp = new Date(now).toISOString();
+  const by = new Map(results.map((r) => [r.id, r]));
+  const out: { id: string; patch: Partial<Contact> }[] = [];
+  for (const id of sent) {
+    const c = contacts.find((x) => x.id === id);
+    const g = c?.gmailSchedule;
+    if (!c || !g || g.state !== "waiting") continue;
+    const r = by.get(id);
+    const error = !r
+      ? "the extension didn't report on this one (try again; update the extension if it keeps happening)"
+      : !r.ok
+        ? r.error || "unknown error"
+        : confirmed
+          ? "the extension said done, but it isn't in Gmail's Scheduled folder (check the draft in Gmail, then try again)"
+          : undefined;
+    if (error) out.push({ id, patch: { gmailSchedule: { ...g, state: "failed", error, updatedAt: stamp } } });
+  }
+  return out;
+}

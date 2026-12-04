@@ -15,7 +15,7 @@ export interface RawHit {
   net: Net;
 }
 export type HitLabel = "person" | "scanner" | "apple-privacy" | "you";
-export type TrackedKind = "first" | "follow-up" | "thank-you" | "reply" | "gmail";
+export type TrackedKind = "first" | "follow-up" | "thank-you" | "reply" | "gmail" | "test";
 export interface TrackedMessage {
   id: string;
   to: string[];

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bot, CalendarClock, Check, Clock, ExternalLink, Pencil, X } from "lucide-react";
 import Link from "@/components/Link";
 import { Badge, Button, toast } from "@/components/ui";
@@ -9,6 +9,7 @@ import { cn } from "@/lib/util";
 import { gmailDraftUrl, gmailSearchUrl } from "@/lib/gmailLinks";
 import { handoffItems } from "@/lib/handoff";
 import { removeFromHandoff } from "@/lib/handoffActions";
+import { scheduleRunLog, type ScheduleRunLog } from "@/lib/gmailScheduleRun";
 import { EditContactButton } from "@/components/EditContact";
 
 /**
@@ -29,6 +30,13 @@ export function HandoffPanel({ onExtension, busy, onRetime }: { onExtension?: ()
   );
   const failed = useMemo(() => contacts.filter((c) => c.gmailSchedule?.state === "failed"), [contacts]);
   const [showHow, setShowHow] = useState(false);
+  const [runs, setRuns] = useState<ScheduleRunLog[]>([]);
+  useEffect(() => {
+    const read = () => setRuns(scheduleRunLog());
+    read();
+    window.addEventListener("coverage:schedule-log", read);
+    return () => window.removeEventListener("coverage:schedule-log", read);
+  }, []);
   if (!waiting.length && !confirmed.length && !failed.length) return null;
   const allInGmail = gmailSearchUrl(`in:scheduled (${[...waiting.map((w) => w.to), ...confirmed.map((c) => c.email)].map((e) => `to:${e}`).join(" OR ")})`);
 
@@ -65,6 +73,24 @@ export function HandoffPanel({ onExtension, busy, onRetime }: { onExtension?: ()
           never presses Send, and a row only turns &ldquo;In Gmail&rdquo; once Gmail&apos;s Scheduled folder shows it (press Sync after).
         </p>
       )}
+      {runs.length > 0 && (
+        <details className="border-t border-line px-4 py-1.5 text-[12px] text-muted">
+          <summary className="cursor-pointer select-none">Last runs ({runs.length}): what the extension did with each email</summary>
+          <ul className="mt-1 space-y-1 pb-1">
+            {runs.map((r) => (
+              <li key={r.at}>
+                <span className="num text-ink-2">{new Date(r.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>:{" "}
+                {r.items.map((i, k) => (
+                  <span key={k} className={i.ok ? "text-green" : "text-red"}>
+                    {k ? ", " : ""}
+                    {i.name} {i.ok ? `✓${i.by === "agent" ? " (AI agent)" : ""}` : `✗ ${i.error ?? ""}`}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <ul className="divide-y divide-line border-t border-line">
         {failed.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-[13px]">
@@ -72,7 +98,18 @@ export function HandoffPanel({ onExtension, busy, onRetime }: { onExtension?: ()
               {c.name}
             </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
             <Badge tone="red">Not scheduled: {c.gmailSchedule?.error ?? "unknown error"}</Badge>
-            <button type="button" className="ml-auto text-[12px] text-muted hover:text-ink" onClick={() => removeFromHandoff([c.id])}>
+            <button
+              type="button"
+              className="ml-auto text-[12px] font-medium text-brass-ink hover:underline"
+              onClick={() => {
+                const g = useStore.getState().contacts.find((x) => x.id === c.id)?.gmailSchedule;
+                if (g) useStore.getState().updateContact(c.id, { gmailSchedule: { ...g, state: "waiting", error: undefined, updatedAt: new Date().toISOString() } });
+                onExtension?.();
+              }}
+            >
+              Try again
+            </button>
+            <button type="button" className="text-[12px] text-muted hover:text-ink" onClick={() => removeFromHandoff([c.id])}>
               Remove
             </button>
           </li>

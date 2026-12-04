@@ -29,7 +29,11 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     // Firms moved into Bank coverage → Analytics (owner, 2026-11-21).
-    return [{ source: "/firms", destination: "/coverage?tab=analytics", permanent: false }];
+    return [
+      { source: "/firms", destination: "/coverage?tab=analytics", permanent: false },
+      // The Agent page is gone (owner, 2026-12-03): its settings are Settings → Data → AI backup.
+      { source: "/agent", destination: "/settings?tab=data#agent", permanent: false },
+    ];
   },
 };
 

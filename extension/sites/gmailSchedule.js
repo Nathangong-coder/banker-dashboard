@@ -122,8 +122,14 @@ export async function scheduleDraftInPage(item, when) {
   const go = byWords(/^schedule send$/i, dialog);
   if (!go) return fail("confirm", "the dialog's Schedule send button wasn't there");
 
-  // 5. Gmail confirms in its message bar ("Send scheduled for Tue, Dec 8, 9:54 AM  Undo  View message").
-  const confirmed = () => [...document.querySelectorAll('[role="alert"]')].some((a) => /send scheduled/i.test(a.textContent || "")) || null;
+  // 5. Gmail confirms in its message bar ("Send scheduled for Tue, Dec 8, 9:54 AM  Undo  View message"). Only a bar
+  // that appeared after THIS press counts: the previous email's bar can still be on screen (owner, 2026-12-03).
+  const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((a) => (a.textContent || "").replace(/\s+/g, " ").trim()).join(" | ");
+  const before = alerts();
+  const confirmed = () => {
+    const now = alerts();
+    return (now !== before && /send scheduled/i.test(now)) || null;
+  };
   const done = await press(go, confirmed, 8_000);
   return done ? { ok: true } : fail("confirm", "no \"Send scheduled\" from Gmail (check the draft)");
 }

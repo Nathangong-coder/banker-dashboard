@@ -220,3 +220,157 @@ export function cardToCandidate(card: PeopleCard, bank: string, office?: string)
     reasons: reasons.join(" · ") || undefined,
   };
 }
+
+/* ---------------- search v2: keywords only, per bank, location last (owner, 2026-12-03) ---------------- */
+
+/*
+ * Why (owner, 2026-12-03: "it should always have pages of results"): every search used LinkedIn's Company + School
+ * fields and a city in quotes, per office. Company is flaky, a quoted city drops anyone whose location is their
+ * college (or blank), and one page per search. Now each bank gets plain keyword searches the way you'd type them
+ * ("tech investment banking Moelis"), read several pages deep; the office is decided at the end from where they work
+ * (their card, then their profile's current job), and a city is only ever one more keyword, late in the list. When a
+ * bank's searches turn up nobody who works there, the search is reworded: by your AI model when there's a key
+ * (`keywordPrompt`), else by fixed rewordings (`rewordSearches`).
+ */
+
+const TEAM_WORD: Record<string, string> = {
+  Tech: "tech",
+  TMT: "TMT",
+  Healthcare: "healthcare",
+  Consumer: "consumer",
+  Industrials: "industrials",
+  FIG: "FIG",
+  Energy: "energy",
+  "Real Estate": "real estate",
+  RX: "restructuring",
+  Sponsors: "financial sponsors",
+  LevFin: "leveraged finance",
+};
+
+/** The name people put on LinkedIn: "Moelis & Company" → "Moelis", "Wells Fargo Securities" → "Wells Fargo", "Stifel / KBW" → "Stifel". */
+export function searchName(bank: string): string {
+  const b = bank.split(/\s\/\s|\s\|\s/)[0];
+  const short = b
+    .replace(/\s*(&|and)\s*(co\.?|company)\b\.?/i, "")
+    .replace(/,?\s*\b(inc|llc|l\.?p\.?|ltd|plc|group|holdings|securities|capital markets)\b\.?/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return short || bank.trim();
+}
+
+export interface PlannedSearch {
+  keywords: string;
+  hookId: string;
+  label: string;
+  /** How many result pages to read (fewer when it's a long shot). */
+  pages: number;
+  url: string;
+}
+
+const planned = (keywords: string, hookId: string, label: string, pages: number): PlannedSearch => {
+  const k = keywords.replace(/\s+/g, " ").trim();
+  return { keywords: k, hookId, label, pages, url: peopleSearchUrl(k) };
+};
+
+/**
+ * A bank's searches, best first: one per team you want there ("tech investment banking Moelis"; Generalist / M&A =
+ * "investment banking Moelis"), one per level you picked, one per search hook that's on (your school…), then each
+ * office's city as a plain keyword. No Company / School filters, no quotes.
+ */
+export function bankSearchPlan(bank: string, offices: { office: string; team: string }[], hooks: SearchHook[], levels: Seniority[] = ["analyst", "associate"]): PlannedSearch[] {
+  const name = searchName(bank);
+  const out: PlannedSearch[] = [];
+  const teams = [...new Set(offices.map((o) => o.team))];
+  for (const t of teams.length ? teams : ["Generalist"]) {
+    const w = TEAM_WORD[t] ?? "";
+    out.push(planned(`${w} investment banking ${name}`, `team:${t}`, w ? `${t} team` : "Investment banking", 3));
+  }
+  const levelWord: Partial<Record<Seniority, string>> = { analyst: "investment banking analyst", associate: "investment banking associate", intern: "investment banking summer analyst", vp: "investment banking vice president" };
+  for (const l of levels) if (levelWord[l]) out.push(planned(`${levelWord[l]} ${name}`, `level:${l}`, SENIORITY_LABEL[l], 2));
+  for (const h of hooks) if (h.on && h.keywords.trim()) out.push(planned(`${name} investment banking ${h.keywords.trim()}`, h.id, h.label, 2));
+  for (const o of offices) {
+    const city = OFFICE_CITY[o.office] ?? o.office;
+    if (city) out.push(planned(`${name} investment banking ${city}`, `city:${o.office}`, `${o.office} (as a keyword)`, 2));
+  }
+  const seen = new Set<string>();
+  return out.filter((s) => !seen.has(s.keywords.toLowerCase()) && !!seen.add(s.keywords.toLowerCase()));
+}
+
+/** Without an AI key: fixed rewordings of a bank's search that weren't tried yet (`tried` = keywords already run). */
+export function rewordSearches(bank: string, offices: { office: string; team: string }[], tried: string[]): PlannedSearch[] {
+  const name = searchName(bank);
+  const full = bank.split(/\s\/\s|\s\|\s/)[0].trim();
+  const done = new Set(tried.map((t) => t.toLowerCase().replace(/\s+/g, " ").trim()));
+  const teams = [...new Set(offices.map((o) => TEAM_WORD[o.team]).filter(Boolean))];
+  const options = [
+    `${name} M&A analyst`,
+    `${name} IBD`,
+    `${full} investment banking`,
+    `${name} banking analyst`,
+    ...teams.map((w) => `${name} ${w} banker`),
+    `${name} associate M&A`,
+    `${name} summer analyst`,
+  ];
+  return options.filter((k) => !done.has(k.toLowerCase())).slice(0, 4).map((k) => planned(k, "reword", "Reworded", 2));
+}
+
+/** One search's outcome, for deciding to reword and for the AI's prompt. */
+export interface SearchOutcome {
+  keywords: string;
+  page: number;
+  cards: number;
+  /** Cards whose current job reads as this bank. */
+  atBank: number;
+}
+
+/** A page that turned up people but nobody at this bank, or nobody at all = a bad search (don't read more pages of it). */
+export const badPage = (o: Pick<SearchOutcome, "cards" | "atBank">) => o.atBank === 0;
+
+/**
+ * The question for your AI model when a bank's searches find nobody who works there (owner, 2026-12-03: "we are
+ * searching for X bankers on LinkedIn but can't find any. this is our keyword setup. what would you use instead?").
+ */
+export function keywordPrompt(i: { bank: string; offices: { office: string; team: string }[]; levels: Seniority[]; hooks: string[]; tried: SearchOutcome[] }): string {
+  const want = i.offices.map((o) => `${o.team} in ${OFFICE_CITY[o.office] ?? o.office}`).join("; ") || "any team, any US office";
+  const tried = i.tried.map((t) => `- "${t.keywords}" (page ${t.page}): ${t.cards} people shown, ${t.atBank} of them work at ${i.bank} now`).join("\n");
+  return [
+    `We are searching LinkedIn's people search for investment bankers who work at ${i.bank} now, to network with as a college student.`,
+    `Who we want: ${i.levels.map((l) => SENIORITY_LABEL[l].toLowerCase()).join(", ") || "analysts and associates"}; ${want}.`,
+    i.hooks.length ? `Bonus if they share one of these with the student (optional, never required): ${i.hooks.join(", ")}.` : "",
+    `LinkedIn's search box takes plain keywords (no quotes needed); it matches names, headlines, current and past companies, schools and locations. We don't use its Company filter (unreliable), and location is only checked afterwards (many bankers list their college town or nothing).`,
+    `This is our keyword setup so far, and it isn't finding people who work there:`,
+    tried || "- (nothing run yet)",
+    `What would you type instead? Think about how people at ${i.bank} actually write their headline (the short or old name of the firm, a group name, "IBD", "M&A", a product group, a merged firm's name, an office nickname).`,
+    `Give up to 5 new keyword searches, 2 to 6 words each, each different from the ones above.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * Which of your offices this location is (SF / NY / LA / Chicago / Texas). `ours` = one of the offices you're
+ * searching; region only = an office of the bank you're not after; nothing = can't tell (a college town counts as
+ * can't tell only when it doesn't read as one of the offices).
+ */
+export function officeForLocation(location: string | undefined, offices: { office: string }[]): { office?: string; region?: Region } {
+  if (!location?.trim()) return {};
+  const region = detectRegion(location);
+  if (region === "Other") return {};
+  const hit = offices.find((o) => locationMatches(o.office, { region, location }));
+  return { office: hit?.office, region };
+}
+
+/** Where their current job is, from the profile's Experience ("San Francisco, California, United States · On-site"). */
+export function currentJobLocation(text: string): string | undefined {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const at = lines.findIndex((l) => /^experience$/i.test(l));
+  if (at < 0) return undefined;
+  const block = lines.slice(at + 1, at + 12);
+  const dateAt = block.findIndex((l) => DATE_LINE.test(l) && /[-–]/.test(l));
+  if (dateAt < 0) return undefined;
+  for (const l of block.slice(dateAt + 1, dateAt + 3)) {
+    const place = l.replace(/\s*·\s*(on-site|hybrid|remote)\s*$/i, "").trim();
+    if (place.length < 80 && /united states|\barea\b|metropolitan|,\s*[A-Z]{2}\b|,\s*(california|new york|illinois|texas)\b/i.test(place) && detectRegion(place) !== "Other") return place;
+  }
+  return undefined;
+}

@@ -1,0 +1,156 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { CheckCircle2, CircleAlert, CircleDashed, ExternalLink } from "lucide-react";
+import Link from "@/components/Link";
+import { useStore } from "@/lib/store";
+import { trackingHealth } from "@/lib/trackingView";
+import { fmtDate } from "@/lib/util";
+import { Button, toast } from "./ui";
+
+const when = (iso?: string) => (iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+
+function Row({ ok, warn, children }: { ok: boolean; warn?: boolean; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-2">
+      {ok ? (
+        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green" aria-label="Yes" />
+      ) : warn ? (
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber" aria-label="Check" />
+      ) : (
+        <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted" aria-label="Not yet" />
+      )}
+      <span>{children}</span>
+    </li>
+  );
+}
+
+/**
+ * Is open tracking really on, and which emails does it cover? (owner, 2026-12-03: "how do I know it's fully turned
+ * on? does it only work on future emails? it should be more clear"). A checklist with the real state, what's covered
+ * and what isn't, and a test you can run on yourself. Settings → Email → Sending and the Email tracking page.
+ */
+export function TrackingStatus({ compact }: { compact?: boolean }) {
+  const settings = useStore((s) => s.settings);
+  const tracking = useStore((s) => s.tracking);
+  const contacts = useStore((s) => s.contacts);
+  const h = useMemo(() => trackingHealth(settings, tracking, contacts), [settings, tracking, contacts]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [testUrl, setTestUrl] = useState<string | null>(null);
+
+  const run = async (what: string, fn: () => Promise<void>) => {
+    setBusy(what);
+    try {
+      await fn();
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const makeTest = () =>
+    run("test", async () => {
+      const { makeTrackingTest } = await import("@/lib/trackingActions");
+      setTestUrl(await makeTrackingTest());
+      toast.ok("A tracked test email is in your Gmail drafts, addressed to you. Send it, open it, then press Check for opens.");
+    });
+  const check = () =>
+    run("check", async () => {
+      const { checkOpensNow } = await import("@/lib/trackingActions");
+      await checkOpensNow();
+      toast.ok("Checked for new opens.");
+    });
+
+  if (!h.on)
+    return (
+      <p className="text-[12.5px] text-muted">
+        Off. Nothing is tracked. Turn on Track opens
+        {compact ? (
+          <>
+            {" "}
+            in{" "}
+            <Link href="/settings?tab=email&sub=sending" className="text-brass-ink underline">
+              Settings → Email → Sending
+            </Link>
+          </>
+        ) : (
+          " above"
+        )}
+        , and every email Coverage puts in Gmail from then on carries the tracking image.
+      </p>
+    );
+
+  return (
+    <div className="space-y-2 text-[12.5px] text-ink-2">
+      <ul className="space-y-1.5">
+        <Row ok>On{h.since ? ` since ${fmtDate(h.since)}` : ""}.</Row>
+        <Row ok={h.ready} warn={!h.ready}>
+          {h.ready ? "Connected: Coverage can add the tracking image and the server records opens." : "Not connected yet: press Sync at the top (it sets up your server account), then check back here."}
+        </Row>
+        <Row ok={h.tracked > 0}>
+          {h.tracked ? `${h.tracked} email${h.tracked === 1 ? "" : "s"} carry the image: ${h.sent} sent, ${h.opened} opened.` : "No tracked emails yet. The next draft Coverage puts in Gmail will carry the image."}
+          {h.lastHitAt && <span className="text-muted"> Last open recorded {when(h.lastHitAt)}.</span>}
+        </Row>
+        <Row ok={!!h.test?.hits} warn={!!h.test && !h.test.hits}>
+          {h.test ? (
+            h.test.hits ? (
+              <>Test passed: your test email&apos;s open was recorded. Tracking works end to end.</>
+            ) : (
+              <>
+                Test email made {when(h.test.at)}, no open recorded yet. Send it, open it, then{" "}
+                <button type="button" className="font-medium text-brass-ink underline" onClick={() => void check()} disabled={!!busy}>
+                  check for opens
+                </button>
+                .
+              </>
+            )
+          ) : (
+            "Not tested yet. A test email to yourself proves the whole path works."
+          )}
+        </Row>
+      </ul>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" loading={busy === "test"} disabled={!!busy} onClick={() => void makeTest()}>
+          {h.test ? "Send another test" : "Send yourself a test"}
+        </Button>
+        <Button size="sm" variant="ghost" loading={busy === "check"} disabled={!!busy} onClick={() => void check()}>
+          Check for opens
+        </Button>
+        {testUrl && (
+          <a href={testUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] font-medium text-brass-ink hover:underline">
+            <ExternalLink className="size-3.5" aria-hidden="true" /> Open the test draft
+          </a>
+        )}
+      </div>
+      <details className="text-[12px] text-muted" open={!compact}>
+        <summary className="cursor-pointer select-none text-ink-2">What it covers</summary>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">
+          <li>
+            <b className="text-ink-2">Tracked:</b> every email Coverage puts in Gmail while this is on (first emails, follow-ups, check-ins, info-session thank-yous, replies with your times), however it&apos;s sent: you,
+            Gmail&apos;s Schedule send, or Coverage&apos;s queue.
+          </li>
+          <li>
+            <b className="text-ink-2">Not tracked:</b> emails sent before you turned it on, drafts Coverage made before then (until you redraft them), emails already in Gmail&apos;s Scheduled folder, and emails you write
+            in Gmail yourself (unless the extension&apos;s &ldquo;Track opens of emails I send from Gmail&rdquo; is on).
+          </li>
+          <li>An open is &ldquo;at least&rdquo;: many banks block images or scan them on arrival, so no open means unknown, not unread. Your own views never count.</li>
+        </ul>
+      </details>
+      {h.untrackedDrafts.length > 0 && (
+        <p className="rounded border border-amber/30 bg-amber-soft px-3 py-1.5 text-[12px]">
+          {h.untrackedDrafts.length} Gmail draft{h.untrackedDrafts.length === 1 ? "" : "s"} waiting to send {h.untrackedDrafts.length === 1 ? "was" : "were"} made before tracking was on, so{" "}
+          {h.untrackedDrafts.length === 1 ? "it isn't" : "they aren't"} tracked:{" "}
+          {h.untrackedDrafts
+            .slice(0, 5)
+            .map((c) => c.name)
+            .join(", ")}
+          {h.untrackedDrafts.length > 5 ? ` +${h.untrackedDrafts.length - 5} more` : ""}. To track them, tick them on{" "}
+          <Link href="/followups" className="font-medium text-brass-ink underline">
+            Cold outreach
+          </Link>{" "}
+          and use Redraft (it rewrites them from your template).
+        </p>
+      )}
+    </div>
+  );
+}

@@ -5,7 +5,7 @@ import { relationshipItem } from "./reminders";
 import { LABELS } from "./digestFormat";
 import { referralRows } from "./referralRows";
 import { deskStatus, locationMatches, nextUpByDesk, teamMatches } from "./desks";
-import { officeInfo } from "./offices";
+import { officeInfo, officeTeam } from "./offices";
 import { teamOf } from "./locationTeam";
 import { DAY } from "./util";
 
@@ -403,7 +403,14 @@ export function officeSlots(contacts: Contact[], offices: { office: string; team
  * HL SF and HL NY are maxed out").
  */
 export function officesFor(bank: string, desks: { target: { location: string; team: string }; state: string }[], presets: { location: string; team: string }[], specialty?: string[]) {
-  const fromPlan = desks.filter((d) => d.state !== "not_offered").map((d) => d.target);
+  // A desk "not offered" only because that office recruits another team (Moelis SF = Generalist under an "SF · Tech"
+  // plan) keeps the office, under the team it hires for (owner, 2026-12-03: "it's not putting all of a bank's
+  // locations, like Moelis SF"). An office that doesn't hire at all stays out.
+  const fromPlan = desks.flatMap((d) => {
+    if (d.state !== "not_offered") return [d.target];
+    const t = officeInfo(bank, d.target.location)?.hires === false ? undefined : officeTeam(bank, d.target.location);
+    return t && t.team !== d.target.team && offeredAt(bank, { office: d.target.location, team: t.team }, specialty) ? [{ location: d.target.location, team: t.team }] : [];
+  });
   const list = fromPlan.length ? fromPlan : presets.filter((p) => offeredAt(bank, { office: p.location, team: p.team }, specialty));
   const seen = new Set<string>();
   return list.filter((d) => !seen.has(d.location) && !!seen.add(d.location)).map((d) => ({ office: d.location, team: d.team }));

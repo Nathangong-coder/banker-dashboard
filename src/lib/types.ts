@@ -98,6 +98,11 @@ export interface Contact {
   templateId?: string;
   draft?: { subject: string; body: string; gmailDraftId?: string; createdAt: string };
   /**
+   * A first-email draft you deleted in Gmail without sending (owner, 2026-12-03: "I didn't approve of them getting
+   * drafts"): a deletion means no, so they leave your drafts; the text is kept here so the person page can bring it back.
+   */
+  deletedDraft?: { subject: string; body: string; createdAt: string; deletedAt: string };
+  /**
    * Why outreach to them ended without a call: their email bounced (wrong address), an auto-reply says they left, or they
    * said no. Bounced / left are set by Gmail sync; a "no" is only suggested until you confirm it (`confirmed`). The desk
    * then needs a new contact (Follow-ups → "Needs a new contact"); `replaced` hides it once handled.
@@ -580,7 +585,13 @@ export interface Settings {
   /** When sends go out (lib/sendWindow.ts). undefined = 9–11 AM the recipient's time, weekdays. */
   sendWindow?: import("./sendWindow").SendWindow;
   /** Open tracking: `on` adds an invisible image to emails Coverage makes (lib/trackingActions.ts). undefined = off. */
-  tracking?: { on?: boolean };
+  tracking?: {
+    on?: boolean;
+    /** When it was last turned on: only emails Coverage puts in Gmail after this carry the image (owner, 2026-12-03). */
+    since?: string;
+    /** "Send yourself a test": the test email's tracked id and when it was made. */
+    test?: { id: string; at: string };
+  };
   /**
    * How often Coverage checks Gmail, your calendar and the server in the background (owner, 2026-11-23: "run on a
    * schedule (or manual if they press it)"). undefined = every 6 hours. lib/backgroundJobs.ts.

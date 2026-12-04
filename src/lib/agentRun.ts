@@ -24,6 +24,23 @@ export interface AgentModelRef {
   model: string;
 }
 
+/**
+ * The model the browser agent uses (owner, 2026-12-03: agents on by default, at least as a backup; no separate Agent
+ * tab): the one picked in Settings → Data → Browser agent, else the first model of your main AI chain whose key the
+ * extension can use. undefined = no usable AI key.
+ */
+export function agentModelOf(s: Settings): AgentModelRef | undefined {
+  if (s.agent?.model) return s.agent.model;
+  const chain = [{ provider: s.ai.provider, model: s.ai.model }, ...(s.ai.fallbacks ?? [])];
+  for (const m of chain) {
+    if (!m.model) continue;
+    const key = (s.vault.ai ?? []).find((e) => e.provider === m.provider && e.ok !== false && e.value);
+    const p = key && extProviderOf(key);
+    if (p) return { provider: p, model: m.model };
+  }
+  return undefined;
+}
+
 /** Models the agent can use: every model your working keys list, by the extension's provider names. */
 export function agentModelOptions(s: Settings): (AgentModelRef & { label: string })[] {
   const out: (AgentModelRef & { label: string })[] = [];

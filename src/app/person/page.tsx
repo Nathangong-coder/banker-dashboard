@@ -15,6 +15,7 @@ import { Path, RecordHeader, RelatedCard, Tabs, Timeline, type TimelineItem } fr
 import { Badge, Button, Card, Empty, Modal, toast } from "@/components/ui";
 import { CallInvite } from "@/components/Scheduling";
 import { PersonEmail } from "@/components/PersonEmail";
+import { ContactOpens, OpenBadge } from "@/components/OpenBadge";
 import { vpPlusWarning } from "@/lib/seniority";
 import { rulesOf } from "@/lib/outreach";
 import { InlineEdit } from "@/components/InlineEdit";
@@ -169,6 +170,8 @@ function Person() {
           },
           { label: "Status", value: <InlineEdit label="Status" kind="select" options={STATUS_OPTIONS} value={c.status} display={STATUS_LABEL[c.status]} onSave={(v) => save({ status: v as Status })} /> },
           { label: "Chats", value: <>{counted}{toCheck > 0 && <span className="text-amber"> (+{toCheck} to confirm)</span>}</> },
+          // Opens of their latest tracked email (owner, 2026-12-03: tracking "more integrated into the platform").
+          { label: "Opens", value: <OpenBadge c={c} fallback={<span className="text-muted">Not tracked</span>} /> },
         ]}
       >
         <Path steps={STAGES} current={stageOf(c, chats)} label="Relationship" />
@@ -183,6 +186,7 @@ function Person() {
             <Field label="Name" value={<InlineEdit label="Name" value={c.name} onSave={(v) => save({ name: v })} />} />
             <Field label="Email" value={<InlineEdit label="Email" kind="email" value={c.email} display={c.email ? <span className="break-all">{c.email}</span> : undefined} onSave={(v) => save({ email: v })} />} />
             {(c.aliases?.length ?? 0) > 0 && <Field label="Also writes from" value={c.aliases!.join(", ")} />}
+            <ContactOpens c={c} />
             <Field
               label="LinkedIn"
               value={

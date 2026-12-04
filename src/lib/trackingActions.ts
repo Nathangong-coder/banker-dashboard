@@ -146,3 +146,39 @@ export async function refreshMx() {
   const r = await serverCall<{ key: string; base: string; mx?: Record<string, "google" | "other"> }>("/api/server/pixel", { domains });
   if (r.mx) useStore.getState().updateTracking((x) => ({ ...x, mx: { ...x.mx, ...r.mx } }));
 }
+
+/**
+ * "Send yourself a test" (owner, 2026-12-03: "how do I know the email tracking will actually work?"): a tracked Gmail
+ * draft to your own address. You send it and open it; the open shows up next to it within a sync. Returns the draft's
+ * Gmail link.
+ */
+export async function makeTrackingTest(): Promise<string> {
+  const st = useStore.getState();
+  if (!st.settings.tracking?.on) throw new Error("Turn on Track opens first.");
+  const me = (st.settings.profile.email || st.settings.server?.email || "").trim();
+  if (!me) throw new Error("Add your email in Settings → Profile first.");
+  const subject = "Coverage open-tracking test";
+  const pixel = await pixelFor({ to: me, subject, kind: "test" });
+  if (!pixel) throw new Error("Coverage couldn't make the tracking image (your account isn't connected to the server yet). Press Sync, then try again.");
+  const { connectGmail, upsertDraft } = await import("./gmail");
+  const { googleClientId } = await import("./keys");
+  const clientId = googleClientId(st.settings);
+  await connectGmail(clientId);
+  const d = await upsertDraft(clientId, undefined, {
+    to: me,
+    subject,
+    body: "This is a test from Coverage. Send it to yourself, then open it from your inbox (your phone works best). Coverage's Email tracking page should show the open within a few minutes of the next sync.",
+    pixel,
+    logo: null,
+  });
+  notePixelDraft(pixel, d);
+  const id = PIXEL_PATH_RE.exec(pixel)?.[1];
+  if (id) useStore.getState().setSettings((s) => ({ ...s, tracking: { ...s.tracking, test: { id, at: new Date().toISOString() } } }));
+  return `https://mail.google.com/mail/u/0/#drafts?compose=${d.message.id}`;
+}
+
+/** Read new opens from the server now (the test, or "Check now"). */
+export async function checkOpensNow(): Promise<void> {
+  const { syncServer } = await import("./serverSync");
+  await syncServer();
+}

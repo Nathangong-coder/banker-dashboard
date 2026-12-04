@@ -13,7 +13,8 @@ import { cn } from "@/lib/util";
 import { useExtension } from "@/lib/applyBridge";
 import { rulesOf } from "@/lib/outreach";
 import { boardInputs, outreachBoard, starsOf, type BoardRow } from "@/lib/outreachBoard";
-import { SENIORITY_LABEL, searchHooksOf, type Seniority } from "@/lib/peopleSearch";
+import { SENIORITY_LABEL, bankSearchPlan, searchHooksOf, type Seniority } from "@/lib/peopleSearch";
+import { aiReady } from "@/lib/keys";
 import { addChecked, startSearch, stopPeopleSearch, usePeopleRun, type RunOptions, type RunPerson } from "@/lib/peopleRun";
 import { EditContactButton } from "@/components/EditContact";
 
@@ -87,10 +88,14 @@ function FindInner() {
 
   const hooks = searchHooksOf(settings, rulesOf(settings));
   const hooksOn = hooks.filter((h) => h.on);
+  const aiOn = useStore((s) => aiReady(s.settings));
   const chosen = [...picked.entries()].map(([key, offices]) => ({ r: byKey.get(key), offices })).filter((x): x is { r: BoardRow; offices: Record<string, number> } => !!x.r);
   const people = chosen.reduce((n, x) => n + Object.values(x.offices).reduce((a, b) => a + b, 0), 0);
   const offices = chosen.reduce((n, x) => n + Object.values(x.offices).filter((v) => v > 0).length, 0);
-  const valid = [people > 0, opts.levels.length > 0, hooksOn.length > 0, true, people > 0 && opts.levels.length > 0 && hooksOn.length > 0];
+  // Search hooks are a bonus now: every bank gets team / level searches without them.
+  const valid = [people > 0, opts.levels.length > 0, true, true, people > 0 && opts.levels.length > 0];
+  const planLists = chosen.map(({ r, offices: o }) => bankSearchPlan(r.bank, r.offices.filter((x) => (o[x.office] ?? 0) > 0), hooks, opts.levels));
+  const plans = { total: planLists.reduce((n, l) => n + l.length, 0), sample: planLists[0]?.[0]?.keywords };
 
   const go = async () => {
     setSettings((s) => ({ ...s, findPeople: { banks: Object.fromEntries(picked), levels: opts.levels, verify: opts.verify, findEmails: opts.findEmails, watch: opts.watch, at: new Date().toISOString() } }));
@@ -224,11 +229,32 @@ function FindInner() {
                   </li>
                   <li>{opts.levels.map((l) => SENIORITY_LABEL[l]).join(", ") || "No levels picked"}</li>
                   <li>
-                    About {offices * hooksOn.length} LinkedIn searches ({hooksOn.map((h) => h.label).join(", ")})
-                    {offices * hooksOn.length > 60 && <span className="text-amber"> · more than the 60 a day it does: it stops at 60 and you run it again tomorrow (offices that fill up early are skipped)</span>}
+                    {plans.total} LinkedIn keyword searches, 1–3 pages each (location is checked at the end, from where each person works)
+                    {plans.sample && <span className="text-muted">, like &ldquo;{plans.sample}&rdquo;</span>}
+                    {plans.total * 2 > 90 && <span className="text-amber"> · it reads up to 90 result pages a day, so a long list finishes tomorrow (banks that fill up early are skipped)</span>}
                   </li>
+                  <li>When a bank&apos;s searches find nobody who works there, {aiOn ? "your AI model suggests new keywords" : "Coverage rewords them"} and tries again (twice at most)</li>
                   <li>{opts.verify ? "Each match checked on their profile before it's added" : "Added straight from the search results"}</li>
                 </ul>
+                {plans.total > 0 && (
+                  <details className="mt-2 text-[12.5px]">
+                    <summary className="cursor-pointer select-none text-brass-ink">See the searches</summary>
+                    <div className="mt-1 space-y-2">
+                      {chosen.map(({ r }, i) => (
+                        <div key={r.key}>
+                          <div className="font-medium text-ink">{r.bank}</div>
+                          <ol className="list-decimal pl-5 text-ink-2">
+                            {planLists[i].map((p) => (
+                              <li key={p.url}>
+                                {p.keywords} <span className="text-muted">· {p.label}, up to {p.pages} page{p.pages === 1 ? "" : "s"}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
                 {!linkedinOn && <LinkedInWarning extVersion={extVersion} />}
               </Question>
             )}
@@ -280,7 +306,7 @@ function LinkedInWarning({ extVersion }: { extVersion?: string }) {
       </div>
       <p className="mt-1">Without it, Coverage can only search Google, whose results are often out of date or the wrong person (someone who left the bank, a different office).</p>
       <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-        {!extVersion && <li>Install the Coverage extension (test build, 1.22.0 or later).</li>}
+        {!extVersion && <li>Install the Coverage extension (test build, 1.23.1 or later: it reads several pages per search and tries new keywords).</li>}
         <li>In its Options, turn on “LinkedIn people search”.</li>
         <li>Stay signed in to LinkedIn in this browser, then reload this tab.</li>
       </ol>

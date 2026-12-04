@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AtSign, Check, ChevronDown, ChevronRight, Mail, Search, Send, Square, Star, UserSearch, Wand2 } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
-import { Badge, Button, Card, Checkbox, Empty, Menu, toast } from "@/components/ui";
+import { Badge, Button, Card, Checkbox, Empty, Menu, Modal, toast } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
 import { ScheduledList } from "@/components/ScheduledList";
 import { bankKey, useStore } from "@/lib/store";
@@ -14,7 +14,8 @@ import { nextAction, pendingFollowUpDraft } from "@/lib/followups";
 import { followUpTemplate } from "@/lib/template";
 import { templateCheck } from "@/lib/templateCheck";
 import { draftFollowUp } from "@/lib/followUpDraft";
-import { draftFirstEmails, draftNotes, gmailDrafts, gmailNotes, scheduleDrafts, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
+import { draftFirstEmails, draftNotes, scheduleDrafts, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
+import { BatchSchedule } from "@/components/BatchSchedule";
 import { readProfilesFor, startPeopleSearch, stopPeopleSearch, usePeopleRun } from "@/lib/peopleRun";
 import { enrichContacts } from "@/lib/actions";
 import { useExtension } from "@/lib/applyBridge";
@@ -51,6 +52,7 @@ export default function OutreachHome() {
   const [open, setOpen] = useState<string | null>(null);
   // The people the last Draft step wrote: "Review in Email drafts" opens them already ticked.
   const [lastDrafted, setLastDrafted] = useState<string[]>([]);
+  const [batch, setBatch] = useState<Contact[] | null>(null);
 
   const board = useMemo(
     () => outreachBoard(boardInputs({ contacts, tables, targets, coverage, banks, followUp: settings.followUp }), { cap: settings.followUp.livePerBank, stars: starsOf(coverage), held: (c) => seniorBlocked(c, settings) }),
@@ -102,20 +104,10 @@ export default function OutreachHome() {
       if (notes.ok) toast.ok(`${notes.ok} Check them in Email drafts, or schedule them.`);
       setLastDrafted(r.drafted.map((c) => c.id));
     });
-  const schedule = (list: Contact[]) =>
-    step("schedule", async () => {
-      // Into Gmail first (drafts not there yet), then each one at its next slot in your send window.
-      const g = await gmailDrafts(list.filter((c) => !c.draft?.gmailDraftId).map((c) => c.id));
-      gmailNotes(g).err.forEach((m) => toast.err(m));
-      const ids = useStore
-        .getState()
-        .contacts.filter((c) => list.some((x) => x.id === c.id) && c.draft?.gmailDraftId)
-        .map((c) => c.id);
-      if (!ids.length) throw new Error("None of them have a Gmail draft yet.");
-      const s = await scheduleDrafts(ids);
-      if (s.overlap.length) toast.info(`Left out (already in Gmail's Scheduled folder): ${s.overlap.slice(0, 4).join(", ")}${s.overlap.length > 4 ? "…" : ""}`);
-      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} at each person's next send slot (random times in your send window).` : s.note ?? `${s.n} added to "To schedule in Gmail" (see Scheduled below).`);
-    });
+  // Opens the schedule dialog with every name listed (leave anyone out, change any time). It never makes Gmail drafts:
+  // people whose draft isn't in Gmail are named and left out (owner, 2026-12-03: "I didn't approve of them getting
+  // drafts"; this button used to put the whole board's drafts into Gmail first).
+  const schedule = (list: Contact[]) => setBatch(list);
 
   const firstHooks = !rules.searchHooksAt;
 
@@ -169,7 +161,7 @@ export default function OutreachHome() {
           <span className="flex-1">{run.text}</span>
           {run.running && run.total > 0 && (
             <span className="num text-muted">
-              {run.searched}/{run.total} · {run.added.length} added
+              {run.searched}/{run.total} searches · {run.added.length} added
             </span>
           )}
           {run.running && (
@@ -209,6 +201,10 @@ export default function OutreachHome() {
       <FollowUps contacts={contacts} banks={banks} templates={templates} />
 
       <ScheduledList />
+
+      <Modal open={!!batch} onClose={() => setBatch(null)} title={`Schedule ${batch?.length ?? 0} email${batch?.length === 1 ? "" : "s"}`} wide>
+        {batch && <BatchSchedule contacts={batch} onClose={() => setBatch(null)} />}
+      </Modal>
     </div>
   );
 }

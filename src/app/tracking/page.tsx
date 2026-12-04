@@ -1,5 +1,6 @@
 "use client";
 
+import { TrackingStatus } from "@/components/TrackingStatus";
 import { Suspense, useMemo, useState } from "react";
 import Link from "@/components/Link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -129,6 +130,15 @@ function TrackingInner() {
             Turn it on
           </Link>
         </div>
+      )}
+
+      {on && (
+        <details className="rounded-lg border border-line bg-panel px-4 py-2.5">
+          <summary className="cursor-pointer select-none text-[13px] font-medium text-ink">Is it working? Status, what&apos;s covered, and a test</summary>
+          <div className="mt-2">
+            <TrackingStatus compact />
+          </div>
+        </details>
       )}
 
       <div className="kpi-strip">

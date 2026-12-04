@@ -90,7 +90,8 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
       shade: shadeFor(missing, total),
       found,
       needEmail: found.filter((c) => !emailVerified(c)),
-      ready: found.filter((c) => emailVerified(c) && !c.draft && !isHeld(c)),
+      // A draft you deleted in Gmail = no (lib/deletedDraft.ts): not "ready" again until you bring it back.
+      ready: found.filter((c) => emailVerified(c) && !c.draft && !c.deletedDraft && !isHeld(c)),
       held: found.filter((c) => emailVerified(c) && !c.draft && isHeld(c)),
       drafted: found.filter((c) => !!c.draft && !queued(c)),
       // Prestige first, then how much is missing (a share, so a 1-office bank isn't buried).

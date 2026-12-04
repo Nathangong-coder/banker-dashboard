@@ -1,7 +1,7 @@
 "use client";
 
 import { useStore } from "./store";
-import { handoffItems } from "./handoff";
+import { afterScheduleRun, handoffItems, type RunResult } from "./handoff";
 import { sendCommand } from "./applyBridge";
 import type { Contact } from "./types";
 
@@ -10,39 +10,89 @@ import type { Contact } from "./types";
  * at its time (extension/background.js#scheduleInGmail). What it reports is only used for failures; success is read
  * back from Gmail's Scheduled folder (lib/gmailScheduled.ts → lib/handoff.ts#confirmHandoff). Returns a summary line.
  */
-type Result = { id: string; ok: boolean; error?: string; by?: "script" | "agent"; model?: string };
+type Result = RunResult & { model?: string; step?: string };
+
+/** The last runs, per email, so a failure can be explained at a glance (Outgoing → To schedule in Gmail → Last runs). */
+export interface ScheduleRunLog {
+  at: string;
+  items: { name: string; ok: boolean; error?: string; by?: string }[];
+}
+const LOG_KEY = "coverage:gmailScheduleRuns";
+export function scheduleRunLog(): ScheduleRunLog[] {
+  try {
+    return JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]") as ScheduleRunLog[];
+  } catch {
+    return [];
+  }
+}
+function keepLog(run: ScheduleRunLog) {
+  try {
+    localStorage.setItem(LOG_KEY, JSON.stringify([run, ...scheduleRunLog()].slice(0, 10)));
+    window.dispatchEvent(new Event("coverage:schedule-log"));
+  } catch {
+    // Storage full or blocked: the statuses on each email still say what happened.
+  }
+}
 
 export async function runGmailSchedule(): Promise<string> {
   const moved = await prepare();
   const items = handoffItems(useStore.getState().contacts);
   if (!items.length) return "Nothing waiting to be scheduled.";
-  // The browser agent (Agent page): when the fixed steps can't do one, or every time (settings.agent.gmail).
+  // The browser agent backs the fixed steps up by default (owner, 2026-12-03: "use agents as a default, at least as a
+  // backup"): your agent model, else your main AI model (lib/agentRun.ts#agentModelOf).
   const ag = useStore.getState().settings.agent;
   const how = ag?.gmail ?? "fallback";
-  const agent = how !== "script" && ag?.model ? { agent: ag.model, vision: ag.vision, onlyAgent: how === "agent" } : {};
-  // ~20 s per email for the script (open the draft, the picker, Gmail's confirmation); up to ~2 min when the agent works on it.
-  const r = await sendCommand<{ results: Result[] }>(
-    "scheduleInGmail",
-    { items: items.map((i) => ({ id: i.id, to: i.to, subject: i.subject, messageId: i.messageId, threadId: i.threadId, at: i.at })), ...agent },
-    60_000 + items.length * ("agent" in agent ? 150_000 : 30_000),
-  );
-  const now = new Date().toISOString();
-  const failed = r.results.filter((x) => !x.ok);
-  const st = useStore.getState();
-  st.updateContacts(
-    failed.map((f) => {
-      const c = st.contacts.find((x) => x.id === f.id);
-      return { id: f.id, patch: { gmailSchedule: c?.gmailSchedule ? { ...c.gmailSchedule, state: "failed" as const, error: f.error ?? "unknown error", updatedAt: now } : undefined } };
-    }),
-  );
-  // Confirm from Gmail itself (needs the server's read access; otherwise they stay "waiting" until the next sync).
+  const { agentModelOf } = await import("./agentRun");
+  const model = agentModelOf(useStore.getState().settings);
+  const agent = how !== "script" && model ? { agent: model, vision: ag?.vision, onlyAgent: how === "agent" } : {};
+  const sent = items.map((i) => i.id);
+  const names = new Map(items.map((i) => [i.id, i.name]));
+  let r: { results: Result[] };
+  try {
+    // ~20 s per email for the script (open the draft, the picker, Gmail's confirmation); up to ~2 min when the agent works on it.
+    r = await sendCommand<{ results: Result[] }>(
+      "scheduleInGmail",
+      { items: items.map((i) => ({ id: i.id, to: i.to, subject: i.subject, messageId: i.messageId, threadId: i.threadId, at: i.at })), ...agent },
+      60_000 + items.length * ("agent" in agent ? 150_000 : 30_000),
+    );
+  } catch (e) {
+    // No answer at all: every email says why instead of sitting on "waiting".
+    const msg = (e as Error).message;
+    const st = useStore.getState();
+    st.updateContacts(afterScheduleRun(st.contacts, sent, sent.map((id) => ({ id, ok: false, error: `the extension didn't finish: ${msg}` }))));
+    keepLog({ at: new Date().toISOString(), items: sent.map((id) => ({ name: names.get(id) ?? id, ok: false, error: msg })) });
+    throw e;
+  }
+  const results = Array.isArray(r?.results) ? r.results : [];
+  {
+    const st = useStore.getState();
+    st.updateContacts(afterScheduleRun(st.contacts, sent, results));
+  }
+  // Confirm from Gmail itself; a "done" Gmail doesn't show is a failure too (needs the server's read access, else
+  // they stay "waiting" until the next read).
   const { applyGmailScheduled } = await import("./gmailScheduled");
-  await applyGmailScheduled().catch(() => 0);
-  const ok = r.results.length - failed.length;
+  const read = await applyGmailScheduled().catch(() => -1);
+  if (read >= 0) {
+    const st = useStore.getState();
+    st.updateContacts(afterScheduleRun(st.contacts, sent, results, true));
+  }
+  const after = useStore.getState().contacts;
+  const state = (id: string) => after.find((c) => c.id === id)?.gmailSchedule;
+  keepLog({
+    at: new Date().toISOString(),
+    items: sent.map((id) => {
+      const res = results.find((x) => x.id === id);
+      const g = state(id);
+      return { name: names.get(id) ?? id, ok: g?.state === "scheduled" || (!!res?.ok && g?.state !== "failed"), error: g?.state === "failed" ? g.error : undefined, by: res?.by };
+    }),
+  });
+  const failed = sent.filter((id) => state(id)?.state === "failed");
+  const ok = sent.length - failed.length;
   const note = moved ? ` ${moved} whose time had passed got the next open slot.` : "";
-  const byAgent = r.results.filter((x) => x.ok && x.by === "agent");
+  const byAgent = results.filter((x) => x.ok && x.by === "agent");
   const agentNote = byAgent.length ? ` The AI agent (${byAgent[0].model}) did ${byAgent.length} of them by reading the screen.` : "";
-  return `${ok} scheduled in Gmail${failed.length ? `, ${failed.length} not (${failed[0].error})` : ""}.${note}${agentNote} Each turns "In Gmail" once Gmail's Scheduled folder shows it.`;
+  const firstErr = failed.length ? state(failed[0])?.error : "";
+  return `${ok} scheduled in Gmail${failed.length ? `, ${failed.length} not (${names.get(failed[0])}: ${firstErr})` : ""}.${note}${agentNote}${read >= 0 ? "" : " Each turns \"In Gmail\" once Gmail's Scheduled folder shows it."}`;
 }
 
 /**

@@ -1,6 +1,7 @@
 "use client";
 
 import { useStore } from "./store";
+import { afterDraftDeleted } from "./deletedDraft";
 import { detectSentFont, draftExists, findEmailByName, gmailConnected, sentRecipients, syncContact, type SyncResult } from "./gmail";
 import { STARTER_TARGETS, canonBank } from "./banks";
 import { domainOf, offSheetPeople, personalDomain, trackerHits, type OffSheetPerson, type SentRecipient } from "./offSheet";
@@ -16,7 +17,7 @@ export interface SyncSummary {
   emailsFound: number;
   newlySent: number;
   replies: number;
-  /** Gmail drafts the user deleted without sending: back to editable dashboard drafts. */
+  /** Gmail drafts the user deleted without sending: taken off Drafted (lib/deletedDraft.ts). */
   draftsReverted: number;
   /** Marked sent, but the email is only queued with Schedule send. */
   scheduled: number;
@@ -136,13 +137,21 @@ export function syncAllWithGmail(opts: { interactive: boolean; onProgress?: (don
             const draft = { ...(p?.draft ?? cur.draft!), gmailDraftId: undefined };
             if (sentAfter) Object.assign(extra, { draft });
             else {
+              // You deleted it: that means no (lib/deletedDraft.ts). Off your drafts, nothing re-creates it.
               summary.draftsReverted++;
-              useStore.getState().updateContact(
-                c.id,
-                { draft },
-                { at: new Date().toISOString(), type: "note", note: "Gmail draft was deleted without sending; it's back in the dashboard drafts" },
-              );
-              extra.draft = draft;
+              const gone = afterDraftDeleted(cur);
+              if (gone) {
+                useStore.getState().updateContact(c.id, gone, {
+                  at: new Date().toISOString(),
+                  type: "note",
+                  note: "You deleted the Gmail draft without sending it: taken off your drafts (person page → Bring it back)",
+                });
+                cur = { ...cur, ...gone };
+                if (p) {
+                  delete p.draft;
+                  if (p.status === "drafted") delete p.status;
+                }
+              }
             }
           }
           if (p?.status === "replied" && cur.status !== "replied") summary.replies++;
@@ -179,7 +188,7 @@ export function describeSync(r: SyncSummary) {
     r.newlySent && `${r.newlySent} sent date${r.newlySent > 1 ? "s" : ""} filled in`,
     r.emailsFound && `${r.emailsFound} missing email${r.emailsFound > 1 ? "s" : ""} found`,
     r.replies && `${r.replies} new repl${r.replies > 1 ? "ies" : "y"}`,
-    r.draftsReverted && `${r.draftsReverted} deleted Gmail draft${r.draftsReverted > 1 ? "s" : ""} back in your drafts`,
+    r.draftsReverted && `${r.draftsReverted} draft${r.draftsReverted > 1 ? "s" : ""} you deleted in Gmail taken off your drafts`,
     r.scheduled && `${r.scheduled} marked sent but only scheduled (follow-ups start once they go out)`,
     r.otherAddress && `${r.otherAddress} emailed at a different address than the sheet has (see their history)`,
   ].filter(Boolean);

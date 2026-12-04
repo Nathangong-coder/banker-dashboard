@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentSettings } from "@/components/AgentSettings";
+import { TrackingStatus } from "@/components/TrackingStatus";
 import { AccountSettings, restoreBackupHere } from "@/components/Account";
 import { isFullBackup } from "@/lib/backup";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -469,6 +471,7 @@ function SettingsBody() {
           </KeyRow>
         </Card>
 
+        <AgentSettings />
           </>
         )}
         {tab === "reminders" && (
@@ -706,7 +709,7 @@ function TrackOpensSetting() {
     try {
       const { prepareTracking } = await import("@/lib/trackingActions");
       await prepareTracking();
-      setSettings((s) => ({ ...s, tracking: { ...s.tracking, on: true } }));
+      setSettings((s) => ({ ...s, tracking: { ...s.tracking, on: true, since: new Date().toISOString() } }));
     } catch (e) {
       toast.err(`Couldn't turn on open tracking: ${(e as Error).message}`);
     } finally {
@@ -720,9 +723,10 @@ function TrackOpensSetting() {
           <Checkbox checked={on} onChange={(v) => !busy && void set(v)} label="Track opens" />
           Track opens
         </label>
-        <p className="mt-1 text-[12px] text-muted">
-          Adds an invisible image to emails Coverage makes, so you can see when they&apos;re opened. Banks often block images, so missing opens mean unknown.
+        <p className="mt-1 mb-3 text-[12px] text-muted">
+          Adds an invisible image to emails Coverage puts in Gmail from now on, so you can see when they&apos;re opened (Email tracking page, each person&apos;s page, Cold outreach).
         </p>
+        <TrackingStatus />
       </div>
     </Card>
   );

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Mail, Save, Send, Trash2, Wand2 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { restoreDeletedDraft } from "@/lib/deletedDraft";
 import { useExtension } from "@/lib/applyBridge";
 import { pendingFollowUpDraft } from "@/lib/followups";
 import { emailVerified } from "@/lib/outreach";
@@ -139,6 +140,21 @@ export function PersonEmail({ c }: { c: Contact }) {
         </div>
       ) : !c.draft ? (
         <div className="flex flex-wrap items-center gap-3 p-4 text-[13px] text-muted">
+          {c.deletedDraft ? (
+            <span className="basis-full text-ink-2">
+              You deleted this draft in Gmail on {new Date(c.deletedDraft.deletedAt).toLocaleDateString()}, so Coverage took it off your drafts and won&apos;t re-create it.{" "}
+              <button
+                type="button"
+                className="font-medium text-brass-ink hover:underline"
+                onClick={() => {
+                  const back = restoreDeletedDraft(c);
+                  if (back) useStore.getState().updateContact(c.id, back, { at: new Date().toISOString(), type: "note", note: "Brought back the deleted draft (not in Gmail yet)" });
+                }}
+              >
+                Bring it back
+              </button>
+            </span>
+          ) : null}
           {emailVerified(c) ? "No draft yet." : "No verified email yet: find or add their email first."}
           <Button size="sm" variant="primary" icon={<Wand2 className="size-3.5" />} loading={busy === "write"} disabled={!emailVerified(c) || !!busy} onClick={() => void write()}>
             Write it

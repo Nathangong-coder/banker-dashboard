@@ -26,6 +26,7 @@ npm run check:apply                           # application autofill planning: p
 npm run check:jobs                            # job finder: career boards from links, internship / banking / US filters, dedupe; recruiters
 npm run check:sync                            # account sync docs: round trip, one edit = one doc, tombstones, two tabs adding, push batches
 npm run check:outreachhome                    # Outreach home: board ranking, LinkedIn queries / cards, word-for-word follow-ups
+npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
 ```
@@ -552,6 +553,47 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **Corrections → People / Chats & calendar** (`components/CorrectionsPeople.tsx`): `personIssues` (office guessed or
   contradicted, team guessed, email looks like someone else's, status vs Gmail) with inline office / team / title /
   status / email edits; chats one source supports (yes / no), calendar matches (Not them).
+
+## Flow fixes, LinkedIn search v2, AI backup, tracking status (owner, 2026-12-03; `check:flow`; extension 1.23.1)
+
+- **A draft you delete in Gmail = no** (`lib/deletedDraft.ts`): Gmail sync's draft-revert used to turn it back into a
+  dashboard draft, and Outreach's Schedule then made a new Gmail draft for it (Enrique / William / Subodh at Piper
+  Sandler). Now `afterDraftDeleted` moves the text to `contact.deletedDraft`, status drafted → new, drops a matching
+  `gmailSchedule` / `serverSend`; `outreachBoard` never counts them ready; person page → "Bring it back"
+  (`restoreDeletedDraft`). Schedule never drafts: Outreach's step 4 opens `BatchSchedule`, which names who has no
+  Gmail draft and offers one explicit "Put X's draft in Gmail first" button for drafts you wrote.
+- **Gmail scheduling never silently "waiting"** (Ian / Abhishek / Leo): the extension's `cleanSchedule` used the job-id
+  regex, which refused `s:<tab>:<row>` ids, so spreadsheet contacts were dropped without a report → `CONTACT_ID`.
+  `handoff.ts#afterScheduleRun` marks every sent item with no report / a failure / "done" but missing from Gmail's
+  Scheduled folder (checked right after via `applyGmailScheduled`) as failed with the reason; HandoffPanel has Try
+  again + "Last runs" (`gmailScheduleRun.ts#scheduleRunLog`, localStorage). `gmailSchedule.js` only accepts a "Send
+  scheduled" bar that appeared after its own press.
+- **Offices:** `bankWork.ts#officesFor` keeps an office that hires another team than your desk (Moelis SF =
+  Generalist) under that team instead of dropping it.
+- **LinkedIn people search v2** (`peopleSearch.ts#bankSearchPlan`, `peopleRun.ts`, extension `findPeople`): keyword
+  searches the way the owner types them ("tech investment banking Moelis"; `searchName` strips & Co / Securities),
+  then levels, hooks ("Moelis investment banking UCLA"), and the office city only as a keyword, last. No Company /
+  School filters, no quotes. 2–3 pages each (`&page=N` while a page had ≥5 cards and someone at the bank); the
+  extension's 90/day budget counts result pages. The office comes AFTER: the card's location (`officeForLocation`),
+  then the profile's current job location (`currentJobLocation`); unclear = checked on the profile (verify on) or
+  "check". Nobody at the bank on 2 page-1 results (or searches used up) → `reword`: your AI via
+  `api/people/keywords` (`keywordPrompt`: the problem, every keyword tried and how many worked there) else
+  `rewordSearches`; ≤ 2 rounds per bank, new searches go back to the running extension as `more`. Find's Ready step
+  lists every search ("See the searches").
+- **No Agent tab** (owner: "make things use agents as a default, at least as a backup"): /agent → 307 to
+  Settings → Data → AI backup (`components/AgentSettings.tsx`: model, Gmail scheduling fallback / agent / script,
+  screenshots). `agentRun.ts#agentModelOf` = your pick, else the first model of the main AI chain the extension can
+  use, so the Gmail fallback runs without setup. `startAgent` / the agent store stay for callers.
+- **Open tracking status** (`components/TrackingStatus.tsx`, Settings → Email → Sending and /tracking;
+  `trackingView.ts#trackingHealth`): on since (`settings.tracking.since`), connected (pixel key for THIS server
+  account), tracked / sent / opened, last open, drafts made before it was on (not tracked until Redraft), what is and
+  isn't covered (only emails Coverage puts in Gmail after it's on; not Gmail's Scheduled folder, not hand-written mail
+  without the extension option), and "Send yourself a test" (`trackingActions.ts#makeTrackingTest`: a tracked Gmail
+  draft to you, `TrackedKind` "test", left out of every count) + "Check for opens". Person page: Opens field + history.
+- Click-tested 2026-12-03 on 127.0.0.1 (demo, headless Edge): nav without Agent, /agent redirect, tracking off-state,
+  Find → Moelis → Ready with 12 searches (SF kept), Outreach Schedule dialog + Put in Gmail (stops at sign-in in the
+  demo), bank page, person page Opens. **Not run:** the extension against live LinkedIn / Gmail, the AI keyword route
+  with a real key, a real tracking test.
 
 ## Cold outreach: same-day scheduling, bulk draft / redraft (owner, 2026-12-03; `check:outreach`)
 

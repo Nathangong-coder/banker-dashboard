@@ -6,10 +6,26 @@ import { callApi } from "./api";
 import { sendCommand } from "./applyBridge";
 import { addProspects, enrichContacts } from "./actions";
 import { canonBank } from "./banks";
-import { hasKey } from "./keys";
+import { aiReady, hasKey } from "./keys";
 import { rulesOf, seniorSkipReason } from "./outreach";
 import { linkedinSlug } from "./util";
-import { cardToCandidate, parsePeopleCard, peopleQueries, searchHooksOf, seniorityOf, worksAtNow, type RawCard, type Seniority } from "./peopleSearch";
+import {
+  badPage,
+  bankSearchPlan,
+  cardToCandidate,
+  currentJobLocation,
+  officeForLocation,
+  parsePeopleCard,
+  peopleSearchUrl,
+  rewordSearches,
+  searchHooksOf,
+  seniorityOf,
+  worksAtNow,
+  type PlannedSearch,
+  type RawCard,
+  type SearchOutcome,
+  type Seniority,
+} from "./peopleSearch";
 import type { BoardRow } from "./outreachBoard";
 import type { Contact, Prospect } from "./types";
 import { toast } from "@/components/ui";
@@ -85,23 +101,52 @@ export const usePeopleRun = create<PeopleRun & { set: (p: Partial<PeopleRun>) =>
 }));
 
 const keyOf = (bank: string, office: string) => `${canonBank(bank)}|${office}`;
-/** Candidates waiting for their profile check, by slug (session only). */
+/** Candidates waiting for their profile check, by slug (session only). `office` "" = decided from the profile. */
 const pending = new Map<string, Prospect & { office: string }>();
 
-/** Start a run. Returns how many searches were queued. */
+/** Per bank, this run: the offices wanted, what was searched and how it went, how often it was reworded. */
+interface BankRun {
+  bank: string;
+  offices: { office: string; team: string }[];
+  /** Searches queued for this bank that haven't reported their first page yet. */
+  left: number;
+  tried: SearchOutcome[];
+  /** Searches in a row that found nobody at the bank. */
+  bad: number;
+  /** Rewording rounds used (at most MAX_ROUNDS). */
+  rounds: number;
+  /** Who rewrote them last ("AI" / "fixed"), for the status line. */
+  lastBy?: string;
+}
+const banks = new Map<string, BankRun>();
+const MAX_ROUNDS = 2;
+
+const needLeft = (bank: string) => {
+  const b = banks.get(canonBank(bank));
+  const need = usePeopleRun.getState().need;
+  return (b?.offices ?? []).reduce((n, o) => n + Math.max(0, need[keyOf(bank, o.office)] ?? 0), 0);
+};
+
+const toSearch = (bank: string, q: PlannedSearch) => ({ url: q.url, bank, office: "", hookId: q.hookId, label: q.label, pages: q.pages });
+
+/**
+ * Start a run. Returns how many searches were queued. One plan per bank (lib/peopleSearch.ts#bankSearchPlan): plain
+ * keywords, several pages each, the office decided from where each person works.
+ */
 export async function startSearch(targets: RunTarget[], opts: RunOptions): Promise<number> {
   const st = useStore.getState();
   const hooks = searchHooksOf(st.settings, rulesOf(st.settings));
   const need: Record<string, number> = {};
-  const searches = targets.flatMap((t) =>
-    t.offices
-      .filter((o) => o.need > 0)
-      .flatMap((o) => {
-        need[keyOf(t.bank, o.office)] = o.need;
-        return peopleQueries(t.bank, o, hooks).map((q) => ({ url: q.url, bank: t.bank, office: o.office, hookId: q.hookId, label: q.label }));
-      }),
-  );
-  if (!searches.length) throw new Error(hooks.some((h) => h.on) ? "Pick at least one bank and office that still needs people." : "Turn on at least one search hook.");
+  banks.clear();
+  const searches = targets.flatMap((t) => {
+    const offices = t.offices.filter((o) => o.need > 0);
+    if (!offices.length) return [];
+    for (const o of offices) need[keyOf(t.bank, o.office)] = o.need;
+    const plan = bankSearchPlan(t.bank, offices, hooks, opts.levels);
+    banks.set(canonBank(t.bank), { bank: t.bank, offices: offices.map(({ office, team }) => ({ office, team })), left: plan.length, tried: [], bad: 0, rounds: 0 });
+    return plan.map((q) => toSearch(t.bank, q));
+  });
+  if (!searches.length) throw new Error("Pick at least one bank and office that still needs people.");
   if (!opts.levels.length) throw new Error("Pick at least one level (analysts, associates…).");
   if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission().catch(() => {});
   pending.clear();
@@ -167,35 +212,78 @@ function addOne(p: Prospect, profile?: string): Contact | undefined {
   return c;
 }
 
-/** One search's result cards (untrusted: they come from a web page). Answers `enough` when the office is full. */
-function peopleFound(payload: unknown) {
+const keywordsOf = (url: string) => {
+  try {
+    return new URL(url).searchParams.get("keywords") ?? "";
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * New searches for a bank whose searches find nobody there (owner, 2026-12-03): your AI model reads the keywords
+ * tried and how they did (`api/people/keywords`), else fixed rewordings. At most MAX_ROUNDS per bank per run.
+ */
+async function reword(b: BankRun): Promise<PlannedSearch[]> {
+  if (b.rounds >= MAX_ROUNDS) return [];
+  b.rounds++;
+  const st = useStore.getState();
+  const triedWords = b.tried.map((t) => t.keywords);
+  if (aiReady(st.settings)) {
+    try {
+      const hooks = searchHooksOf(st.settings, rulesOf(st.settings)).filter((h) => h.on && h.keywords.trim()).map((h) => h.keywords.trim());
+      const r = await callApi<{ searches: string[]; why: string }>(
+        "/api/people/keywords",
+        { bank: b.bank, offices: b.offices, levels: usePeopleRun.getState().opts.levels, hooks, tried: b.tried.slice(-30) },
+        st.settings,
+      );
+      const fresh = (r.searches ?? []).filter((k) => !triedWords.some((t) => t.toLowerCase() === k.toLowerCase()));
+      if (fresh.length) {
+        b.lastBy = "AI";
+        return fresh.map((k, i) => ({ keywords: k, hookId: "ai", label: `AI suggestion${r.why && i === 0 ? ` (${r.why.slice(0, 80)})` : ""}`, pages: 2, url: peopleSearchUrl(k) }));
+      }
+    } catch {
+      // The AI couldn't answer: the fixed rewordings below.
+    }
+  }
+  b.lastBy = "fixed";
+  return rewordSearches(b.bank, b.offices, triedWords);
+}
+
+/**
+ * One page of one search (untrusted: it comes from a web page). Answers `enough` (the bank has everyone it needs),
+ * `nextPage` (worth reading the next page) and `more` (reworded searches to add when this bank's turn up nobody).
+ */
+async function peopleFound(payload: unknown) {
   const p = (payload ?? {}) as Record<string, unknown>;
   const bank = str(p.bank, 120);
-  const office = str(p.office, 40);
   const hook = str(p.hookId, 40);
+  const label = str(p.label, 120);
+  const page = Math.max(1, Math.min(10, Number(p.page) || 1));
+  const keywords = keywordsOf(str(p.url, 800));
   if (!bank) return { ok: false };
+  const b = banks.get(canonBank(bank));
+  const offices = b?.offices ?? [];
   const run = usePeopleRun.getState();
-  const k = keyOf(bank, office);
+  const need = { ...run.need };
   const raw = (Array.isArray(p.cards) ? p.cards : []).slice(0, 25) as RawCard[];
   const st = useStore.getState();
   const rules = rulesOf(st.settings);
-  const hookLabel = searchHooksOf(st.settings, rules).find((h) => h.id === hook)?.label;
-  let left = run.need[k] ?? 0;
   let results = run.results;
   const added: string[] = [];
   const known = [...st.contacts, ...[...pending.values()]];
-  for (const card of raw.map(parsePeopleCard).filter((c) => c.slug && c.name)) {
+  let atBank = 0;
+  const cards = raw.map(parsePeopleCard).filter((c) => c.slug && c.name);
+  for (const card of cards) {
+    const cand = cardToCandidate(card, bank);
+    if (cand.verdict !== "no") atBank++;
     if (results.some((r) => r.slug === card.slug)) continue;
-    const cand = cardToCandidate(card, bank, office || undefined);
-    const base: Omit<RunPerson, "state" | "why"> = { slug: card.slug, name: cand.name, bank, office, title: card.headline, location: card.location, linkedin: cand.linkedin };
+    const where = officeForLocation(card.location, offices);
+    const base: Omit<RunPerson, "state" | "why"> = { slug: card.slug, name: cand.name, bank, office: where.office ?? "", title: card.headline, location: card.location, linkedin: cand.linkedin };
     const note = (state: ResultState, why: string, contactId?: string) => (results = upsertResult(results, { ...base, state, why, contactId }));
     if (tracked(cand, known)) continue; // already yours: not news
     if (cand.verdict === "no") {
       note("skipped", cand.reasons ?? "Not at this bank now");
-      continue;
-    }
-    if (cand.verdict === "maybe" && !/school:/i.test(cand.reasons ?? "")) {
-      note("check", cand.reasons ?? "Not sure");
       continue;
     }
     const level = seniorityOf(card.headline);
@@ -212,23 +300,51 @@ function peopleFound(payload: unknown) {
       note("skipped", senior);
       continue;
     }
-    if (left <= 0) {
-      note("skipped", `${office || bank} already has enough people`);
+    // The office comes last: their card's location, else (with Verify on) their profile's current job.
+    if (where.region && !where.office) {
+      note("skipped", `Works in the ${where.region} office (not one you're after)`);
       continue;
     }
-    left--;
-    const prospect = { ...cand, reasons: hookLabel ? `LinkedIn search: ${hookLabel}` : "LinkedIn search" };
-    if (run.opts.verify) {
-      pending.set(card.slug, { ...prospect, office });
-      note("verifying", "Checking their profile says they work here now");
-    } else {
-      const c = addOne(prospect);
-      if (c) added.push(c.id);
-      note("added", hookLabel ? `Matched on ${hookLabel.toLowerCase()}` : "Matched", c?.id);
+    if (where.office && (need[keyOf(bank, where.office)] ?? 0) <= 0) {
+      note("skipped", `${where.office} already has enough people`);
+      continue;
     }
+    const prospect = { ...cand, reasons: `LinkedIn search: ${label || hook}` };
+    // Profile reads are limited (40 a day): office-unknown people are checked only up to twice what the bank still needs.
+    const unsure = [...pending.values()].filter((x) => !x.office && canonBank(x.bank) === canonBank(bank)).length;
+    if (run.opts.verify && !where.office && unsure >= 2 * Math.max(1, needLeft(bank))) {
+      note("check", `At ${bank}; office unclear${card.location ? ` (LinkedIn shows "${card.location}")` : ""}. Enough others are being checked first.`);
+      continue;
+    }
+    if (run.opts.verify) {
+      if (where.office) need[keyOf(bank, where.office)]--;
+      pending.set(card.slug, { ...prospect, office: where.office ?? "" });
+      note("verifying", where.office ? "Checking their profile says they work here now" : "Checking their profile: works here now, and which office");
+    } else if (where.office) {
+      need[keyOf(bank, where.office)]--;
+      const c = addOne({ ...prospect, region: where.region });
+      if (c) added.push(c.id);
+      note("added", `Matched (${label || "LinkedIn search"})`, c?.id);
+    } else note("check", card.location ? `At ${bank}; LinkedIn shows "${card.location}", so the office is unclear` : `At ${bank}; no location on LinkedIn, so the office is unclear`);
   }
-  run.set({ searched: run.searched + 1, added: [...run.added, ...added], results, need: { ...run.need, [k]: left } });
-  return { ok: true, enough: left <= 0, key: `${bank}|${office}` };
+  // How this search went, and whether to read on, reword, or stop.
+  let more: ReturnType<typeof toSearch>[] = [];
+  if (b) {
+    b.tried.push({ keywords, page, cards: cards.length, atBank });
+    if (page === 1) b.left = Math.max(0, b.left - 1);
+    b.bad = badPage({ cards: cards.length, atBank }) ? (page === 1 ? b.bad + 1 : b.bad) : 0;
+  }
+  run.set({ searched: run.searched + (page === 1 ? 1 : 0), added: [...run.added, ...added], results, need });
+  const left = needLeft(bank);
+  const nextPage = left > 0 && atBank > 0 && cards.length >= 5;
+  if (b && left > 0 && page === 1 && (b.bad >= 2 || b.left === 0)) {
+    const extra = await reword(b);
+    b.bad = 0;
+    b.left += extra.length;
+    more = extra.map((q) => toSearch(bank, q));
+    if (more.length) usePeopleRun.getState().set({ total: usePeopleRun.getState().total + more.length, text: `${bank}: searches weren't finding people who work there, so ${b.lastBy === "AI" ? "your AI model" : "Coverage"} reworded them (${more.map((m) => keywordsOf(m.url)).join(" · ")}).` });
+  }
+  return { ok: true, enough: left <= 0, nextPage, more, key: bank };
 }
 
 async function peopleStatus(payload: unknown) {
@@ -320,13 +436,34 @@ function profileRead(payload: unknown) {
     const run = usePeopleRun.getState();
     const cur = run.results.find((x) => x.slug === key);
     if (!cur) return { ok: true };
+    const k0 = cand.office ? keyOf(cand.bank, cand.office) : "";
+    const free = () => (k0 ? { [k0]: (run.need[k0] ?? 0) + 1 } : {});
     if (v.ok === true) {
-      const c = addOne(cand, text);
-      run.set({ added: c ? [...run.added, c.id] : run.added, results: upsertResult(run.results, { ...cur, state: "added", why: `Verified: works at ${v.company} now`, contactId: c?.id }) });
+      // Which office: their current job's location beats the card (which can be their college town).
+      const offices = banks.get(canonBank(cand.bank))?.offices ?? [];
+      const job = currentJobLocation(text);
+      const where = officeForLocation(job, offices);
+      const office = where.office ?? (job ? undefined : cand.office || undefined);
+      if (job && where.region && !where.office) {
+        run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "skipped", why: `Works at ${v.company} in ${job} (not an office you're after)` }) });
+        return { ok: true };
+      }
+      if (!office) {
+        run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "check", why: `Works at ${v.company} now; office unclear (their profile doesn't say where)` }) });
+        return { ok: true };
+      }
+      const k = keyOf(cand.bank, office);
+      // Counted against the card's office already; a different office takes one of its own slots.
+      const need = { ...run.need, ...(k !== k0 ? { ...free(), [k]: (run.need[k] ?? 0) - 1 } : {}) };
+      if (k !== k0 && (run.need[k] ?? 0) <= 0) {
+        run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "skipped", why: `${office} already has enough people` }) });
+        return { ok: true };
+      }
+      const c = addOne({ ...cand, region: where.region ?? cand.region, location: job ?? cand.location }, text);
+      run.set({ need, added: c ? [...run.added, c.id] : run.added, results: upsertResult(run.results, { ...cur, office, state: "added", why: `Verified: works at ${v.company}${job ? ` in ${job}` : ""} now`, contactId: c?.id }) });
     } else if (v.ok === false) {
       // Free their slot so a later search can fill it.
-      const k = keyOf(cand.bank, cand.office);
-      run.set({ need: { ...run.need, [k]: (run.need[k] ?? 0) + 1 }, results: upsertResult(run.results, { ...cur, state: "skipped", why: v.company ? `Their profile says ${v.company} now` : "Not at this bank now (profile)" }) });
+      run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "skipped", why: v.company ? `Their profile says ${v.company} now` : "Not at this bank now (profile)" }) });
     } else run.set({ results: upsertResult(run.results, { ...cur, state: "check", why: "Couldn't read their current job on LinkedIn" }) });
     return { ok: true };
   }
