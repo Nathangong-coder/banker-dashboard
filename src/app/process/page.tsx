@@ -12,9 +12,11 @@ import { PROCESS_COLUMNS, columnsOf, type ProcessColumn } from "@/lib/processTra
 import { cn, fmtDate } from "@/lib/util";
 import { Button, Card, Empty, Input, Menu, Modal, PageHeader, Segmented, Select, toast } from "@/components/ui";
 import { BankDetail, NextStep } from "@/components/BankDetail";
-import { moveToColumn, setBoard, setColor, setFirmKind, setTarget, toggleStar, useBankViews, type BankView } from "@/components/useBankViews";
+import { moveToColumn, setBoard, setColor, setFirmKind, toggleStar, useBankViews, type BankView } from "@/components/useBankViews";
 import type { Cycle } from "@/lib/processTracker";
 import { cycleName, sponsorWarning } from "@/lib/onboarding";
+import { DeskFocusPicker } from "@/components/DeskFocus";
+import { deskId, deskLabel, focusOn } from "@/lib/bankDesks";
 
 /**
  * Process tracker (owner, 2026-11-21): every bank on your list as a card on a left-to-right process (a flowchart of
@@ -74,12 +76,15 @@ export default function ProcessPage() {
   const [editCols, setEditCols] = useState(false);
   const [moreIn, setMoreIn] = useState<Set<string>>(new Set());
 
+  const allTeams = useMemo(() => [...new Set(views.flatMap((v) => v.deskBase.map((d) => d.team)))], [views]);
   const tiers = useMemo(() => [...new Set(views.map((v) => v.r.tier).filter(Boolean) as string[])].sort((a, b) => tierRank(a) - tierRank(b)), [views]);
   const ql = q.trim().toLowerCase();
   const shown = useMemo(
     () =>
       views.filter((v) => {
         if (ql) return v.r.name.toLowerCase().includes(ql) || v.r.key.includes(canonBank(ql));
+        // Focus on (only SF / only Tech): banks without such a desk are off the board.
+        if (v.outOfFocus) return false;
         if (show === "starred" && !v.starred) return false;
         // "Active": something has happened (any column past the first), you starred it, or it's a top-tier bank.
         if (show === "active" && !v.starred && v.column.id === cols[0].id && tierRank(v.r.tier) > 1 && !v.health.emailed) return false;
@@ -179,6 +184,7 @@ export default function ProcessPage() {
             Other firms {otherCount}
           </button>
         )}
+        <DeskFocusPicker teams={allTeams} />
         <div className="flex-1" />
         <div className="relative w-56 max-sm:w-full">
           <Search className="absolute top-2.5 left-2.5 size-3.5 text-muted" />
@@ -349,6 +355,7 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
   const recruiting = useStore((s) => s.settings.recruiting);
   const years = recruiting?.cycles.length ? recruiting.cycles.map((c) => c.summer) : [cycle.target, cycle.target - 1];
   const noSponsor = sponsorWarning(v.r.name, recruiting);
+  const focused = focusOn(useStore((s) => s.coverage.deskFocus));
   return (
     <li
       draggable
@@ -399,8 +406,8 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
           ]}
         />
       </div>
-      {/* The foot: chats, emails vs. the target, the application. */}
-      <div className="num mt-1.5 grid grid-cols-3 gap-px border-t border-black/10 text-center text-[11px]">
+      {/* The foot (owner, 2026-12-04): chats, everyone emailed, outstanding of cap × the desks you target, the application. */}
+      <div className="num mt-1.5 grid grid-cols-[1fr_1fr_1.4fr_1fr] gap-px border-t border-black/10 text-center text-[10.5px] [&>span]:truncate">
         <span className="px-1 py-1" title={`Chats where your calendar and a thank-you email agree, or you logged / confirmed them${v.health.toCheck ? `. ${v.health.toCheck} more to confirm on Warm follow-ups` : ""}`}>
           <b className="block text-[13px] font-semibold">
             {v.health.chats}
@@ -408,15 +415,22 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
           </b>
           chats
         </span>
-        <span className="px-1 py-1" title={`${v.emailed} emailed of your target of ${v.target} contacts here`}>
-          <b className="block text-[13px] font-semibold">
-            {v.emailed}/{v.target}
-          </b>
+        <span className="px-1 py-1" title={`Everyone you've emailed${focused ? " on the desks in focus" : ""} (${v.desks.map(deskLabel).join(", ") || "no desks"}), replied or not`}>
+          <b className="block text-[13px] font-semibold">{v.tally.emailed}</b>
           emailed
+        </span>
+        <span
+          className="px-1 py-1"
+          title={`Emailed, no reply yet: ${v.tally.outstanding} of ${v.tally.capacity} (${v.desks.length} desk${v.desks.length === 1 ? "" : "s"} × ${v.tally.desks[0]?.cap ?? 2})${v.tally.live ? `. ${v.tally.live} live (talking)` : ""}`}
+        >
+          <b className="block text-[13px] font-semibold">
+            {v.tally.outstanding}/{v.tally.capacity}
+          </b>
+          outstanding
         </span>
         <span className="px-1 py-1" title={v.deadline ? `Deadline ${fmtDate(v.deadline)}` : "From Applications and your applications tab"}>
           <b className="block text-[13px] font-semibold">{app}</b>
-          application
+          app
         </span>
       </div>
       {open && (
@@ -450,23 +464,22 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
                 auto
               </button>
             </div>
-            <label className="flex items-center gap-1.5 text-muted">
-              Target contacts
-              <input
-                type="number"
-                min={0}
-                max={50}
-                className="num h-7 w-14 rounded-md border border-line-2 bg-panel px-1.5 text-[12px] text-ink focus:border-brass-strong focus:outline-none"
-                value={v.target}
-                onChange={(e) => setTarget(v.r.key, e.target.value === "" ? null : Number(e.target.value))}
-              />
-              {v.targetSet && (
-                <button className="text-[11px] text-navy hover:underline" onClick={() => setTarget(v.r.key, null)}>
-                  reset
-                </button>
-              )}
-            </label>
+            <div className="space-y-0.5" aria-label="Desks">
+              {v.tally.desks.map((d) => (
+                <div key={deskId(d.desk)} className="flex items-baseline gap-1.5">
+                  <span className="w-20 shrink-0 truncate font-medium">{deskLabel(d.desk)}</span>
+                  <span className="num text-ink-2">
+                    {d.outstanding.length}/{d.cap} out · {d.live.length} live · {d.emailed.length} emailed
+                    {d.due.length > 0 && <span className="text-red"> · {d.due.length} follow-up{d.due.length === 1 ? "" : "s"} due</span>}
+                  </span>
+                </div>
+              ))}
+              {!v.tally.desks.length && <div className="text-muted">No desks here{focused ? " in your focus" : ""}.</div>}
+            </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+              <Link href={`/bank?key=${encodeURIComponent(v.r.key)}#desks`} className="font-medium text-navy hover:underline">
+                Email people here
+              </Link>
               <button className="font-medium text-navy hover:underline" onClick={onDetail}>
                 People &amp; to-dos
               </button>

@@ -1,0 +1,148 @@
+import { liveKind, wasEmailed, type LiveKind } from "./bankWork";
+import { locationMatches, teamMatches } from "./desks";
+import { teamOf } from "./locationTeam";
+import { emailVerified } from "./outreach";
+import type { NextAction } from "./followups";
+import type { Contact } from "./types";
+
+/**
+ * A bank's desks (office × team) and how each one is going, counted the same way on the Process board, the bank
+ * page's dashboard and `check:flow` (owner, 2026-12-04: "I can't clearly see how many people are outstanding at a
+ * bank… Total # emailed, Y/2X outstanding (X teams I target there), and the numbers should change if I narrow to
+ * only SF / only Tech"). Pure.
+ *
+ * - emailed: everyone you've emailed on that desk, ever (replied, moved on, all of them).
+ * - outstanding: emailed (or queued), no reply yet, not moved on = `liveKind` "awaiting". The cap per desk is
+ *   `followUp.livePerBank` (2), so a bank with X desks shows Y / 2X.
+ * - live: you're talking (a chat booked or had, a reply in the last week, a referral). A live person fills the desk.
+ */
+export interface Desk {
+  office: string;
+  team: string;
+}
+export const deskId = (d: Desk) => `${d.office}|${d.team}`;
+export const deskLabel = (d: Desk) => `${d.office === "Texas" ? "TX" : d.office} ${d.team}`;
+
+/** Narrow every bank to some offices / teams at once (empty list = all). */
+export interface DeskFocus {
+  offices?: string[];
+  teams?: string[];
+}
+export const focusOn = (f?: DeskFocus) => !!(f?.offices?.length || f?.teams?.length);
+
+const inFocus = (d: Desk, f?: DeskFocus) =>
+  (!f?.offices?.length || f.offices.includes(d.office)) && (!f?.teams?.length || f.teams.some((t) => t === d.team || teamMatches(t, d.team)));
+
+/**
+ * The desks you target at a bank: the plan's / your usual desks there (`base`, from bankWork#officesFor), narrowed by
+ * your pick for this bank (`coverage.deskPick`, desk ids; may add a desk the plan doesn't have) and then the page's
+ * focus. A pick that no longer matches anything falls back to the base.
+ */
+export function targetDesks(base: Desk[], pick?: string[], focus?: DeskFocus): Desk[] {
+  let list = base;
+  if (pick?.length) {
+    const picked = pick.map((id) => {
+      const [office, team] = id.split("|");
+      return { office, team: team ?? "" };
+    }).filter((d) => d.office);
+    if (picked.length) list = picked;
+  }
+  return list.filter((d) => inFocus(d, focus));
+}
+
+/** Desks you could pick at a bank: the base ones, plus any office where you have people (under their usual team). */
+export function deskChoices(base: Desk[], contacts: Contact[], offices: string[]): Desk[] {
+  const out = [...base];
+  const has = (d: Desk) => out.some((x) => deskId(x) === deskId(d));
+  for (const office of offices) {
+    const here = contacts.filter((c) => locationMatches(office, c));
+    if (!here.length || out.some((d) => d.office === office)) continue;
+    const teams = here.map((c) => teamOf(c)).filter(Boolean);
+    const team = teams.sort((a, b) => teams.filter((t) => t === b).length - teams.filter((t) => t === a).length)[0] ?? "Generalist";
+    const d = { office, team };
+    if (!has(d)) out.push(d);
+  }
+  return out;
+}
+
+/**
+ * Who belongs to a desk: people at that office. When you target two teams at one office, a person goes to the desk
+ * whose team matches theirs (no team = the first desk there).
+ */
+export function onThisDesk(c: Contact, d: Desk, desks: Desk[]): boolean {
+  if (!locationMatches(d.office, c)) return false;
+  const same = desks.filter((x) => x.office === d.office);
+  if (same.length <= 1) return true;
+  const t = teamOf(c);
+  const hit = same.find((x) => !!t && (x.team === t || teamMatches(x.team, t)));
+  return hit ? deskId(hit) === deskId(d) : deskId(same[0]) === deskId(d);
+}
+
+export interface DeskStats {
+  desk: Desk;
+  emailed: Contact[];
+  outstanding: Contact[];
+  live: Contact[];
+  /** Found, email checked, never emailed, no draft: ready for Draft & schedule. */
+  ready: Contact[];
+  /** Found but no checked email yet. */
+  noEmail: Contact[];
+  /** A first email drafted, not sent or scheduled yet. */
+  drafted: Contact[];
+  /** A follow-up due now (late ones included). */
+  due: Contact[];
+  cap: number;
+  /** Open slots: cap − outstanding, 0 once someone is live there. */
+  open: number;
+}
+
+const LIVE: LiveKind[] = ["live", "referral"];
+
+export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now()): DeskStats {
+  const here = contacts.filter((c) => onThisDesk(c, d, desks));
+  const kind = new Map(here.map((c) => [c.id, liveKind(c, now)]));
+  const live = here.filter((c) => LIVE.includes(kind.get(c.id)!));
+  const outstanding = here.filter((c) => kind.get(c.id) === "awaiting");
+  const fresh = here.filter((c) => c.status === "new" && !wasEmailed(c) && !c.draft && !c.deletedDraft && !kind.get(c.id));
+  const due = here.filter((c) => {
+    const a = actionOf(c);
+    return a.kind === "follow_up" && a.isDue && !a.unknownDate;
+  });
+  return {
+    desk: d,
+    emailed: here.filter(wasEmailed),
+    outstanding,
+    live,
+    ready: fresh.filter((c) => !!c.email && emailVerified(c)),
+    noEmail: fresh.filter((c) => !c.email || !emailVerified(c)),
+    drafted: here.filter((c) => c.status === "drafted" && !!c.draft && !c.sentAt),
+    due,
+    cap,
+    open: live.length ? 0 : Math.max(0, cap - outstanding.length),
+  };
+}
+
+export interface BankTally {
+  desks: DeskStats[];
+  emailed: number;
+  outstanding: number;
+  /** cap × desks: the bottom of "Y / 2X". */
+  capacity: number;
+  live: number;
+  open: number;
+  due: number;
+}
+
+export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now()): BankTally {
+  const stats = desks.map((d) => deskStats(contacts, d, desks, cap, actionOf, now));
+  const sum = (f: (s: DeskStats) => number) => stats.reduce((n, s) => n + f(s), 0);
+  return {
+    desks: stats,
+    emailed: sum((s) => s.emailed.length),
+    outstanding: sum((s) => s.outstanding.length),
+    capacity: cap * desks.length,
+    live: sum((s) => s.live.length),
+    open: sum((s) => s.open),
+    due: sum((s) => s.due.length),
+  };
+}

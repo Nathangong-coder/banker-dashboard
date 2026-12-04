@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useStore } from "@/lib/store";
+import { bankKey, useStore } from "@/lib/store";
+import { nextAction } from "@/lib/followups";
+import { bankTally, focusOn, targetDesks, type BankTally, type Desk } from "@/lib/bankDesks";
 import { buildCoverage, type CoverageRow, type FirmRating } from "@/lib/coverage";
 import { DESK_PRESETS } from "@/lib/desks";
 import { bankUrgency, bankWork, officeSlots, officesFor, wasEmailed, type OfficeSlot } from "@/lib/bankWork";
@@ -40,6 +42,14 @@ export interface BankView extends BankDetailView {
   inCycle: boolean;
   /** You pinned which board(s) it is on (`coverage.processCycle`). */
   pinned: boolean;
+  /** Your usual desks here (the plan's, else DESK_PRESETS where it hires). */
+  deskBase: Desk[];
+  /** The desks counted: deskBase, or your pick for this bank, narrowed by the focus. */
+  desks: Desk[];
+  /** Emailed / outstanding of cap × desks / live, over `desks` only (lib/bankDesks.ts). */
+  tally: BankTally;
+  /** A focus is on and no desk here matches it. */
+  outOfFocus: boolean;
 }
 
 const NO_RATINGS: Record<string, FirmRating> = {};
@@ -97,6 +107,9 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
       const applied = (r.applied ?? []).filter((a) => appRowForCycle(a.program, cyc.cycle, cyc.target));
       const u = bankUrgency({ tier: r.tier, applied }, w, { stars: ratings[r.key]?.stars, timeline: deadline ? { deadline } : undefined, now });
       const offices = officesFor(r.name, r.desks, DESK_PRESETS, r.specialty?.teams);
+      const deskBase = offices.map((o) => ({ office: o.office, team: o.team }));
+      const desks = targetDesks(deskBase, coverage.deskPick?.[r.key], coverage.deskFocus);
+      const tally = bankTally(r.allContacts, desks, cap, (c) => nextAction(c, followUp, banks[bankKey(c.bank, c.region)]), now);
       const slots = officeSlots(r.allContacts, offices, cap, now);
       const set = coverage.processTargets?.[r.key];
       const health = bankHealth(r.allContacts);
@@ -123,6 +136,10 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
         color: mine ?? health.score,
         colorSet: mine !== undefined,
         pinned: coverage.processCycle?.[r.key] !== undefined,
+        deskBase,
+        desks,
+        tally,
+        outOfFocus: focusOn(coverage.deskFocus) && !desks.length,
         inCycle: onBoard(coverage.processCycle?.[r.key], cyc, !!app || column.set || !!coverage.processAt?.[placeKey(r.key, cyc)]),
       });
     }

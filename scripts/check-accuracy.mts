@@ -1,5 +1,5 @@
 /**
- * The Cold outreach accuracy pass (owner, 2026-11-23): offices from evidence, "Went cold" follow-ups, Needs new
+ * The Cold outreach accuracy pass (owner, 2026-11-23): offices from evidence, late follow-ups (stay due), Needs new
  * contact, Ongoing threads, Gmail labels, Corrections' "needs a look" list.
  *   npm run check:accuracy
  */
@@ -39,14 +39,14 @@ check("you set it → never changed", officePatch({ ...base, location: "NY", reg
 const conflict = bestOffice({ ...base, location: "SF", mail: phone.mail });
 check("a weaker clue that disagrees is shown, not applied", conflict.region === "SF" && conflict.conflict?.region === "NY", conflict);
 
-// Went cold.
+// Late follow-ups stay due (owner, 2026-12-04: Owen Walker at Piper Sandler was owed #2 but hidden as "went cold").
 const fu = DEFAULT_SETTINGS.followUp;
-const cold = nextAction({ ...base, sentAt: iso(26), lastTouchAt: iso(26) }, fu);
-check("follow-up due 19 days ago → went cold (not Due)", cold.kind === "follow_up" && cold.isDue && !!cold.stale, cold);
+const late = nextAction({ ...base, sentAt: iso(26), lastTouchAt: iso(26) }, fu);
+check("follow-up due 19 days ago → still Due, marked 19 days late", late.kind === "follow_up" && late.isDue && late.lateDays === 19, late);
 const fresh = nextAction({ ...base, sentAt: iso(9), lastTouchAt: iso(9) }, fu);
-check("follow-up due 2 days ago → still Due", fresh.isDue && !fresh.stale, fresh);
-const snoozed = nextAction({ ...base, sentAt: iso(26), lastTouchAt: iso(26), snoozeUntil: iso(1) }, fu);
-check("snoozed → never 'went cold'", !snoozed.stale);
+check("follow-up due 2 days ago → Due, 2 days late", fresh.isDue && fresh.lateDays === 2, fresh);
+const snoozed = nextAction({ ...base, sentAt: iso(26), lastTouchAt: iso(26), snoozeUntil: iso(-1) }, fu);
+check("snoozed into tomorrow → not due, not late", !snoozed.isDue && !snoozed.lateDays, snoozed);
 check("Gmail Schedule send ahead → scheduled, not due", nextAction({ ...base, sentAt: iso(26), lastTouchAt: iso(26), scheduledAt: new Date(Date.now() + DAY).toISOString() }, fu).kind === "scheduled");
 
 // Ongoing threads.

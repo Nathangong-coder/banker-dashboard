@@ -16,6 +16,8 @@ import { careersFor, hostOf } from "@/lib/firmProfile";
 import { FirmEditor, fetchFirmInfo, saveFirm } from "@/components/FirmEditor";
 import { openedLabel } from "@/lib/applied";
 import { EditContactButton } from "@/components/EditContact";
+import { DeskDashboard } from "@/components/DeskDashboard";
+import { deskLabel } from "@/lib/bankDesks";
 
 /**
  * A bank (docs/DESIGN.md L-2): highlights + the Process tracker's steps as a Path (one click sets the step), the people
@@ -79,7 +81,7 @@ function Bank() {
   const careers = careersFor(v.r.key, v.r.name, profile, boards, jobs);
   const steps = columnsOf(coverage).map((c) => ({ id: c.id, label: c.label }));
   const enc = encodeURIComponent;
-  const offices = v.slots.map((s) => `${s.office}${s.full ? " ✓" : ""}`).join(" · ");
+  const offices = v.desks.map(deskLabel).join(" · ");
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
@@ -123,10 +125,11 @@ function Bank() {
               </a>
             ),
           },
-          { label: "Offices", value: offices || "—" },
+          { label: "Desks", value: offices || "—" },
           { label: `Summer ${cycle.cycle}`, value: v.app ? APP_WORD[v.app] : "No application yet" },
           { label: "SA opened", value: <OpenedField bankKey={v.r.key} /> },
-          { label: "Emailed", value: `${v.emailed} of ${v.target}` },
+          { label: "Emailed", value: v.tally.emailed },
+          { label: "Outstanding", value: `${v.tally.outstanding} of ${v.tally.capacity}${v.tally.live ? ` · ${v.tally.live} live` : ""}` },
           { label: "Chats", value: <>{v.health.chats}{v.health.toCheck > 0 && <span className="text-amber"> (+{v.health.toCheck} to confirm)</span>}</> },
           { label: "How it's going", value: v.health.why },
         ]}
@@ -145,6 +148,8 @@ function Bank() {
           )}
         </div>
       </RecordHeader>
+
+      <DeskDashboard v={v} />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="min-w-0 p-4">

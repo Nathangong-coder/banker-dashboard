@@ -88,6 +88,13 @@ export type CoverageSettings = {
   processStars?: Record<string, boolean>;
   /** Target number of contacts per bank (like the workbook's ACTIVE BAY tab). */
   processTargets?: Record<string, number>;
+  /**
+   * The desks you target at a bank, set by you (bank page → Desks): bank key → desk ids "SF|Tech". Overrides the
+   * plan's desks for that bank only (owner, 2026-12-04: "adjust each bank to only 1 team / location").
+   */
+  deskPick?: Record<string, string[]>;
+  /** Narrow every bank to some offices / teams on the Process board and bank pages (lib/bankDesks.ts). */
+  deskFocus?: { offices?: string[]; teams?: string[] };
   /** Your own color for a bank on the Process tracker, as a health score 0–100 (owner: a chat that went badly). */
   processColor?: Record<string, number>;
   /** A firm's tier set by you (Corrections), over what your lists say. */

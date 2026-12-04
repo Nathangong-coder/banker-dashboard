@@ -26,7 +26,7 @@ export function upcomingDigests(contacts: Contact[], banks: Record<string, BankM
     const a = nextAction(c, s, banks[`${c.bank}|${c.region}`]);
     // No sent date: there's nothing to time a reminder from (sync with Gmail or fill in the Contacted column).
     // Moving on is automatic (contactUpkeep.ts), so it never goes in a reminder.
-    if (a.kind !== "follow_up" || a.unknownDate || a.stale) continue;
+    if (a.kind !== "follow_up" || a.unknownDate) continue;
     const due = a.due && a.due > today ? new Date(a.due) : new Date(today);
     if (due > limit) continue;
     due.setHours(9, 0, 0, 0);
@@ -131,7 +131,7 @@ export function relationshipItem(c: Contact, day: string, horizonEnd: Date, isRe
  */
 export function nightPlan(contacts: Contact[], banks: Record<string, BankMeta>, s: Settings["followUp"], days = 14, reminders: ReminderRow[] = []) {
   const out: Record<string, { items: DigestItem[]; queued: number }> = {};
-  const actions = contacts.map((c) => ({ c, a: nextAction(c, s, banks[`${c.bank}|${c.region}`]) })).filter(({ a }) => a.kind === "follow_up" && !a.unknownDate && !a.stale && a.due);
+  const actions = contacts.map((c) => ({ c, a: nextAction(c, s, banks[`${c.bank}|${c.region}`]) })).filter(({ a }) => a.kind === "follow_up" && !a.unknownDate && a.due);
   for (let i = 0; i < days; i++) {
     const d = new Date();
     d.setDate(d.getDate() + i);

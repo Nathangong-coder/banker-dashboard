@@ -38,7 +38,7 @@ export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | 
     const t = todoFor(c, now);
     if (t && !t.hidden && Date.parse(t.due) <= now) out.push({ key: `w:${c.id}:${t.key}`, kind: t.kind, c, title: `${LABEL[t.kind]} ${c.name}`, why: t.why, due: t.due, dismissKey: t.key });
     const a = nextAction(c, fu, banks[`${c.bank}|${c.region}`]);
-    if (a.kind === "follow_up" && a.due && a.isDue && !a.stale && !a.unknownDate) {
+    if (a.kind === "follow_up" && a.due && a.isDue && !a.unknownDate) {
       const k = followUpKey(c);
       out.push({ key: `f:${c.id}`, kind: "follow_up", c, title: `${a.label} to ${c.name}`, why: `No reply since your last email`, due: a.due.toISOString(), dismissKey: k });
     }

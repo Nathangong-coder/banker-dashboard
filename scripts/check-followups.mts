@@ -74,8 +74,8 @@ const mix: Contact[] = [
   { ...base, id: "d", name: "Fresh Person", bank: "Morgan Stanley", email: "d@ms.com", status: "sent", sentAt: ago(1), lastTouchAt: ago(1) },
 ];
 const ov = coldByBank(mix, {}, fu, []);
-check("overview's due total = the nav count (went cold not in it)", ov.totals.due === coldDueCount(mix, {}, fu) && ov.totals.due === 1, { totals: ov.totals, nav: coldDueCount(mix, {}, fu) });
-check("went cold counted apart", ov.totals.cold === 1, ov.totals);
+check("overview's due total = the nav count, late ones included", ov.totals.due === coldDueCount(mix, {}, fu) && ov.totals.due === 2, { totals: ov.totals, nav: coldDueCount(mix, {}, fu) });
+check("more than a week late flagged (still in due)", ov.totals.cold === 1, ov.totals);
 check("'Goldman Sachs & Co.' and 'Goldman Sachs' are one bank row", ov.rows.filter((r) => /goldman/i.test(r.bank)).length === 1, ov.rows.map((r) => r.bank));
 check("bank rows sorted by total, biggest first", ov.rows[0].total >= ov.rows[ov.rows.length - 1].total);
 const schedOv = coldByBank(mix, {}, fu, [{ key: "g1", at: ago(-1), to: "d@ms.com", contact: mix[3], via: "gmail" }]);

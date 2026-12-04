@@ -528,8 +528,8 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   knew 5; 19 people stuck at "drafted" whose Schedule-send emails went out (conversations were only read for people
   with a sent date); "Needs new contact" had 73 rows, 57 of them plain "no reply, moved on" (34 at banks with someone
   live).
-- **Fixes:** `NextAction.stale` (follow-up > `STALE_AFTER_DAYS` = 7 past due, not snoozed) → Cold outreach's collapsed
-  "Went cold" group with "Move all N on"; out of Due, the 9 PM text and the 9am digests. `api/server/scheduled` +
+- **Fixes:** late follow-ups were first hidden as "Went cold" (`NextAction.stale`); undone 2026-12-04 (they stay due,
+  marked `lateDays`, see "Late follow-ups stay due" above). `api/server/scheduled` +
   `lib/gmailScheduled.ts#applyGmailScheduled` (background jobs) set `scheduledAt` from Gmail's Schedule send (clears
   ones no longer there) and keep the list in `offSheet.scheduled`; `thinkAbout.ts#queuedFor` keeps queued people off
   Warm follow-ups / the text. `ledgerCandidates` reads drafted people always and "new" ones weekly; `ledgerPatch`
@@ -594,6 +594,29 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   Find → Moelis → Ready with 12 searches (SF kept), Outreach Schedule dialog + Put in Gmail (stops at sign-in in the
   demo), bank page, person page Opens. **Not run:** the extension against live LinkedIn / Gmail, the AI keyword route
   with a real key, a real tracking test.
+
+## Late follow-ups stay due; desks per bank (owner, 2026-12-04; `check:flow`)
+
+- **No more "Went cold":** `nextAction` used to set `stale` on a follow-up > 7 days past due, and every list (Due, nav
+  badge, To-do, 9 PM text, Outreach) filtered it out into a collapsed "Went cold" group whose only button was "Move all
+  on". Move-on only happens after the last follow-up, so those people were hidden for good: 60 people at 33 banks
+  (Owen Walker at Piper Sandler owed #2 for 24 days). Now `NextAction.lateDays` (whole days past due) marks them
+  ("Follow-up #2 · 24 days late") and they stay due everywhere; `coldByBank.cold` = how many of `due` are > 7 days late.
+- **Desks** (`lib/bankDesks.ts`, pure): a desk = office + team. `targetDesks(base, pick, focus)`: base = `officesFor`
+  (the plan / presets), `coverage.deskPick[bankKey]` (desk ids "SF|Tech", a `cm:deskPick` sync doc) replaces it for
+  one bank, `coverage.deskFocus {offices?, teams?}` (in `cov`) narrows every bank ("only SF / only Tech"; a bank with
+  no desk left is off the Process board). `deskStats` per desk: emailed (ever), outstanding (= `liveKind` awaiting),
+  live (live + referral), due follow-ups, drafted (in Gmail, not scheduled), ready (new, verified email, no draft),
+  noEmail; `bankTally` = emailed · outstanding / (cap × desks) · live. `useBankViews` adds `deskBase`, `desks`,
+  `tally`, `outOfFocus`.
+- **Process board:** the focus picker (`components/DeskFocus.tsx`) next to the views; card foot = chats · emailed ·
+  outstanding Y/2X · app (was "X/X emailed" against a fixed target); open card = a line per desk + "Email people
+  here" → `/bank?key=…#desks`.
+- **Bank page `#desks`** (`components/DeskDashboard.tsx`): one column per desk with outstanding / live / emailed, then
+  Follow-ups due (Draft & schedule = `draftFollowUp` in their thread → `BatchSchedule`), Drafted (Schedule →
+  `BatchSchedule`), Ready to email (tick → `draftFirstEmails` + `gmailDrafts` → `BatchSchedule`; only ticked people,
+  never everyone), Need an email (Find emails), Find people for an empty desk. "Desks here" edits `deskPick` (usual
+  desks, offices where you have people, add any office + team; "Use my usual desks" clears it).
 
 ## Cold outreach: same-day scheduling, bulk draft / redraft (owner, 2026-12-03; `check:outreach`)
 

@@ -12,14 +12,13 @@ export interface NextAction {
   label: string;
   unknownDate?: boolean;
   /**
-   * A follow-up more than a week past due that you never sent (owner, 2026-11-23 audit: 31 of 48 "due" rows were
-   * 14+ days late, first emails from Oct 27–29 you had let go). Kept out of Due and the 9 PM text, listed apart as
-   * "Went cold" with Follow up anyway / Move on.
+   * Whole days a follow-up is past due ("12 days late"). Late follow-ups stay DUE everywhere (owner, 2026-12-04:
+   * 60 people at 33 banks, Owen Walker at Piper Sandler among them, were owed follow-ups but hidden: from 2026-11-23
+   * anything more than a week late went to a collapsed "Went cold" group, off Due, To-do, the nav count and the 9 PM
+   * text, and nothing ever moved them on). Moving on stays your call: Stop following up / Move on.
    */
-  stale?: boolean;
+  lateDays?: number;
 }
-
-export const STALE_AFTER_DAYS = 7;
 
 const QUIET = new Set(["replied", "call_scheduled", "done", "ignored"]);
 
@@ -53,8 +52,8 @@ export function nextAction(c: Contact, s: Settings["followUp"], bank?: BankMeta)
   if (c.dismissed?.includes(followUpKeyAt(c, last))) return { kind: "follow_up", isDue: false, label: "Dismissed" };
   let due = addDays(last, c.followUps === 0 ? s.firstAfterDays : s.nextAfterDays);
   if (c.snoozeUntil && new Date(c.snoozeUntil) > due) due = new Date(c.snoozeUntil);
-  const stale = !c.snoozeUntil && now.getTime() - due.getTime() > STALE_AFTER_DAYS * 86_400_000;
-  return { kind: "follow_up", due, isDue: due <= endOfToday, label: `Follow-up #${c.followUps + 1}`, ...(stale ? { stale } : {}) };
+  const lateDays = Math.floor((now.getTime() - due.getTime()) / 86_400_000);
+  return { kind: "follow_up", due, isDue: due <= endOfToday, label: `Follow-up #${c.followUps + 1}`, ...(lateDays >= 1 ? { lateDays } : {}) };
 }
 
 /** Your latest email to them before a reply (Gmail's latest sent date when synced, else the sheet's dates). */

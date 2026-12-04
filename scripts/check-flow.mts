@@ -17,6 +17,10 @@ import { trackingHealth } from "../src/lib/trackingView";
 import { DEFAULT_OUTREACH_RULES } from "../src/lib/outreach";
 import type { Contact } from "../src/lib/types";
 import type { TrackedMessage } from "../src/lib/opens";
+import { bankTally, deskChoices, targetDesks } from "../src/lib/bankDesks";
+import { nextAction } from "../src/lib/followups";
+import { coldDueCount } from "../src/lib/followupsOverview";
+import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 
 let failed = 0;
 const check = (what: string, ok: boolean, detail: unknown = "") => {
@@ -126,6 +130,43 @@ check("a draft made before tracking was on is flagged (not tracked until redraft
 check("the test email's open = test passed; it isn't counted as outreach", h.test?.hits === 1 && h.tracked === 1, h);
 const h2 = trackingHealth({ tracking: { on: true }, server: { id: "acct2" } }, { key: "k", account: "acct", mx: {}, messages: [] }, []);
 check("a key from another account = not connected", !h2.ready);
+
+
+/* ---------- 6. Follow-ups that are late stay due ---------- */
+console.log("\n# Late follow-ups (owner, 2026-12-04: Owen Walker at Piper Sandler was owed #2 but hidden)");
+const FU = DEFAULT_SETTINGS.followUp;
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const owed2 = person("s:PIPR:19", { status: "followed_up", followUps: 1, sentAt: daysAgo(38), lastTouchAt: daysAgo(31), lastEmailedAt: daysAgo(31), region: "SF", team: "Tech", draft: { subject: "s", body: "b", gmailDraftId: "rOld", createdAt: daysAgo(40) } });
+const a2 = nextAction(owed2, FU);
+check("follow-up #2 owed 24 days → due, 24 days late (was hidden as 'went cold')", a2.kind === "follow_up" && a2.isDue && a2.label === "Follow-up #2" && a2.lateDays === 24, a2);
+check("…and it's in the Cold outreach count", coldDueCount([owed2], {}, FU) === 1);
+
+/* ---------- 7. A bank's desks: emailed, outstanding of 2 per desk, live ---------- */
+console.log("\n# Desks at a bank (emailed · outstanding / cap × desks · live)");
+const pip = [
+  owed2,
+  person("p2", { name: "Ready Person", status: "new", region: "SF", team: "Tech", emailStatus: "verified", emailSource: "apollo" }),
+  person("p3", { status: "call_scheduled", followUps: 2, sentAt: daysAgo(60), lastTouchAt: daysAgo(50), repliedAt: daysAgo(50), call: { at: daysAgo(40) } as Contact["call"], region: "SF", team: "Tech" }),
+  person("p4", { status: "ignored", sentAt: daysAgo(60), lastTouchAt: daysAgo(50), region: "SF", team: "Tech" }),
+  person("p5", { status: "call_scheduled", followUps: 2, sentAt: daysAgo(38), repliedAt: daysAgo(20), call: { at: daysAgo(10) } as Contact["call"], region: "SF", team: "Tech" }),
+  person("p6", { status: "followed_up", followUps: 1, sentAt: daysAgo(36), lastTouchAt: daysAgo(31), region: "NY", team: "" }),
+  person("p7", { status: "followed_up", followUps: 1, sentAt: daysAgo(36), lastTouchAt: daysAgo(31), region: "NY", team: "" }),
+  person("p8", { status: "ignored", region: "SF", team: "Consumer", draft: { subject: "s", body: "b", gmailDraftId: "rX", createdAt: daysAgo(60) } }),
+];
+const act = (c: Contact) => nextAction(c, FU);
+const base = [{ office: "SF", team: "Tech" }, { office: "NY", team: "Generalist" }];
+const all = bankTally(pip, targetDesks(base), 2, act);
+const sf = all.desks[0];
+check("SF Tech: 1 outstanding of 2, 2 live, 4 emailed ever", sf.outstanding.length === 1 && sf.live.length === 2 && sf.emailed.length === 4, { out: sf.outstanding.length, live: sf.live.length, emailed: sf.emailed.length });
+check("SF Tech: the follow-up owed is listed, the found person is ready, moved-on drafts aren't", sf.due.length === 1 && sf.ready.length === 1 && sf.ready[0].id === "p2" && !sf.drafted.length, { due: sf.due.map((c) => c.id), ready: sf.ready.map((c) => c.id), drafted: sf.drafted.map((c) => c.id) });
+check("bank: 6 emailed · 3/4 outstanding · 2 live · 3 follow-ups due", all.emailed === 6 && all.outstanding === 3 && all.capacity === 4 && all.live === 2 && all.due === 3, all);
+const onlySF = bankTally(pip, targetDesks(base, undefined, { offices: ["SF"] }), 2, act);
+check("focus 'only SF' → 1/2 and SF's numbers only", onlySF.outstanding === 1 && onlySF.capacity === 2 && onlySF.emailed === 4, onlySF);
+const onlyTech = targetDesks([...base, { office: "LA", team: "Tech" }, { office: "Texas", team: "Energy" }], undefined, { teams: ["Tech"] });
+check("focus 'only Tech' at a 4-desk bank → its 2 Tech desks (X/4, not X/8)", onlyTech.length === 2 && onlyTech.every((d) => d.team === "Tech"), onlyTech);
+check("focus 'only LA' at a bank without LA → no desks (off the board)", targetDesks(base, undefined, { offices: ["LA"] }).length === 0);
+check("your pick for one bank beats the plan", targetDesks(base, ["NY|Generalist"]).length === 1 && targetDesks(base, ["NY|Generalist"])[0].office === "NY");
+check("desks you could pick include offices where you have people", deskChoices([{ office: "SF", team: "Tech" }], pip, ["SF", "LA", "NY"]).some((d) => d.office === "NY"));
 
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll flow checks passed.");
 process.exit(failed ? 1 : 0);

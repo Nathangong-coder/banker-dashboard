@@ -18,13 +18,13 @@ type Banks = Record<string, BankMeta | undefined>;
 const metaOf = (banks: Banks, c: Contact) => banks[`${c.bank}|${c.region}`];
 
 /**
- * The Cold outreach count in the nav = the Due list: follow-ups (and move-ons) due now, NOT the ones that went cold
- * (more than a week overdue; they sit in "Went cold" and used to inflate this number).
+ * The Cold outreach count in the nav = the Due list: follow-ups (and move-ons) due now, late ones included (owner,
+ * 2026-12-04: hiding follow-ups more than a week late hid 60 people still owed one).
  */
 export function coldDueCount(contacts: Contact[], banks: Banks, fu: FollowUp): number {
   return contacts.filter((c) => {
     const a = nextAction(c, fu, metaOf(banks, c));
-    return a.isDue && !a.stale && !a.unknownDate && (a.kind === "follow_up" || a.kind === "move_on");
+    return a.isDue && !a.unknownDate && (a.kind === "follow_up" || a.kind === "move_on");
   }).length;
 }
 
@@ -34,6 +34,7 @@ export interface ColdBankRow {
   due: number;
   drafted: number;
   scheduled: number;
+  /** Of `due`: follow-ups more than a week late (still due, just flagged). */
   cold: number;
   total: number;
 }
@@ -50,12 +51,14 @@ export function coldByBank(contacts: Contact[], banks: Banks, fu: FollowUp, sche
   for (const c of contacts) {
     const a = nextAction(c, fu, metaOf(banks, c));
     if (!a.isDue || a.unknownDate) continue;
-    if ((a.kind === "follow_up" || a.kind === "move_on") && !a.stale) row(c.bank).due++;
-    else if ((a.kind === "follow_up" || a.kind === "move_on") && a.stale) row(c.bank).cold++;
+    if (a.kind === "follow_up" || a.kind === "move_on") {
+      row(c.bank).due++;
+      if (a.lateDays && a.lateDays > 7) row(c.bank).cold++;
+    }
     else if (a.kind === "send") row(c.bank).drafted++;
   }
   for (const s of scheduled) if (s.contact) row(s.contact.bank).scheduled++;
-  const rows = [...by.values()].map((r) => ({ ...r, total: r.due + r.drafted + r.scheduled + r.cold }));
+  const rows = [...by.values()].map((r) => ({ ...r, total: r.due + r.drafted + r.scheduled }));
   rows.sort((a, b) => b.due - a.due || b.total - a.total || a.bank.localeCompare(b.bank));
   const totals: Totals = { due: 0, drafted: 0, scheduled: 0, cold: 0, total: 0 };
   for (const r of rows) for (const k of ["due", "drafted", "scheduled", "cold", "total"] as const) totals[k] += r[k];

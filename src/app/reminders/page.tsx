@@ -97,7 +97,7 @@ export default function RemindersPage() {
           <li className="rounded border border-line p-3">
             <div className="mb-1 text-[12px] font-semibold text-ink">3 · Why it can look the same every night</div>
             If no Coverage tab has synced since yesterday, tonight&apos;s text is built from the old plan (it then says &quot;as of …&quot;). Follow-ups you
-            never send stay due: those more than a week late now move to &quot;Went cold&quot; on Cold outreach and leave the text.
+            never send stay due (marked how many days late) until you send them or move them on.
             {!connected && <div className="mt-2 text-[12px] text-amber">Automatic sending is off, so nothing is sent at 9 PM. Turn it on below.</div>}
             {connected && !whatsapp && <div className="mt-2 text-[12px] text-amber">WhatsApp isn&apos;t set up yet (below).</div>}
           </li>

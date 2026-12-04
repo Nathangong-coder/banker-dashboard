@@ -126,7 +126,7 @@ export default function OutreachHome() {
                 { label: "Search hooks", hint: "What gets typed into LinkedIn", onClick: () => router.push("/settings?tab=email&sub=search") },
                 { label: "Find people page", hint: "Google / Apollo search, paste results", onClick: () => router.push("/find") },
                 { label: "Email drafts", onClick: () => router.push("/drafts") },
-                { label: "Cold outreach", hint: "Follow-ups, scheduled, went cold", onClick: () => router.push("/followups") },
+                { label: "Cold outreach", hint: "Follow-ups due, drafted, scheduled", onClick: () => router.push("/followups") },
               ]}
             />
           </>
@@ -525,7 +525,7 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
     () =>
       contacts
         .map((c) => ({ c, a: nextAction(c, settings.followUp, banks[bankKey(c.bank, c.region)]) }))
-        .filter(({ c, a }) => a.kind === "follow_up" && a.isDue && !a.stale && !a.unknownDate && !!c.email && !c.serverSend && c.gmailSchedule?.state !== "waiting" && c.gmailSchedule?.state !== "scheduled")
+        .filter(({ c, a }) => a.kind === "follow_up" && a.isDue && !a.unknownDate && !!c.email && !c.serverSend && c.gmailSchedule?.state !== "waiting" && c.gmailSchedule?.state !== "scheduled")
         .sort((x, y) => (x.a.due?.getTime() ?? 0) - (y.a.due?.getTime() ?? 0)),
     [contacts, banks, settings.followUp],
   );
@@ -621,7 +621,7 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
         </div>
       ) : (
         <Empty icon={<Check className="size-5" />} title="No follow-ups due">
-          Ones that went cold are on <Link href="/followups" className="text-brass-ink hover:underline">Cold outreach</Link>.
+          Everything else is on <Link href="/followups" className="text-brass-ink hover:underline">Cold outreach</Link>.
         </Empty>
       )}
     </Card>

@@ -8,7 +8,7 @@ import { CalendarClock, Check, ChevronDown, Clock, MailPlus, MessageSquare, Refr
 import { bankKey, useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { isVpPlus } from "@/lib/seniority";
-import { STALE_AFTER_DAYS, followUpKey, nextAction, pendingFollowUpDraft, sendLabel, type NextAction } from "@/lib/followups";
+import { followUpKey, nextAction, pendingFollowUpDraft, sendLabel, type NextAction } from "@/lib/followups";
 import { dismissNudge } from "@/lib/nudgeActions";
 import { nextSendSlot, windowLabel, windowOf } from "@/lib/sendWindow";
 import { connectGmail, deleteDraft, gmailConnected } from "@/lib/gmail";
@@ -200,7 +200,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
   const [batch, setBatch] = useState<Contact[] | null>(null);
   const toggle = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const setAll = (ids: string[], on: boolean) => setSel((x) => { const n = new Set(x); for (const id of ids) if (on) n.add(id); else n.delete(id); return n; });
-  const { behind, cold, drafted, due, upcoming, scheduled, unknown, kindOf } = useMemo(() => {
+  const { behind, drafted, due, upcoming, scheduled, unknown, kindOf } = useMemo(() => {
     const all = contacts
       .map((c) => ({ c, a: nextAction(c, settings.followUp, banks[bankKey(c.bank, c.region)]) }))
       .filter(({ a }) => ["follow_up", "move_on", "send", "scheduled"].includes(a.kind));
@@ -210,8 +210,8 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
     const due = dated.filter((x) => x.a.isDue);
     return {
       due,
-      behind: due.filter((x) => x.a.kind !== "send" && !x.a.stale),
-      cold: due.filter((x) => x.a.stale),
+      // Late ones included, oldest first (owner, 2026-12-04: "not all the people I need to follow up with are on the list").
+      behind: due.filter((x) => x.a.kind !== "send"),
       // Oldest draft first.
       drafted: due.filter((x) => x.a.kind === "send").sort((x, y) => (x.c.draft?.createdAt ?? "").localeCompare(y.c.draft?.createdAt ?? "")),
       upcoming: dated.filter((x) => !x.a.isDue).slice(0, 15),
@@ -416,7 +416,6 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
   // Which list the card shows. "replace" (Needs a new contact) only appears when someone's outreach failed.
   const [view, setView] = useState<View>(initialView);
   const [side, setSide] = useState<Side>(null);
-  const [showCold, setShowCold] = useState(false);
   const fails = useMemo(() => replacementLists(contacts), [contacts]);
   const replaceCount = fails.suspected.length + fails.failed.length;
   // Every scheduled EMAIL (Gmail's Scheduled folder + Coverage's queue), not one row per person (lib/scheduledRows.ts).
@@ -479,7 +478,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
             </a>
           ) : (
             <Badge tone={a.kind === "move_on" ? "neutral" : "red"}>
-              {a.label} {a.due && `· ${relDays(a.due)}`}
+              {a.label} {a.lateDays ? `· ${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : a.due && `· ${relDays(a.due)}`}
             </Badge>
           )}
         </Cell>
@@ -753,7 +752,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
 
 
         {shownView === "due" &&
-          (behind.length === 0 && !upcoming.length && !cold.length ? (
+          (behind.length === 0 && !upcoming.length ? (
             <Empty icon={<Check className="size-6" />} title={due.length || scheduled.length ? "You’re caught up" : "No follow-ups pending"}>
               Once you mark people as sent (or sync with Gmail), reminders show up here {settings.followUp.firstAfterDays} days later.
             </Empty>
@@ -787,24 +786,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
                   ))}
                 </>
               )}
-              {cold.length > 0 && (
-                <>
-                  <tr className="bg-subtle max-lg:block">
-                    <td colSpan={5} className="px-4 py-1.5 max-lg:block">
-                      <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
-                        <button type="button" onClick={() => setShowCold((v) => !v)} className="font-semibold text-ink-2 hover:text-ink">
-                          {showCold ? "▾" : "▸"} Went cold · {cold.length}
-                        </button>
-                        <span>Follow-up was due more than {STALE_AFTER_DAYS} days ago and never sent. Not in Due or the 9 PM text.</span>
-                        <Button size="sm" variant="secondary" className="ml-auto" icon={<UserX className="size-3.5" />} onClick={() => stopFollowingUp(cold.map(({ c }) => c))}>
-                          Move all {cold.length} on
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                  {showCold && cold.map(row)}
-                </>
-              )}
+
             </ListTable>
           ))}
 
