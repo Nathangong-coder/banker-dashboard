@@ -1,7 +1,7 @@
 import type { OutreachRules } from "./outreach";
 import type { Prospect, Region, Settings } from "./types";
 import { canonBank } from "./banks";
-import { detectRegion } from "./region";
+import { abroad, detectRegion, usStateIn } from "./region";
 import { currentTitle } from "./titles";
 import { locationMatches } from "./desks";
 
@@ -166,7 +166,8 @@ export function parsePeopleCard(raw: RawCard): PeopleCard {
   const name = (lines[0] ?? "").replace(/\s*[•·]?\s*(1st|2nd|3rd\+?)\s*$/i, "").slice(0, 120);
   const rest = lines.slice(1).filter((l) => !DEGREE.test(l) && !BUTTON.test(l) && !MUTUAL.test(l));
   const headline = (rest[0] ?? "").slice(0, 300);
-  const hasLoc = !!rest[1] && rest[1].length < 90 && LOCATION.test(rest[1]) && !/\s(at|@)\s/i.test(rest[1]);
+  // "Hong Kong SAR" / "Singapore" have no comma: a known place counts too.
+  const hasLoc = !!rest[1] && rest[1].length < 90 && (LOCATION.test(rest[1]) || !!abroad(rest[1])) && !/\s(at|@)\s/i.test(rest[1]);
   const location = hasLoc ? rest[1] : "";
   const summary = rest.slice(hasLoc ? 2 : 1).join(" ").replace(/^(current|past|summary):\s*/i, "").slice(0, 1200);
   return { slug: String(raw.slug ?? "").replace(/[^A-Za-z0-9_%-]/g, "").slice(0, 120), name, headline, location, summary };
@@ -352,25 +353,78 @@ export function keywordPrompt(i: { bank: string; offices: { office: string; team
  * searching; region only = an office of the bank you're not after; nothing = can't tell (a college town counts as
  * can't tell only when it doesn't read as one of the offices).
  */
-export function officeForLocation(location: string | undefined, offices: { office: string }[]): { office?: string; region?: Region } {
-  if (!location?.trim()) return {};
-  const region = detectRegion(location);
-  if (region === "Other") return {};
-  const hit = offices.find((o) => locationMatches(o.office, { region, location }));
-  return { office: hit?.office, region };
+export interface Whereabouts {
+  /** One of the offices you're after. */
+  office?: string;
+  region?: Region;
+  /** Outside the US ("London, England, United Kingdom"). */
+  abroad?: string;
+  /** A US place none of your offices covers ("Charlotte, North Carolina, United States"). */
+  elsewhere?: string;
 }
+
+/**
+ * Which of your offices a LinkedIn location is (owner, 2026-12-04: London / Hong Kong / Charlotte bankers ended up
+ * "for you to check" because anything that wasn't SF / NY / LA / Chicago read as "unknown"). Unknown now means only
+ * that: no place ("United States", blank, "Greater Minneapolis-St. Paul Area").
+ */
+export function officeForLocation(location: string | undefined, offices: { office: string }[]): Whereabouts {
+  const place = location?.trim();
+  if (!place) return {};
+  const away = abroad(place);
+  if (away) return { abroad: away };
+  const region = detectRegion(place);
+  const hit = offices.find((o) => locationMatches(o.office, { region, location: place }));
+  if (hit) return { office: hit.office, region };
+  if (region !== "Other") return { region };
+  return usStateIn(place) ? { elsewhere: place } : {};
+}
+
+/** Why someone's location rules them out, or undefined (an office you're after, or not known). */
+export function locationSkip(w: Whereabouts, place: string | undefined): string | undefined {
+  if (w.abroad) return `Works in ${w.abroad} (outside the US)`;
+  if (w.elsewhere) return `Works in ${w.elsewhere} (not an office you're after)`;
+  if (w.region && !w.office) return `Works in the ${w.region} office${place ? ` (${place})` : ""} (not one you're after)`;
+  return undefined;
+}
+
+const PLACE_LINE = /^[\p{L}\p{M} .'’()-]+(,\s*[\p{L}\p{M} .'’()-]+){0,3}$/u;
+const isPlace = (l: string) => {
+  const t = l.replace(/\s*·\s*(on-site|hybrid|remote)\s*$/i, "").trim();
+  if (!t || t.length > 80 || !PLACE_LINE.test(t) || /^(present|full-time|part-time|internship|contract)$/i.test(t)) return undefined;
+  return /,|\barea\b|metropolitan|united states|\bgreater\b/i.test(t) || abroad(t) || usStateIn(t) ? t : undefined;
+};
 
 /** Where their current job is, from the profile's Experience ("San Francisco, California, United States · On-site"). */
 export function currentJobLocation(text: string): string | undefined {
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const at = lines.findIndex((l) => /^experience$/i.test(l));
   if (at < 0) return undefined;
-  const block = lines.slice(at + 1, at + 12);
+  const block = lines.slice(at + 1, at + 14);
   const dateAt = block.findIndex((l) => DATE_LINE.test(l) && /[-–]/.test(l));
   if (dateAt < 0) return undefined;
-  for (const l of block.slice(dateAt + 1, dateAt + 3)) {
-    const place = l.replace(/\s*·\s*(on-site|hybrid|remote)\s*$/i, "").trim();
-    if (place.length < 80 && /united states|\barea\b|metropolitan|,\s*[A-Z]{2}\b|,\s*(california|new york|illinois|texas)\b/i.test(place) && detectRegion(place) !== "Other") return place;
+  // "Aug 2025 - Present · 1 yr" / "Present" / "New York, United States": the place right under the dates (anywhere,
+  // abroad too, so it can rule them out). Grouped roles put it under the company, above the first role.
+  for (const l of block.slice(dateAt + 1, dateAt + 4)) {
+    const place = isPlace(l);
+    if (place) return place;
+    if (!/^present$/i.test(l)) break;
+  }
+  for (const l of block.slice(0, dateAt)) {
+    const place = isPlace(l);
+    if (place) return place;
+  }
+  return undefined;
+}
+
+/** The location on a profile's top card (the line before "Contact info"): where they say they live. */
+export function profileLocation(text: string): string | undefined {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 15);
+  const c = lines.findIndex((l) => /^contact info$/i.test(l) || /·\s*contact info$/i.test(l));
+  if (c < 0) return undefined;
+  for (const l of lines.slice(Math.max(0, c - 2), c + 1).reverse()) {
+    const place = isPlace(l.replace(/\s*·?\s*contact info$/i, ""));
+    if (place) return place;
   }
   return undefined;
 }

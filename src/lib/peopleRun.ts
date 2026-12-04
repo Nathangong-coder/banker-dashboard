@@ -14,7 +14,9 @@ import {
   bankSearchPlan,
   cardToCandidate,
   currentJobLocation,
+  locationSkip,
   officeForLocation,
+  profileLocation,
   parsePeopleCard,
   peopleSearchUrl,
   rewordSearches,
@@ -83,9 +85,32 @@ export interface PageLog {
   next: string;
 }
 
+/**
+ * A run as kept in Search history (owner, 2026-12-04: "I feel scared to leave the tab"): saved while it runs and
+ * synced to your account (`fr:<id>` docs), newest first, at most FIND_RUNS_KEPT.
+ */
+export interface FindRunRecord {
+  id: string;
+  at: string;
+  /** Last saved; a run still `running` that this tab isn't running was cut short (tab closed or reloaded). */
+  savedAt: string;
+  banks: string[];
+  running: boolean;
+  text?: string;
+  pages: number;
+  searches: number;
+  verify: boolean;
+  added: string[];
+  results: RunPerson[];
+  log: PageLog[];
+}
+export const FIND_RUNS_KEPT = 12;
+
 export interface PeopleRun {
   /** This tab's run: the extension sends it back with every page, and pages of another run are refused. */
   runId?: string;
+  /** Banks searched (for Search history). */
+  banks?: string[];
   running: boolean;
   phase: "idle" | "searching" | "verifying" | "emails" | "done";
   text?: string;
@@ -187,7 +212,7 @@ export async function startSearch(targets: RunTarget[], opts: RunOptions): Promi
   topUps = 0;
   const runId = crypto.randomUUID();
   // Set before the command: the extension's first page can arrive before sendCommand returns.
-  usePeopleRun.getState().set({ runId, running: true, phase: "searching", searched: 0, total: searches.length, pages: 0, current: undefined, log: [], added: [], results: [], need, opts, findEmails: opts.findEmails, text: "Starting…" });
+  usePeopleRun.getState().set({ runId, banks: [...banks.values()].map((b) => b.bank), at: new Date().toISOString(), running: true, phase: "searching", searched: 0, total: searches.length, pages: 0, current: undefined, log: [], added: [], results: [], need, opts, findEmails: opts.findEmails, text: "Starting…" });
   let r: { started: boolean; total: number };
   try {
     r = await sendCommand<{ started: boolean; total: number }>("findPeople", { searches, perSearch: opts.perSearch ?? 10, watch: opts.watch === true, runId });
@@ -351,8 +376,9 @@ async function peopleFound(payload: unknown) {
       continue;
     }
     // The office comes last: their card's location, else (with Verify on) their profile's current job.
-    if (where.region && !where.office) {
-      note("skipped", `Works in the ${where.region} office (not one you're after)`);
+    const away = locationSkip(where, card.location);
+    if (away) {
+      note("skipped", away);
       continue;
     }
     if (where.office && (need[keyOf(bank, where.office)] ?? 0) <= 0) {
@@ -550,7 +576,7 @@ function profileRead(payload: unknown) {
   ownRun(p);
   const id = str(p.id, 200);
   const slug = decodeURIComponent(str(p.slug, 120)).toLowerCase();
-  const text = str(p.text, 8000);
+  const text = str(p.text, 12000);
   if (!text) return { ok: false };
   if (id.startsWith("li:")) {
     const key = [...pending.keys()].find((s) => s.toLowerCase() === slug);
@@ -566,15 +592,18 @@ function profileRead(payload: unknown) {
     if (v.ok === true) {
       // Which office: their current job's location beats the card (which can be their college town).
       const offices = banks.get(canonBank(cand.bank))?.offices ?? [];
-      const job = currentJobLocation(text);
+      // Their current job's location, else where their profile says they are: both beat the card (which can say
+      // only "United States", or their college town).
+      const job = currentJobLocation(text) ?? profileLocation(text);
       const where = officeForLocation(job, offices);
-      const office = where.office ?? (job ? undefined : cand.office || undefined);
-      if (job && where.region && !where.office) {
-        run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "skipped", why: `Works at ${v.company} in ${job} (not an office you're after)` }) });
+      const away = locationSkip(where, job);
+      if (away) {
+        run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "skipped", why: `${away.replace(/^Works/, `Works at ${v.company}`)}` }) });
         return { ok: true };
       }
+      const office = where.office ?? (job ? undefined : cand.office || undefined);
       if (!office) {
-        run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "check", why: `Works at ${v.company} now; office unclear (their profile doesn't say where)` }) });
+        run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "check", why: `Works at ${v.company} now; office unclear (${job ? `LinkedIn says "${job}"` : "their profile doesn't say where"})` }) });
         return { ok: true };
       }
       const k = keyOf(cand.bank, office);
@@ -589,7 +618,13 @@ function profileRead(payload: unknown) {
     } else if (v.ok === false) {
       // Free their slot so a later search can fill it.
       run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "skipped", why: v.company ? `Their profile says ${v.company} now` : "Not at this bank now (profile)" }) });
-    } else run.set({ results: upsertResult(run.results, { ...cur, state: "check", why: "Couldn't read their current job on LinkedIn" }) });
+    } else {
+      // No Experience to read: their profile's own location can still rule them out (London, Charlotte…).
+      const top = profileLocation(text);
+      const away = locationSkip(officeForLocation(top, banks.get(canonBank(cand.bank))?.offices ?? []), top);
+      if (away) run.set({ need: { ...run.need, ...free() }, results: upsertResult(run.results, { ...cur, state: "skipped", why: away }) });
+      else run.set({ results: upsertResult(run.results, { ...cur, state: "check", why: "Couldn't read their current job on LinkedIn" }) });
+    }
     return { ok: true };
   }
   const c = useStore.getState().contacts.find((x) => x.id === id);
@@ -600,12 +635,53 @@ function profileRead(payload: unknown) {
 }
 
 /** Add someone the run left for you to check (you looked at them and they're right). */
-export function addChecked(slug: string) {
+export function addChecked(slug: string, fromRun?: string) {
   const run = usePeopleRun.getState();
-  const r = run.results.find((x) => x.slug === slug);
+  const past = fromRun && fromRun !== run.runId ? useStore.getState().findRuns.find((x) => x.id === fromRun) : undefined;
+  const r = (past ? past.results : run.results).find((x) => x.slug === slug);
   if (!r) return;
   const c = addOne({ id: `li:${slug}`, name: r.name, bank: r.bank, title: r.title, snippet: "", linkedin: r.linkedin, source: "linkedin", location: r.location || undefined, verdict: "match" });
-  if (c) run.set({ added: [...run.added, c.id], results: upsertResult(run.results, { ...r, state: "added", why: "Added by you", contactId: c.id }) });
+  if (!c) return;
+  const done: RunPerson = { ...r, state: "added", why: "Added by you", contactId: c.id };
+  if (past) useStore.getState().saveFindRun({ ...past, added: [...past.added, c.id], results: upsertResult(past.results, done) });
+  else run.set({ added: [...run.added, c.id], results: upsertResult(run.results, done) });
 }
+
+/* ---------------- Search history ---------------- */
+
+/** This run as a history record (results / log capped so a run stays one small sync doc). */
+function recordOf(r: PeopleRun): FindRunRecord | undefined {
+  if (!r.runId) return undefined;
+  return {
+    id: r.runId,
+    at: r.at ?? new Date().toISOString(),
+    savedAt: new Date().toISOString(),
+    banks: r.banks ?? [],
+    running: r.running,
+    text: r.text,
+    pages: r.pages,
+    searches: r.total,
+    verify: r.opts.verify,
+    added: r.added,
+    results: r.results.slice(0, 250),
+    log: r.log.slice(0, 80),
+  };
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+const saveRun = () => {
+  saveTimer = undefined;
+  const rec = recordOf(usePeopleRun.getState());
+  if (rec) useStore.getState().saveFindRun(rec);
+};
+// Saved a couple of seconds after each change while it runs, and right away when it ends.
+if (typeof window !== "undefined")
+  usePeopleRun.subscribe((s, prev) => {
+    if (!s.runId || (s.results === prev.results && s.log === prev.log && s.text === prev.text && s.running === prev.running && s.added === prev.added)) return;
+    if (!s.running) {
+      if (saveTimer) clearTimeout(saveTimer);
+      saveRun();
+    } else if (!saveTimer) saveTimer = setTimeout(saveRun, 2000);
+  });
 
 export const PEOPLE_HANDLERS: Record<string, (payload: unknown) => unknown> = { peopleFound, peopleStatus, profileRead };

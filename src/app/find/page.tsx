@@ -2,7 +2,7 @@
 
 import { Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, ExternalLink, RotateCcw, Search, Square, UserPlus, X } from "lucide-react";
+import { AlertTriangle, Check, ExternalLink, History, RotateCcw, Search, Square, Trash2, UserPlus, X } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
 import { Badge, Button, Card, Empty, Input, Switch, toast } from "@/components/ui";
@@ -15,7 +15,7 @@ import { rulesOf } from "@/lib/outreach";
 import { boardInputs, outreachBoard, starsOf, type BoardRow } from "@/lib/outreachBoard";
 import { SENIORITY_LABEL, bankSearchPlan, searchHooksOf, type Seniority } from "@/lib/peopleSearch";
 import { aiReady } from "@/lib/keys";
-import { addChecked, startSearch, stopPeopleSearch, usePeopleRun, type RunOptions, type RunPerson } from "@/lib/peopleRun";
+import { addChecked, startSearch, stopPeopleSearch, usePeopleRun, type FindRunRecord, type RunOptions, type RunPerson } from "@/lib/peopleRun";
 import { EditContactButton } from "@/components/EditContact";
 
 /**
@@ -280,6 +280,7 @@ function FindInner() {
 
       {stage === "run" && <Running />}
       {stage === "run" && <Results results={run.results} running={run.running} added={run.added} />}
+      <SearchHistory />
     </div>
   );
 }
@@ -306,7 +307,7 @@ function LinkedInWarning({ extVersion }: { extVersion?: string }) {
       </div>
       <p className="mt-1">Without it, Coverage can only search Google, whose results are often out of date or the wrong person (someone who left the bank, a different office).</p>
       <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-        {!extVersion && <li>Install the Coverage extension (test build, 1.23.2 or later: it reports every page to this tab, reads on while a page has people at the bank, and tries new keywords).</li>}
+        {!extVersion && <li>Install the Coverage extension (test build, 1.23.3 or later: it reports every page to this tab, reads on while a page has people at the bank, and tries new keywords).</li>}
         <li>In its Options, turn on “LinkedIn people search”.</li>
         <li>Stay signed in to LinkedIn in this browser, then reload this tab.</li>
       </ol>
@@ -486,7 +487,12 @@ function Running() {
         <span className="text-amber">{n("check")} for you to check</span>
         <span className="text-muted">{n("skipped")} left out</span>
       </div>
-      {run.running && <p className="mt-1 text-[12px] text-muted">Keep this tab open and leave the LinkedIn tab alone; it pings your laptop and phone when it&apos;s done.</p>}
+      {run.running && (
+        <p className="mt-1 text-[12px] text-muted">
+          You can use other Coverage pages in this tab while it runs; closing or reloading this tab stops it. Leave the LinkedIn tab alone. Everything found is saved under Search history as it goes, and it pings
+          your laptop and phone when it&apos;s done.
+        </p>
+      )}
       {run.text && <p className="mt-2 truncate text-[12.5px] text-ink-2" aria-live="polite">{run.text}</p>}
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         {/* Every result page read, newest first: what was searched and what came of it */}
@@ -542,13 +548,13 @@ const GROUPS: [RunPerson["state"], string][] = [
   ["skipped", "Left out"],
 ];
 
-function Results({ results, running, added }: { results: RunPerson[]; running: boolean; added: string[] }) {
+function Results({ results, running, added, runId, title = "Everyone it read" }: { results: RunPerson[]; running: boolean; added: string[]; runId?: string; title?: string }) {
   const [showSkipped, setShowSkipped] = useState(false);
   if (!results.length) return null;
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <h3 className="text-[14px] font-semibold">Everyone it read</h3>
+        <h3 className="text-[14px] font-semibold">{title}</h3>
         {added.length > 0 && !running && (
           <Link href="/outreach" className="text-[13px] font-medium text-brass-ink hover:underline">
             Draft and schedule them on Outreach →
@@ -588,7 +594,7 @@ function Results({ results, running, added }: { results: RunPerson[]; running: b
                       LinkedIn <ExternalLink className="size-3" />
                     </a>
                     {state === "check" && (
-                      <Button size="sm" icon={<UserPlus className="size-3.5" />} onClick={() => addChecked(r.slug)}>
+                      <Button size="sm" icon={<UserPlus className="size-3.5" />} onClick={() => addChecked(r.slug, runId)}>
                         Add
                       </Button>
                     )}
@@ -600,6 +606,62 @@ function Results({ results, running, added }: { results: RunPerson[]; running: b
           </div>
         );
       })}
+    </Card>
+  );
+}
+
+/* ---------------- search history ---------------- */
+
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/**
+ * Past runs (owner, 2026-12-04: "a search history so I can access past results"): saved while each run goes and
+ * synced to your account, so leaving or reloading the tab never loses what was found.
+ */
+function SearchHistory() {
+  const runs = useStore((s) => s.findRuns);
+  const deleteFindRun = useStore((s) => s.deleteFindRun);
+  const liveId = usePeopleRun((s) => s.runId);
+  const [open, setOpen] = useState<string>();
+  const [now] = useState(() => Date.now());
+  const list = (runs ?? []).filter((r) => r.id !== liveId);
+  if (!list.length) return null;
+  const shown = list.find((r) => r.id === open);
+  const count = (r: FindRunRecord, st: RunPerson["state"]) => r.results.filter((x) => x.state === st).length;
+  return (
+    <Card>
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+        <History className="size-4 text-muted" />
+        <h3 className="text-[14px] font-semibold">Search history</h3>
+        <span className="num text-[12px] text-muted">{list.length}</span>
+      </div>
+      <ul className="divide-y divide-line">
+        {list.map((r) => {
+          const cut = r.running; // saved mid-run and this tab isn't running it: the tab was closed or reloaded
+          return (
+            <li key={r.id} className={cn("flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-[13px]", open === r.id && "bg-brass-soft")}>
+              <button type="button" className="font-semibold hover:underline" onClick={() => setOpen(open === r.id ? undefined : r.id)}>
+                {when(r.at)}
+              </button>
+              <span className="min-w-0 flex-1 truncate text-ink-2">{r.banks.join(", ") || "Search"}</span>
+              <span className="text-[12px] text-muted">
+                <span className="text-green">{count(r, "added")} added</span> · <span className="text-amber">{count(r, "check")} to check</span> · {r.pages} page{r.pages === 1 ? "" : "s"}
+                {cut ? (now - Date.parse(r.savedAt) < 3 * 60_000 ? " · still running in another tab" : " · stopped early (its tab was closed)") : ""}
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => setOpen(open === r.id ? undefined : r.id)}>
+                {open === r.id ? "Hide" : "View"}
+              </Button>
+              <Button size="sm" variant="ghost" aria-label="Delete from history" icon={<Trash2 className="size-3.5" />} onClick={() => deleteFindRun(r.id)} />
+            </li>
+          );
+        })}
+      </ul>
+      {shown && (
+        <div className="border-t border-line p-3">
+          {shown.text && <p className="mb-2 text-[12.5px] text-ink-2">{shown.text}</p>}
+          <Results results={shown.results} running={false} added={shown.added} runId={shown.id} title={`Everyone it read · ${when(shown.at)}`} />
+        </div>
+      )}
     </Card>
   );
 }

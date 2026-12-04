@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { afterDraftDeleted, restoreDeletedDraft } from "../src/lib/deletedDraft";
 import { afterScheduleRun, handoffItems } from "../src/lib/handoff";
 import { outreachBoard } from "../src/lib/outreachBoard";
-import { bankSearchPlan, currentJobLocation, defaultSearchHooks, keywordPrompt, officeForLocation, rewordSearches, searchName } from "../src/lib/peopleSearch";
+import { bankSearchPlan, currentJobLocation, defaultSearchHooks, keywordPrompt, locationSkip, officeForLocation, parsePeopleCard, profileLocation, rewordSearches, searchName } from "../src/lib/peopleSearch";
+import { abroad, detectRegion } from "../src/lib/region";
 import { officesFor } from "../src/lib/bankWork";
 import { DESK_PRESETS, deskStatus } from "../src/lib/desks";
 import { officeKey, setOfficeOverrides } from "../src/lib/offices";
@@ -167,6 +168,38 @@ check("focus 'only Tech' at a 4-desk bank → its 2 Tech desks (X/4, not X/8)", 
 check("focus 'only LA' at a bank without LA → no desks (off the board)", targetDesks(base, undefined, { offices: ["LA"] }).length === 0);
 check("your pick for one bank beats the plan", targetDesks(base, ["NY|Generalist"]).length === 1 && targetDesks(base, ["NY|Generalist"])[0].office === "NY");
 check("desks you could pick include offices where you have people", deskChoices([{ office: "SF", team: "Tech" }], pip, ["SF", "LA", "NY"]).some((d) => d.office === "NY"));
+
+
+// --- Find people: people outside the US / your offices (owner, 2026-12-04: Houlihan Lokey run kept London, Hong
+// Kong and New York bankers). Card + profile text as LinkedIn showed them on 2026-12-04.
+console.log("\nFind people: locations");
+const hlOffices = [{ office: "SF" }, { office: "LA" }];
+for (const [place, why] of [
+  ["London, England, United Kingdom", "UK"],
+  ["London Area, United Kingdom", "UK area"],
+  ["Hong Kong SAR", "Hong Kong (no comma)"],
+  ["Singapore", "Singapore"],
+  ["Toronto, Ontario, Canada", "Canada"],
+  ["Mumbai, Maharashtra, India", "India"],
+  ["Frankfurt Rhine-Main Metropolitan Area", "Germany"],
+] as const) {
+  const w = officeForLocation(place, hlOffices);
+  check(`abroad is left out: ${why}`, !!w.abroad && !w.office && /outside the US/.test(locationSkip(w, place) ?? ""), w);
+}
+const charlotte = officeForLocation("Charlotte, North Carolina, United States", hlOffices);
+check("another US city is left out (Charlotte, NC)", !!charlotte.elsewhere && !!locationSkip(charlotte, "Charlotte, North Carolina, United States"), charlotte);
+const ny = officeForLocation("New York, United States", hlOffices);
+check("New York when you're after SF / LA is left out", ny.region === "NY" && !ny.office && !!locationSkip(ny, "New York, United States"), ny);
+check("plain 'United States' stays unknown (the profile decides)", !locationSkip(officeForLocation("United States", hlOffices), "United States"), officeForLocation("United States", hlOffices));
+check("Beverly Hills → LA, kept", officeForLocation("Beverly Hills, California, United States", hlOffices).office === "LA");
+check("Irvine, Scotland isn't Irvine CA", detectRegion("Irvine, Scotland, United Kingdom") === "Other" && !!abroad("Irvine, Scotland, United Kingdom"));
+check("New York stays NY, not abroad", detectRegion("New York City Metropolitan Area") === "NY" && !abroad("New York City Metropolitan Area"));
+check("a Hong Kong card's location is read (no comma)", parsePeopleCard({ slug: "x", lines: ["Jason C", "• 2nd", "Investment Banking Analyst at Moelis & Company", "Hong Kong SAR", "Knoton Fung is a mutual connection"] }).location === "Hong Kong SAR");
+const andy = ["Andy L", "· 2nd", "Analyst at Houlihan Lokey", "United States", "·", "Contact info", "Houlihan Lokey", "Boston College", "Experience", "Investment Banking Analyst", "Houlihan Lokey · Full-time", "Aug 2025 - Present · 1 yr 5 mos", "Present", "New York, United States", "Secondaries Advisory", "Investment Banking Summer Analyst"].join("\n");
+check("profile: the current job's place under 'Present' is read (New York)", currentJobLocation(andy) === "New York, United States", currentJobLocation(andy));
+check("profile: the top card's location is read", profileLocation(andy) === "United States", profileLocation(andy));
+const ldn = ["Sam P", "· 3rd", "Associate at Houlihan Lokey", "London, England, United Kingdom", "Contact info", "Experience", "Associate", "Houlihan Lokey", "Jan 2024 - Present · 2 yrs", "London, England, United Kingdom · On-site"].join("\n");
+check("profile: a London job (with '· On-site') is read and left out", currentJobLocation(ldn) === "London, England, United Kingdom" && !!officeForLocation(currentJobLocation(ldn), hlOffices).abroad, currentJobLocation(ldn));
 
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll flow checks passed.");
 process.exit(failed ? 1 : 0);

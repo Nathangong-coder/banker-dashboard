@@ -172,6 +172,10 @@ interface State {
   gridUndo: GridState[];
   /** Info sessions (app/info-sessions): read from Google Calendar or added by hand, with who you met at each. */
   infoSessions: InfoSession[];
+  /** Find people runs (Search history on /find), newest first; synced as one `fr:<id>` doc each. */
+  findRuns: import("./peopleRun").FindRunRecord[];
+  saveFindRun: (r: import("./peopleRun").FindRunRecord) => void;
+  deleteFindRun: (id: string) => void;
   /** Recipients of your sent mail (lib/offSheet.ts finds bankers emailed but not in the tracker), and who to ignore. */
   offSheet: OffSheetState;
   setOffSheet: (patch: Partial<OffSheetState>) => void;
@@ -395,6 +399,9 @@ export const useStore = create<State>()(
       aiCooldowns: {},
       aiUsage: {},
       infoSessions: [],
+      findRuns: [],
+      saveFindRun: (r) => set({ findRuns: [r, ...(get().findRuns ?? []).filter((x) => x.id !== r.id)].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12) }),
+      deleteFindRun: (id) => set({ findRuns: (get().findRuns ?? []).filter((x) => x.id !== id) }),
       offSheet: { seen: [], recipients: [], ignored: [] },
       setOffSheet: (patch) => set({ offSheet: { ...get().offSheet, ...patch } }),
       apply: EMPTY_APPLY,

@@ -18,6 +18,7 @@ const LISTS = [
   { path: ["apply", "finder", "found"], prefix: "af:", id: "key" },
   { path: ["infoSessions"], prefix: "is:", id: "id" },
   { path: ["tracking", "messages"], prefix: "tm:", id: "id" },
+  { path: ["findRuns"], prefix: "fr:", id: "id" },
 ] as const;
 
 /** Coverage fields that are maps (canonBank key → value): one doc per key. */
@@ -89,7 +90,7 @@ export function toDocs(stateIn: Obj): Docs {
     docs["s:tracking"] = t;
   }
   for (const [k, v] of Object.entries(state)) {
-    if (["contacts", "infoSessions", "banks", "patches", "coverage", "apply", "tracking"].includes(k) || v === undefined) continue;
+    if (["contacts", "infoSessions", "findRuns", "banks", "patches", "coverage", "apply", "tracking"].includes(k) || v === undefined) continue;
     docs[`s:${k}`] = v;
   }
   return docs;

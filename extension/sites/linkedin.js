@@ -213,6 +213,12 @@ export async function readLinkedInPeople(max) {
       }
     });
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  // LinkedIn's 2026 pages scroll inside <main> (the window doesn't move), older ones scroll the window: do both.
+  const scrollers = () => {
+    const m = document.querySelector("main");
+    const inner = m && m.scrollHeight > m.clientHeight + 50 && /(auto|scroll)/.test(getComputedStyle(m).overflowY) ? [m] : [];
+    return [...inner, window];
+  };
   const slugOf = (a) => ((a.getAttribute("href") || "").match(/\/in\/([^/?#]+)/) || [])[1] || "";
   const out = new Map();
   for (let round = 0; round < 6 && out.size < max; round++) {
@@ -225,7 +231,7 @@ export async function readLinkedInPeople(max) {
       const lines = (card.innerText || "").split("\n").map(clean).filter(Boolean).slice(0, 14).map((l) => l.slice(0, 400));
       if (lines.length) out.set(slug, { slug, lines });
     }
-    window.scrollBy({ top: 600, behavior: "smooth" });
+    for (const el of scrollers()) el.scrollBy({ top: 600, behavior: "smooth" });
     await sleep(900 + Math.random() * 900);
   }
   return [...out.values()].slice(0, max);
@@ -244,12 +250,22 @@ export async function readLinkedInProfile() {
         setTimeout(r, ms);
       }
     });
-  for (let i = 0; i < 4; i++) {
-    window.scrollBy({ top: 900, behavior: "smooth" });
-    await sleep(700 + Math.random() * 600);
-  }
+  // LinkedIn's 2026 profile scrolls inside <main>, not the window, and Experience only renders once scrolled to
+  // (owner, 2026-12-04: window-only scrolling never loaded it, so no profile check could read the current job or its
+  // office). Scroll whatever scrolls until Experience (and the lines under it) are there.
   const main = document.querySelector("main") || document.body;
-  const text = (main.innerText || "")
+  const scrollers = () => {
+    const m = document.querySelector("main");
+    const inner = m && m.scrollHeight > m.clientHeight + 50 && /(auto|scroll)/.test(getComputedStyle(m).overflowY) ? [m] : [];
+    return [...inner, window];
+  };
+  const hasExperience = () => /\nExperience\n[^]*\n(19|20)\d\d|\nExperience\n[^]*Present/.test("\n" + (main.innerText || ""));
+  for (let i = 0; i < 10; i++) {
+    for (const el of scrollers()) el.scrollBy({ top: 900, behavior: "smooth" });
+    await sleep(700 + Math.random() * 600);
+    if (i >= 2 && hasExperience()) break;
+  }
+  const text = ((document.querySelector("main") || document.body).innerText || "")
     .split("\n")
     .map((l) => l.replace(/\s+/g, " ").trim())
     .filter((l) => l && !/^(connect|message|follow|more|show all.*|see more|…see more|pending|save|endorse)$/i.test(l))

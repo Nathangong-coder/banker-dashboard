@@ -1138,6 +1138,9 @@ async function findPeople({ searches, perSearch, watch, home, runId }) {
 }
 
 /** The profiles of people you added (for tailored emails): each /in/ page's text, at a person's pace. */
+/** Does a profile's text have its Experience list (a job with dates)? */
+const hasJobs = (text) => /(^|\n)Experience\n[^]{0,400}?(Present|\b(19|20)\d\d\b)/.test(text);
+
 async function readProfiles(people, watch, home, runId) {
   if (!(await peopleReady())) throw new Error("Turn on LinkedIn people search in the extension's Options first (test build only).");
   if (peopleRunning) throw new Error("A LinkedIn search is already running. Wait for it, or stop it.");
@@ -1162,6 +1165,18 @@ async function readProfiles(people, watch, home, runId) {
         await sleep(3000 + Math.random() * 3000);
         if (isLinkedInWall((await chrome.tabs.get(tab.id)).url)) throw new Error("LinkedIn asked for a check");
         const r = await inTab(tab.id, readLinkedInProfile).catch(() => null);
+        // A background tab often never renders Experience (LinkedIn loads it on scroll, and hidden tabs don't scroll),
+        // so the current job and its office couldn't be checked. Its own page lists the jobs at the top: read that too.
+        if (r?.text && !hasJobs(r.text) && !peopleStop) {
+          await sleep(2000 + Math.random() * 2000);
+          await chrome.tabs.update(tab.id, { url: `https://www.linkedin.com/in/${encodeURIComponent(p.slug)}/details/experience/` });
+          if (await loadedWithin(tab.id, 30000)) {
+            await sleep(2500 + Math.random() * 2000);
+            if (isLinkedInWall((await chrome.tabs.get(tab.id)).url)) throw new Error("LinkedIn asked for a check");
+            const e = await inTab(tab.id, readLinkedInProfile).catch(() => null);
+            if (e?.text && hasJobs(e.text)) r.text = `${r.text}\n${e.text.slice(e.text.search(/(^|\n)Experience\n/))}`.slice(0, 12000);
+          }
+        }
         if (r?.text) {
           got++;
           await chrome.storage.local.set({ liProfileDay: { date: today, count: used + got } });

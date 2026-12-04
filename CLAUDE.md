@@ -642,6 +642,25 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   live, the other tab got nothing; Verify on: 1 of 3 failed → next in line checked → still short → skipped search run →
   3 verified. **Not run:** real LinkedIn (its card layout is the 2026-11-27 one in `readLinkedInPeople`).
 
+- **Locations (owner, 2026-12-04, Houlihan Lokey run: London / Hong Kong / New York people kept "for you to check"):**
+  `region.ts#abroad` (countries + big non-US finance cities, unless the text also says a US state / city / "United
+  States") and `usStateIn`; `detectRegion` returns Other for anything abroad and reads "LA" only in capitals.
+  `peopleSearch.ts#officeForLocation` → `{office, region, abroad, elsewhere}`; `locationSkip` = the reason to leave
+  someone out (outside the US / a US city none of your offices covers / an office you're not after). Unknown =
+  only "United States" or blank. Cards with a bare place ("Hong Kong SAR", "Singapore") are read as a location.
+- **Profiles (extension 1.23.3):** LinkedIn's 2026 profile scrolls inside `<main>`, and a background tab never
+  renders Experience, so every profile check said "couldn't read their current job". `readLinkedInProfile` scrolls
+  `<main>` (instantly) until Experience shows, and `background.js#readProfiles` reads `/in/<slug>/details/experience/`
+  (jobs at the top, no scrolling) when it didn't (`hasJobs`). `currentJobLocation` takes the line under the dates
+  (also under a "Present" line, "· On-site" trimmed), `profileLocation` the top card's; both beat the card's location.
+- **Search history** (`store.findRuns`, `fr:<id>` sync docs, `FIND_RUNS_KEPT` 12; `peopleRun.ts#recordOf`, saved 2 s
+  after changes while running and at the end): /find → Search history lists past runs (still running elsewhere /
+  stopped early), View = the same results list with Add for "to check" people (`addChecked(slug, runId)`).
+  A run survives moving to other pages in its tab; closing / reloading the tab stops it (saved up to then).
+- **Tested 2026-12-04** (same harness, mock cards in London / "United States" + a profile whose `<main>` only shows
+  Experience after scrolling, like LinkedIn): London left out from the card, the "United States" one left out as NY
+  from its experience page, 3 SF people verified, the run in IDB `findRuns`. `check:flow` has the location cases.
+
 ## Cold outreach: same-day scheduling, bulk draft / redraft (owner, 2026-12-03; `check:outreach`)
 
 - **Schedule dialog** (`components/BatchSchedule.tsx`, both send modes): Day = keep / Today / Tomorrow / pick a day /
