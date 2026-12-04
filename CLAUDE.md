@@ -618,6 +618,30 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   never everyone), Need an email (Find emails), Find people for an empty desk. "Desks here" edits `deskPick` (usual
   desks, offices where you have people, add any office + team; "Use my usual desks" clears it).
 
+## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
+
+- **What broke:** the worker sent every page / status of a people run with `askDashboard`, i.e. to the LAST Coverage
+  tab that answered (`dashTabId`), not the tab that pressed Run. With two Coverage tabs open, the pages went to a tab
+  with no run: its `peopleFound` had no plan for the bank, so `needLeft` = 0 → `enough` → one page per bank, no next
+  pages, no rewording, and its "done" fired the notification, while the /find tab sat at 0% with no results.
+  `askDashboard(...).catch(() => null)` hid every failure.
+- **Now:** `fromDashboard` passes `sender.tab.id` + the dashboard's `runId` (`crypto.randomUUID()` in `startSearch` /
+  `readProfiles` / the verify step); `background.js#homeOf` sends only to that tab and throws (run stops with the
+  reason) when it's closed, reloaded or refuses; `peopleRun.ts#ownRun` refuses messages of another run, and
+  `peopleFound` refuses a bank it didn't plan. Never use `askDashboard` for a run's messages.
+- **Pages:** up to `MAX_PAGES` (10) per search while the dashboard answers `nextPage` (a page with ≥5 cards and someone
+  at the bank, office still short). A status goes to the tab before every page (`pos`, `total`, `page`); each page is
+  logged (`PeopleRun.log`: keywords, page, people / at the bank / taken, what's next) and shown on /find ("Searches ·
+  pages read" next to "People"); the bar moves every page.
+- **Top-up** (`topUp`): with Verify on, an office counts as full while its matches are being checked, and others are
+  kept as `reserves` ("next in line"). When a check fails and the office is short, the next in line are checked, then
+  the plan's searches not yet run (`BankRun.plan` minus `tried`) are run, ≤ `MAX_TOPUPS` (3) rounds.
+- **Tested 2026-12-04** with a scratch harness (headless Edge + the unpacked extension with LinkedIn host access + the
+  dashboard on 127.0.0.1 in legacy mode with a made-up contact + mock LinkedIn pages through CDP Fetch; two Coverage
+  tabs open, run from the second): 7 pages over 2 searches (4 pages, then stopped when SF had 25), every page logged
+  live, the other tab got nothing; Verify on: 1 of 3 failed → next in line checked → still short → skipped search run →
+  3 verified. **Not run:** real LinkedIn (its card layout is the 2026-11-27 one in `readLinkedInPeople`).
+
 ## Cold outreach: same-day scheduling, bulk draft / redraft (owner, 2026-12-03; `check:outreach`)
 
 - **Schedule dialog** (`components/BatchSchedule.tsx`, both send modes): Day = keep / Today / Tomorrow / pick a day /

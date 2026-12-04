@@ -68,12 +68,33 @@ export interface RunOptions {
   perSearch?: number;
 }
 
+/** One result page the extension read: what was searched and what came of it (newest first on /find). */
+export interface PageLog {
+  at: string;
+  bank: string;
+  keywords: string;
+  label: string;
+  page: number;
+  /** People on the page / at that bank / taken (added or being checked). */
+  cards: number;
+  atBank: number;
+  taken: number;
+  /** What happens next: "next page", "enough here", "last page"… */
+  next: string;
+}
+
 export interface PeopleRun {
+  /** This tab's run: the extension sends it back with every page, and pages of another run are refused. */
+  runId?: string;
   running: boolean;
   phase: "idle" | "searching" | "verifying" | "emails" | "done";
   text?: string;
   searched: number;
   total: number;
+  /** Result pages read so far, and the one being read now. */
+  pages: number;
+  current?: { bank: string; label: string; page: number };
+  log: PageLog[];
   /** Contact ids added in this run. */
   added: string[];
   results: RunPerson[];
@@ -92,6 +113,8 @@ export const usePeopleRun = create<PeopleRun & { set: (p: Partial<PeopleRun>) =>
   phase: "idle",
   searched: 0,
   total: 0,
+  pages: 0,
+  log: [],
   added: [],
   results: [],
   need: {},
@@ -117,9 +140,19 @@ interface BankRun {
   rounds: number;
   /** Who rewrote them last ("AI" / "fixed"), for the status line. */
   lastBy?: string;
+  /** Every search planned for it (reworded ones included): the ones not yet run are the top-up round's. */
+  plan: PlannedSearch[];
 }
 const banks = new Map<string, BankRun>();
 const MAX_ROUNDS = 2;
+/**
+ * People left out only because their office looked full while others were still being checked (owner, 2026-12-04):
+ * when a profile check rejects someone, the next in line is checked instead of the office staying short.
+ */
+const reserves = new Map<string, Prospect & { office: string }>();
+/** Top-up rounds used this run (reserves checked, skipped searches run): at most MAX_TOPUPS. */
+let topUps = 0;
+const MAX_TOPUPS = 3;
 
 const needLeft = (bank: string) => {
   const b = banks.get(canonBank(bank));
@@ -143,24 +176,29 @@ export async function startSearch(targets: RunTarget[], opts: RunOptions): Promi
     if (!offices.length) return [];
     for (const o of offices) need[keyOf(t.bank, o.office)] = o.need;
     const plan = bankSearchPlan(t.bank, offices, hooks, opts.levels);
-    banks.set(canonBank(t.bank), { bank: t.bank, offices: offices.map(({ office, team }) => ({ office, team })), left: plan.length, tried: [], bad: 0, rounds: 0 });
+    banks.set(canonBank(t.bank), { bank: t.bank, offices: offices.map(({ office, team }) => ({ office, team })), left: plan.length, tried: [], bad: 0, rounds: 0, plan: [...plan] });
     return plan.map((q) => toSearch(t.bank, q));
   });
   if (!searches.length) throw new Error("Pick at least one bank and office that still needs people.");
   if (!opts.levels.length) throw new Error("Pick at least one level (analysts, associates…).");
   if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission().catch(() => {});
   pending.clear();
-  const r = await sendCommand<{ started: boolean; total: number }>("findPeople", { searches, perSearch: opts.perSearch ?? 10, watch: opts.watch === true });
+  reserves.clear();
+  topUps = 0;
+  const runId = crypto.randomUUID();
+  // Set before the command: the extension's first page can arrive before sendCommand returns.
+  usePeopleRun.getState().set({ runId, running: true, phase: "searching", searched: 0, total: searches.length, pages: 0, current: undefined, log: [], added: [], results: [], need, opts, findEmails: opts.findEmails, text: "Starting…" });
+  let r: { started: boolean; total: number };
+  try {
+    r = await sendCommand<{ started: boolean; total: number }>("findPeople", { searches, perSearch: opts.perSearch ?? 10, watch: opts.watch === true, runId });
+  } catch (e) {
+    usePeopleRun.getState().set({ running: false, phase: "idle", runId: undefined });
+    throw e;
+  }
   usePeopleRun.getState().set({
     running: true,
     phase: "searching",
-    searched: 0,
     total: r.total,
-    added: [],
-    results: [],
-    need,
-    opts,
-    findEmails: opts.findEmails,
     text: `Starting ${r.total} LinkedIn searches…`,
     at: new Date().toISOString(),
   });
@@ -185,12 +223,21 @@ export async function readProfilesFor(ids: string[], watch = false): Promise<num
     .contacts.filter((c) => ids.includes(c.id) && !c.profile?.text && linkedinSlug(c.linkedin))
     .map((c) => ({ id: c.id, slug: linkedinSlug(c.linkedin) }));
   if (!people.length) return 0;
-  const r = await sendCommand<{ total: number }>("readProfiles", { people, watch });
+  const runId = crypto.randomUUID();
+  usePeopleRun.getState().set({ runId });
+  const r = await sendCommand<{ total: number }>("readProfiles", { people, watch, runId });
   usePeopleRun.getState().set({ running: true, text: `Reading ${r.total} LinkedIn profiles…` });
   return r.total;
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** A message for another tab's run (or one this tab lost on a reload) is refused, so it never lands silently. */
+function ownRun(p: Record<string, unknown>) {
+  const run = usePeopleRun.getState();
+  const id = str(p.runId, 60);
+  if (!run.runId || (id && id !== run.runId)) throw new Error("This Coverage tab isn't running that search (it was reloaded, or another tab started it)");
+}
 
 const tracked = (p: { name: string; bank: string; linkedin: string }, contacts: { name: string; bank: string; linkedin: string }[]) => {
   const slug = linkedinSlug(p.linkedin);
@@ -256,6 +303,7 @@ async function reword(b: BankRun): Promise<PlannedSearch[]> {
  */
 async function peopleFound(payload: unknown) {
   const p = (payload ?? {}) as Record<string, unknown>;
+  ownRun(p);
   const bank = str(p.bank, 120);
   const hook = str(p.hookId, 40);
   const label = str(p.label, 120);
@@ -263,6 +311,8 @@ async function peopleFound(payload: unknown) {
   const keywords = keywordsOf(str(p.url, 800));
   if (!bank) return { ok: false };
   const b = banks.get(canonBank(bank));
+  // A bank this tab didn't plan: never answer "enough" for it (that once ended every bank after one page).
+  if (!b) throw new Error(`This tab has no search planned for ${bank}`);
   const offices = b?.offices ?? [];
   const run = usePeopleRun.getState();
   const need = { ...run.need };
@@ -306,7 +356,8 @@ async function peopleFound(payload: unknown) {
       continue;
     }
     if (where.office && (need[keyOf(bank, where.office)] ?? 0) <= 0) {
-      note("skipped", `${where.office} already has enough people`);
+      if (run.opts.verify) reserves.set(card.slug, { ...cand, reasons: `LinkedIn search: ${label || hook}`, office: where.office });
+      note("skipped", run.opts.verify ? `${where.office} looks full while others are checked (next in line if one fails)` : `${where.office} already has enough people`);
       continue;
     }
     const prospect = { ...cand, reasons: `LinkedIn search: ${label || hook}` };
@@ -334,13 +385,18 @@ async function peopleFound(payload: unknown) {
     if (page === 1) b.left = Math.max(0, b.left - 1);
     b.bad = badPage({ cards: cards.length, atBank }) ? (page === 1 ? b.bad + 1 : b.bad) : 0;
   }
-  run.set({ searched: run.searched + (page === 1 ? 1 : 0), added: [...run.added, ...added], results, need });
+  const taken = results.filter((r) => r.state === "added" || r.state === "verifying").length - run.results.filter((r) => r.state === "added" || r.state === "verifying").length;
+  run.set({ added: [...run.added, ...added], results, need, pages: run.pages + 1 });
   const left = needLeft(bank);
+  // Read on while the page still had people at this bank (a full page: LinkedIn shows 10), up to 10 pages a search.
   const nextPage = left > 0 && atBank > 0 && cards.length >= 5;
+  const next = left <= 0 ? "enough people for this bank, its other searches are skipped" : !cards.length ? "no results on this page" : !atBank ? "nobody here works there now, next search" : cards.length < 5 ? "last page" : "next page";
+  usePeopleRun.getState().set({ log: [{ at: new Date().toISOString(), bank, keywords, label, page, cards: cards.length, atBank, taken, next }, ...usePeopleRun.getState().log].slice(0, 300) });
   if (b && left > 0 && page === 1 && (b.bad >= 2 || b.left === 0)) {
     const extra = await reword(b);
     b.bad = 0;
     b.left += extra.length;
+    b.plan.push(...extra);
     more = extra.map((q) => toSearch(bank, q));
     if (more.length) usePeopleRun.getState().set({ total: usePeopleRun.getState().total + more.length, text: `${bank}: searches weren't finding people who work there, so ${b.lastBy === "AI" ? "your AI model" : "Coverage"} reworded them (${more.map((m) => keywordsOf(m.url)).join(" · ")}).` });
   }
@@ -349,16 +405,24 @@ async function peopleFound(payload: unknown) {
 
 async function peopleStatus(payload: unknown) {
   const p = (payload ?? {}) as Record<string, unknown>;
+  ownRun(p);
   const text = str(p.text, 300);
   const done = p.done === true;
   const run = usePeopleRun.getState();
   run.set({ text, running: !done });
-  if (!done) return { ok: true };
+  if (!done) {
+    // Where the search is: search pos of total (skipped searches count as done), and the page being read.
+    const pos = Number(p.pos) || 0;
+    const total = Number(p.total) || run.total;
+    if (p.profiles !== true && pos) run.set({ searched: Math.max(0, pos - 1), total, current: { bank: str(p.bank, 120), label: str(p.url, 800) ? keywordsOf(str(p.url, 800)) : "", page: Number(p.page) || 1 } });
+    return { ok: true };
+  }
+  run.set({ current: undefined, searched: run.phase === "searching" ? run.total : run.searched });
   // The search finished: check the matches on their profiles, then wrap up.
   if (p.profiles !== true && pending.size) {
     const people = [...pending.keys()].map((slug) => ({ id: `li:${slug}`, slug }));
     try {
-      const r = await sendCommand<{ total: number }>("readProfiles", { people, watch: false });
+      const r = await sendCommand<{ total: number }>("readProfiles", { people, watch: false, runId: run.runId });
       run.set({ running: true, phase: "verifying", text: `${text} Checking ${r.total} profile${r.total === 1 ? "" : "s"}…` });
       return { ok: true };
     } catch (e) {
@@ -375,11 +439,71 @@ async function peopleStatus(payload: unknown) {
     }
     pending.clear();
   }
+  // An office still short after the checks: next in line first, then the searches it skipped.
+  if (p.error !== true && !p.stopped && (await topUp(text))) return { ok: true };
   await finish(p.error === true ? "LinkedIn search stopped" : "LinkedIn search done", text);
   return { ok: true };
 }
 
+/**
+ * Offices still short after the profile checks (someone turned out to work elsewhere): check the people set aside as
+ * "next in line", else run the searches that were skipped because the office looked full. Returns true when a new
+ * round started (its "done" comes back here).
+ */
+async function topUp(text: string): Promise<boolean> {
+  const run = usePeopleRun.getState();
+  if (topUps >= MAX_TOPUPS) return false;
+  const need = { ...run.need };
+  const next: string[] = [];
+  for (const [slug, r] of reserves) {
+    const k = keyOf(r.bank, r.office);
+    if ((need[k] ?? 0) <= 0) continue;
+    need[k]--;
+    reserves.delete(slug);
+    pending.set(slug, r);
+    next.push(slug);
+  }
+  if (next.length) {
+    topUps++;
+    let results = run.results;
+    for (const slug of next) {
+      const cur = results.find((x) => x.slug === slug);
+      if (cur) results = upsertResult(results, { ...cur, state: "verifying", why: "Next in line: checking their profile" });
+    }
+    run.set({ need, results, phase: "verifying", running: true, text: `${text} Someone didn't check out, so ${next.length} next in line ${next.length === 1 ? "is" : "are"} being checked…` });
+    try {
+      await sendCommand("readProfiles", { people: next.map((slug) => ({ id: `li:${slug}`, slug })), watch: run.opts.watch === true, runId: run.runId });
+      return true;
+    } catch {
+      for (const slug of next) pending.delete(slug);
+      return false;
+    }
+  }
+  const rest = [...banks.values()].flatMap((b) => {
+    if (needLeft(b.bank) <= 0) return [];
+    const tried = new Set(b.tried.map((t) => t.keywords.toLowerCase()));
+    const left = b.plan.filter((q) => !tried.has(q.keywords.toLowerCase()));
+    b.left = left.length;
+    return left.map((q) => toSearch(b.bank, q));
+  });
+  if (!rest.length) return false;
+  topUps++;
+  run.set({ phase: "searching", running: true, searched: 0, total: rest.length, current: undefined, text: `${text} Still short, so it's running the ${rest.length} search${rest.length === 1 ? "" : "es"} it had skipped…` });
+  try {
+    await sendCommand("findPeople", { searches: rest, perSearch: run.opts.perSearch ?? 10, watch: run.opts.watch === true, runId: run.runId });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function finish(title: string, text: string) {
+  // Whoever was still waiting in line: their office filled up.
+  for (const [slug, r] of reserves) {
+    const cur = usePeopleRun.getState().results.find((x) => x.slug === slug);
+    if (cur) usePeopleRun.getState().set({ results: upsertResult(usePeopleRun.getState().results, { ...cur, why: `${r.office} already has enough people` }) });
+  }
+  reserves.clear();
   const run = usePeopleRun.getState();
   const added = run.added.length;
   const check = run.results.filter((r) => r.state === "check").length;
@@ -423,6 +547,7 @@ async function pingDone(title: string, message: string) {
  */
 function profileRead(payload: unknown) {
   const p = (payload ?? {}) as Record<string, unknown>;
+  ownRun(p);
   const id = str(p.id, 200);
   const slug = decodeURIComponent(str(p.slug, 120)).toLowerCase();
   const text = str(p.text, 8000);

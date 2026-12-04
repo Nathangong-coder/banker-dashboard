@@ -306,7 +306,7 @@ function LinkedInWarning({ extVersion }: { extVersion?: string }) {
       </div>
       <p className="mt-1">Without it, Coverage can only search Google, whose results are often out of date or the wrong person (someone who left the bank, a different office).</p>
       <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-        {!extVersion && <li>Install the Coverage extension (test build, 1.23.1 or later: it reads several pages per search and tries new keywords).</li>}
+        {!extVersion && <li>Install the Coverage extension (test build, 1.23.2 or later: it reports every page to this tab, reads on while a page has people at the bank, and tries new keywords).</li>}
         <li>In its Options, turn on “LinkedIn people search”.</li>
         <li>Stay signed in to LinkedIn in this browser, then reload this tab.</li>
       </ol>
@@ -438,12 +438,22 @@ function Running() {
   const n = (s: RunPerson["state"]) => run.results.filter((r) => r.state === s).length;
   const verifying = n("verifying");
   // Searching is most of the work; checking profiles is the rest.
-  const searchPart = run.total ? run.searched / run.total : 0;
+  // Moves every page: searches done, plus a share of the one being read (pages 1-4 of it).
+  const searchPart = run.total ? Math.min(1, (run.searched + (run.current ? Math.min(0.9, (run.current.page - 1) / 4 + 0.1) : 0)) / run.total) : 0;
   const checked = run.results.filter((r) => r.state !== "skipped" && r.state !== "verifying").length;
   const toCheck = checked + verifying;
   const pct =
     run.phase === "done" ? 100 : run.phase === "searching" ? Math.round(searchPart * (run.opts.verify ? 80 : 100)) : run.phase === "verifying" ? 80 + Math.round((toCheck ? checked / toCheck : 1) * 20) : 98;
-  const label = run.phase === "searching" ? `Searching LinkedIn: ${run.searched} of ${run.total} searches` : run.phase === "verifying" ? `Checking profiles: ${verifying} left` : run.phase === "emails" ? "Finding their emails" : "Done";
+  const label =
+    run.phase === "searching"
+      ? `Search ${Math.min(run.searched + 1, run.total)} of ${run.total}${run.current ? ` · page ${run.current.page}` : ""} · ${run.pages} page${run.pages === 1 ? "" : "s"} read`
+      : run.phase === "verifying"
+        ? `Checking profiles: ${verifying} left`
+        : run.phase === "emails"
+          ? "Finding their emails"
+          : run.running
+            ? "Starting…"
+            : `Done · ${run.pages} page${run.pages === 1 ? "" : "s"} read`;
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -477,18 +487,48 @@ function Running() {
         <span className="text-muted">{n("skipped")} left out</span>
       </div>
       {run.running && <p className="mt-1 text-[12px] text-muted">Keep this tab open and leave the LinkedIn tab alone; it pings your laptop and phone when it&apos;s done.</p>}
-      {/* The live feed: newest first, a few lines tall, each sliding in */}
-      <ul className="mt-3 h-36 overflow-hidden rounded border border-line bg-subtle px-3 py-1.5 font-mono text-[12px] [mask-image:linear-gradient(to_bottom,black_70%,transparent)]" aria-live="polite">
-        {run.results.slice(0, 12).map((r) => (
-          <li key={`${r.slug}:${r.state}`} className="panel-in flex gap-2 py-0.5">
-            <span className={cn("w-3 shrink-0 text-center", STATE_MARK[r.state].cls)}>{STATE_MARK[r.state].mark}</span>
-            <span className="truncate">
-              {r.name} · {r.bank} {r.office} <span className="text-muted">· {r.why}</span>
-            </span>
-          </li>
-        ))}
-        {!run.results.length && <li className="py-0.5 text-muted">{run.text ?? "Starting…"}</li>}
-      </ul>
+      {run.text && <p className="mt-2 truncate text-[12.5px] text-ink-2" aria-live="polite">{run.text}</p>}
+      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        {/* Every result page read, newest first: what was searched and what came of it */}
+        <section>
+          <h3 className="mb-1 text-[12px] font-semibold text-ink-2">Searches · pages read</h3>
+          <ul className="h-48 overflow-y-auto rounded border border-line bg-subtle px-3 py-1.5 text-[12px]">
+            {run.current && run.running && (
+              <li className="flex gap-2 py-0.5 text-brass-ink">
+                <span className="w-3 shrink-0 text-center">…</span>
+                <span className="truncate">
+                  {run.current.bank} · “{run.current.label}” · reading page {run.current.page}
+                </span>
+              </li>
+            )}
+            {run.log.map((l) => (
+              <li key={`${l.at}:${l.keywords}:${l.page}`} className="panel-in flex gap-2 py-0.5">
+                <span className={cn("w-3 shrink-0 text-center", l.taken ? "text-green" : l.atBank ? "text-ink-2" : "text-muted")}>{l.taken ? "✓" : "·"}</span>
+                <span className="min-w-0 truncate" title={`${l.label}: ${l.next}`}>
+                  {l.bank} · “{l.keywords}” p{l.page} · {l.cards} people, {l.atBank} at {l.bank}
+                  {l.taken ? <span className="text-green">, {l.taken} taken</span> : ""} <span className="text-muted">→ {l.next}</span>
+                </span>
+              </li>
+            ))}
+            {!run.log.length && !run.current && <li className="py-0.5 text-muted">Waiting for the first results page…</li>}
+          </ul>
+        </section>
+        {/* The live feed of people: newest first */}
+        <section>
+          <h3 className="mb-1 text-[12px] font-semibold text-ink-2">People</h3>
+          <ul className="h-48 overflow-y-auto rounded border border-line bg-subtle px-3 py-1.5 text-[12px]" aria-live="polite">
+            {run.results.slice(0, 60).map((r) => (
+              <li key={`${r.slug}:${r.state}`} className="panel-in flex gap-2 py-0.5">
+                <span className={cn("w-3 shrink-0 text-center", STATE_MARK[r.state].cls)}>{STATE_MARK[r.state].mark}</span>
+                <span className="truncate">
+                  {r.name} · {r.bank} {r.office} <span className="text-muted">· {r.why}</span>
+                </span>
+              </li>
+            ))}
+            {!run.results.length && <li className="py-0.5 text-muted">Nobody read yet.</li>}
+          </ul>
+        </section>
+      </div>
     </Card>
   );
 }

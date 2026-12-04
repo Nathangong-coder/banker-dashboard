@@ -1034,7 +1034,27 @@ async function peopleReady() {
   return flags[PEOPLE_FLAG] === true && (await chrome.permissions.contains({ origins: [LINKEDIN] }).catch(() => false));
 }
 
-const peopleStatus = (p) => askDashboard("peopleStatus", p).catch(() => {});
+/** Pages per search at most: it reads on while a page still has people at that bank (the dashboard decides). */
+const MAX_PAGES = 10;
+
+/**
+ * A people run talks ONLY to the Coverage tab that started it (owner, 2026-12-04: "it said done but showed no
+ * progress"). It used to use askDashboard, i.e. the last Coverage tab that answered: with two Coverage tabs open, the
+ * pages went to the other tab, which had no run, answered "enough" for every bank (one page, no rewording) and
+ * showed the "done" notification, while the tab you were watching stayed at 0%. Every message carries the run id;
+ * the tab refuses one that isn't its run. A closed / reloaded tab stops the run with a reason.
+ */
+function homeOf(home, runId) {
+  const gone = "The Coverage tab that started this search was closed or reloaded, so nothing it found could be shown there. Start it again from Find people";
+  return async (type, payload) => {
+    const tab = await chrome.tabs.get(home).catch(() => null);
+    if (!tab) throw new Error(gone);
+    const res = await chrome.tabs.sendMessage(home, { to: "dashboard", type, payload: { ...payload, runId } }).catch(() => null);
+    if (!res) throw new Error(gone);
+    if (!res.ok) throw new Error(res.error || "Coverage didn't take the results");
+    return res.result;
+  };
+}
 
 async function dayCount(key) {
   const today = new Date().toISOString().slice(0, 10);
@@ -1048,14 +1068,15 @@ async function dayCount(key) {
  * the list is done, you press Stop, LinkedIn asks for a check, or today's limit; then says so once (the dashboard
  * pings your phone / laptop). Only reads pages: never connects, messages or follows.
  */
-async function findPeople({ searches, perSearch, watch }) {
+async function findPeople({ searches, perSearch, watch, home, runId }) {
   if (!(await peopleReady())) throw new Error("Turn on LinkedIn people search in the extension's Options first (test build only).");
   if (peopleRunning) throw new Error("A LinkedIn people search is already running. Stop it first.");
   const { today, used } = await dayCount("liPeopleDay");
   // n = result pages left today (each search reads 1-3 pages).
   const n = Math.max(0, SEARCHES_PER_DAY - used);
   if (!n || !searches.length) throw new Error(!n ? `Reached today's limit of ${SEARCHES_PER_DAY} LinkedIn result pages (kept low so it reads like a person). Try again tomorrow.` : "Nothing to search.");
-  const dash = await dashboardTab();
+  const tell = homeOf(home, runId);
+  const dash = await chrome.tabs.get(home);
   const tab = await chrome.tabs.create({ url: "about:blank", active: !!watch, windowId: dash.windowId });
   await addToGroup(tab.id);
   peopleStop = false;
@@ -1079,13 +1100,13 @@ async function findPeople({ searches, perSearch, watch }) {
         }
         if (full.has(s.bank)) continue;
         searchesRun++;
-        for (let page = 1; page <= (s.pages || 1); page++) {
+        for (let page = 1; page <= MAX_PAGES; page++) {
           if (peopleStop) break;
           if (done >= n) {
             why = `today's limit of ${SEARCHES_PER_DAY} result pages`;
             break;
           }
-          peopleStatus({ text: `Searching LinkedIn: ${s.bank}, ${s.label}${page > 1 ? `, page ${page}` : ""} (${searchesRun} of ${queue.length} searches)…`, done: false, searched: done, total: queue.length, cards });
+          await tell("peopleStatus", { text: `Search ${qi + 1} of ${queue.length}: ${s.bank}, ${s.label}, page ${page}…`, done: false, pos: qi + 1, total: queue.length, page, pages: done, cards, bank: s.bank, url: s.url });
           await chrome.tabs.update(tab.id, { url: page > 1 ? `${s.url}&page=${page}` : s.url });
           if (!(await loadedWithin(tab.id, 30000))) throw new Error("LinkedIn didn't load in 30 seconds");
           await sleep(3000 + Math.random() * 2500);
@@ -1094,7 +1115,8 @@ async function findPeople({ searches, perSearch, watch }) {
           done++;
           cards += list.length;
           await chrome.storage.local.set({ liPeopleDay: { date: today, count: used + done } });
-          const ans = await askDashboard("peopleFound", { bank: s.bank, office: s.office, hookId: s.hookId, label: s.label, url: s.url, page, cards: list }).catch(() => null);
+          // No silent failures: a tab that can't take the page stops the run and says why.
+          const ans = await tell("peopleFound", { bank: s.bank, office: s.office, hookId: s.hookId, label: s.label, url: s.url, page, cards: list, pos: qi + 1, total: queue.length });
           if (ans?.enough) full.add(s.bank);
           if (Array.isArray(ans?.more) && ans.more.length) queue.push(...cleanSearches(ans.more).slice(0, 6));
           await sleep(5000 + Math.random() * 7000); // a person's pace between pages
@@ -1109,20 +1131,21 @@ async function findPeople({ searches, perSearch, watch }) {
       // Free first: the dashboard answers "done" by asking for the matches' profiles straight away.
       peopleRunning = false;
       await chrome.tabs.remove(tab.id).catch(() => {});
-      peopleStatus(final);
+      await tell("peopleStatus", final).catch(() => {});
     }
   })();
   return { started: true, total: searches.length };
 }
 
 /** The profiles of people you added (for tailored emails): each /in/ page's text, at a person's pace. */
-async function readProfiles(people, watch) {
+async function readProfiles(people, watch, home, runId) {
   if (!(await peopleReady())) throw new Error("Turn on LinkedIn people search in the extension's Options first (test build only).");
   if (peopleRunning) throw new Error("A LinkedIn search is already running. Wait for it, or stop it.");
   const { today, used } = await dayCount("liProfileDay");
   const n = Math.max(0, Math.min(people.length, PROFILES_PER_DAY - used));
   if (!n) throw new Error(`Reached today's limit of ${PROFILES_PER_DAY} LinkedIn profiles. Try again tomorrow.`);
-  const dash = await dashboardTab();
+  const tell = homeOf(home, runId);
+  const dash = await chrome.tabs.get(home);
   const tab = await chrome.tabs.create({ url: "about:blank", active: !!watch, windowId: dash.windowId });
   await addToGroup(tab.id);
   peopleStop = false;
@@ -1133,7 +1156,7 @@ async function readProfiles(people, watch) {
     try {
       for (const [i, p] of people.slice(0, n).entries()) {
         if (peopleStop) break;
-        peopleStatus({ text: `Reading LinkedIn profile ${i + 1} of ${n}…`, done: false, profiles: true });
+        await tell("peopleStatus", { text: `Checking profile ${i + 1} of ${n}…`, done: false, profiles: true, pos: i + 1, total: n });
         await chrome.tabs.update(tab.id, { url: `https://www.linkedin.com/in/${encodeURIComponent(p.slug)}/` });
         if (!(await loadedWithin(tab.id, 30000))) continue;
         await sleep(3000 + Math.random() * 3000);
@@ -1142,17 +1165,17 @@ async function readProfiles(people, watch) {
         if (r?.text) {
           got++;
           await chrome.storage.local.set({ liProfileDay: { date: today, count: used + got } });
-          await askDashboard("profileRead", { id: p.id, slug: p.slug, text: r.text }).catch(() => {});
+          await tell("profileRead", { id: p.id, slug: p.slug, text: r.text });
         }
         await sleep(6000 + Math.random() * 8000);
       }
-      final = { text: `Read ${got} LinkedIn profile${got === 1 ? "" : "s"}.`, done: true, profiles: true, read: got };
+      final = { text: `Read ${got} LinkedIn profile${got === 1 ? "" : "s"}.`, done: true, profiles: true, read: got, stopped: peopleStop ? "you pressed Stop" : undefined };
     } catch (e) {
       final = { text: `Profile reading stopped after ${got}: ${e instanceof Error ? e.message : String(e)}.`, done: true, profiles: true, read: got, error: true };
     } finally {
       peopleRunning = false;
       await chrome.tabs.remove(tab.id).catch(() => {});
-      peopleStatus(final);
+      await tell("peopleStatus", final).catch(() => {});
     }
   })();
   return { started: true, total: n };
@@ -1583,14 +1606,15 @@ async function fromDashboard(msg, sender) {
     return { stopped: !!r };
   }
   if (msg.type === "focusJob" && ID.test(String(p.jobId))) return focusJob(String(p.jobId));
-  if (msg.type === "findPeople") return findPeople({ searches: cleanSearches(p.searches), perSearch: Math.min(Math.max(Number(p.perSearch) || 10, 1), 20), watch: p.watch === true });
+  const runId = String(p.runId ?? "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+  if (msg.type === "findPeople") return findPeople({ searches: cleanSearches(p.searches), perSearch: Math.min(Math.max(Number(p.perSearch) || 10, 1), 20), watch: p.watch === true, home: sender.tab.id, runId });
   if (msg.type === "readProfiles") {
     const people = (Array.isArray(p.people) ? p.people : []).slice(0, PROFILES_PER_DAY).flatMap((x) => {
       const slug = String(x?.slug ?? "");
       const id = String(x?.id ?? "");
       return /^[A-Za-z0-9_%-]{2,120}$/.test(slug) && id.length < 200 ? [{ id, slug }] : [];
     });
-    return readProfiles(people, p.watch === true);
+    return readProfiles(people, p.watch === true, sender.tab.id, runId);
   }
   if (msg.type === "stopPeople") {
     peopleStop = true;
