@@ -18,6 +18,7 @@ import { addDays, cn, fmtDate, relDays } from "@/lib/util";
 import { Badge, Button, Card, Empty, Menu, Modal, Progress, Segmented, toast } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
 import { scheduledRows } from "@/lib/scheduledRows";
+import { handoffItems } from "@/lib/handoff";
 import { gmailSearchUrl } from "@/lib/gmailLinks";
 
 /** "Tue 11/24, 9:07 AM" (your time). */
@@ -27,19 +28,20 @@ import { IceCube } from "@/components/AppNav";
 import { ContactModal } from "@/components/ContactModal";
 import { googleClientId } from "@/lib/keys";
 import { FOLLOW_UP_SPREAD } from "@/lib/sendWindow";
-import { cancelSend, earlySends, fixEarlySends, gmailScheduledOverlap, lateSends, moveLateSends, queueSends, sendableDraft, syncServer } from "@/lib/serverSync";
+import { cancelSend, earlySends, fixEarlySends, gmailScheduledOverlap, lateSends, moveLateSends, queueSends, syncServer } from "@/lib/serverSync";
 import { SeniorGmailCheck } from "@/components/SeniorGmailCheck";
 import { replacementLists, ReplacementsTable } from "@/components/Replacements";
 import { OffSheetTable } from "@/components/OffSheet";
 import { DuplicatesNotice, OffSheetNotice } from "@/components/TrackerHygiene";
 import { ScheduledRow } from "@/components/ScheduledRow";
-import { BatchSchedule } from "@/components/BatchSchedule";
+import { BatchSchedule, canSchedule } from "@/components/BatchSchedule";
+import { gmailDrafts, gmailNotes, redraftEmails } from "@/lib/outreachRun";
 import { Cell, ListTable, NameCell, Notice, Row, RowActions, RowCheckbox } from "@/components/FollowupsUi";
 import { OpenBadge } from "@/components/OpenBadge";
 import { ColdOverview } from "@/components/ColdOverview";
 import { FollowupCalendar } from "@/components/FollowupCalendar";
 import { HandoffPanel } from "@/components/HandoffPanel";
-import { addToHandoff } from "@/lib/handoffActions";
+import { addToHandoff, removeFromHandoff } from "@/lib/handoffActions";
 
 
 export default function FollowupsPage() {
@@ -101,7 +103,7 @@ export default function FollowupsPage() {
       <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
         <ColdOverview />
         <FollowupCalendar contacts={s.contacts} mode="cold" />
-        <DueList key={queue.n} initialView={queue.view} bank={queue.bank} onClearBank={() => setQueue({ view: queue.view, n: queue.n + 1 })} onOpen={setOpen} onSync={runSync} syncing={!!sync} onAuto={toReminders} />
+        <DueList key={queue.n} initialView={queue.view} bank={queue.bank} onClearBank={() => setQueue({ view: queue.view, n: queue.n + 1 })} onOpen={setOpen} onSync={runSync} syncing={!!sync} />
       </div>
 
       <ContactModal contact={open} onClose={() => setOpen(null)} />
@@ -185,7 +187,7 @@ type View = "due" | "drafted" | "scheduled";
 /** Side lists opened from their one-line notices (not tabs: owner, 2026-11-23 "a lot of sections that don't make sense"). */
 type Side = "offsheet" | "replace" | null;
 
-function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, onClearBank }: { onOpen: (c: Contact) => void; onSync: () => void; syncing: boolean; onAuto: () => void; initialView?: View; bank?: string; onClearBank?: () => void }) {
+function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBank }: { onOpen: (c: Contact) => void; onSync: () => void; syncing: boolean; initialView?: View; bank?: string; onClearBank?: () => void }) {
   const { contacts: everyone, banks, settings } = useStore();
   // From the overview's counts: just that bank (canonBank key).
   const contacts = useMemo(() => (bank ? everyone.filter((c) => canonBank(c.bank || "Unknown") === bank) : everyone), [everyone, bank]);
@@ -198,10 +200,11 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
   const [batch, setBatch] = useState<Contact[] | null>(null);
   const toggle = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const setAll = (ids: string[], on: boolean) => setSel((x) => { const n = new Set(x); for (const id of ids) if (on) n.add(id); else n.delete(id); return n; });
-  const { behind, cold, drafted, due, upcoming, scheduled, unknown } = useMemo(() => {
+  const { behind, cold, drafted, due, upcoming, scheduled, unknown, kindOf } = useMemo(() => {
     const all = contacts
       .map((c) => ({ c, a: nextAction(c, settings.followUp, banks[bankKey(c.bank, c.region)]) }))
       .filter(({ a }) => ["follow_up", "move_on", "send", "scheduled"].includes(a.kind));
+    const kindOf = new Map(all.map(({ c, a }) => [c.id, a.kind]));
     const sorted = all.sort((x, y) => (x.a.due?.getTime() ?? 0) - (y.a.due?.getTime() ?? 0));
     const dated = sorted.filter((x) => !x.a.unknownDate && x.a.kind !== "scheduled");
     const due = dated.filter((x) => x.a.isDue);
@@ -214,6 +217,7 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
       upcoming: dated.filter((x) => !x.a.isDue).slice(0, 15),
       scheduled: sorted.filter((x) => x.a.kind === "scheduled"),
       unknown: sorted.filter((x) => x.a.unknownDate).length,
+      kindOf,
     };
   }, [contacts, banks, settings.followUp]);
 
@@ -222,11 +226,12 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
   const behindPick = picked(behind);
   const behindSelected = behind.some(({ c }) => sel.has(c.id));
   const toDraft = behindPick.filter(({ c, a }) => a.kind === "follow_up" && c.email && !pendingFollowUpDraft(c));
-  const draftAll = async () => {
-    setBulk({ done: 0, total: toDraft.length });
+  const draftAll = async (only?: Contact[]) => {
+    const list = only ? only.map((c) => ({ c })) : toDraft;
+    setBulk({ done: 0, total: list.length });
     let made = 0;
     const failed: string[] = [];
-    for (const { c } of toDraft) {
+    for (const { c } of list) {
       try {
         await draftFollowUp(c, { mailtoFallback: false });
         made++;
@@ -241,7 +246,7 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
     setBulk(null);
     if (made) {
       // Onto the "to schedule in Gmail" list (Scheduled tab): the extension or Claude puts them in Gmail's Schedule send.
-      const ids = new Set(toDraft.map(({ c }) => c.id));
+      const ids = new Set(list.map(({ c }) => c.id));
       const listed = await addToHandoff(useStore.getState().contacts.filter((c) => ids.has(c.id))).catch(() => 0);
       toast.ok(`${made} follow-up draft${made > 1 ? "s" : ""} in Gmail, each in its original thread${listed ? `; ${listed} on your list to schedule (Scheduled tab)` : ""}.`);
     }
@@ -291,22 +296,9 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
     if (failed.length) toast.err(`Not scheduled: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? ` (+${failed.length - 3} more)` : ""}`);
   };
   const draftedSelected = drafted.some(({ c }) => sel.has(c.id));
-  const schedulable = picked(drafted).filter(({ c }) => sendableDraft(c));
-  const scheduleDrafted = async (only?: Contact[]) => {
-    setBusy(only?.length === 1 ? only[0].id : "schedule-drafted");
-    try {
-      const why = new Map<string, string>();
-      const overlap: string[] = [];
-      const n = await queueSends(only ?? schedulable.map(({ c }) => c), why, overlap);
-      if (overlap.length) toast.info(`Left out, already scheduled in Gmail: ${overlap.slice(0, 5).join(", ")}${overlap.length > 5 ? "…" : ""}.`);
-      toast.ok(`${n} email${n > 1 ? "s" : ""} scheduled for their send slots.`);
-      if (why.size) toast.info(movedNote(why));
-    } catch (e) {
-      toast.err((e as Error).message);
-    }
-    setBusy(null);
-  };
-
+  const schedulable = picked(drafted).filter(({ c }) => canSchedule(c));
+  // Queued in Coverage or waiting on the Gmail list: their times can still be changed here.
+  const retimable = contacts.filter((c) => c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "failed");
   /** The extension schedules the waiting drafts in Gmail (lib/gmailScheduleRun.ts). */
   const scheduleInGmail = async () => {
     setBusy("handoff");
@@ -322,6 +314,50 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
   const selected = contacts.filter((c) => sel.has(c.id));
   const store = useStore.getState;
   const noteNow = () => new Date().toISOString();
+
+  /** Write these emails again from your template, in place (outreachRun.ts#redraftEmails). */
+  const redraft = async (list: Contact[]) => {
+    if (!list.length) return;
+    setBulk({ done: 0, total: list.length });
+    try {
+      const r = await redraftEmails(
+        list.map((c) => c.id),
+        { onProgress: (done, total) => setBulk({ done, total }) },
+      );
+      if (r.needs.length) toast.err(`${r.needs.length} first email${r.needs.length > 1 ? "s need" : " needs"} a fact first (${r.needs.slice(0, 3).map((n) => `${n.c.name}: ${n.missing.join(", ")}`).join("; ")}). Fill it in on Email drafts.`);
+      for (const t of r.ok) toast.ok(t);
+      for (const t of r.info) toast.info(t);
+      if (r.err.length) toast.err(`${r.err.slice(0, 3).join("; ")}${r.err.length > 3 ? ` (+${r.err.length - 3} more)` : ""}`);
+    } catch (e) {
+      toast.err((e as Error).message);
+    }
+    setBulk(null);
+  };
+  /** First-email drafts written here but not in Gmail yet. */
+  const putInGmail = async (list: Contact[]) => {
+    setBusy("gmail");
+    try {
+      const g = gmailNotes(await gmailDrafts(list.map((c) => c.id)));
+      if (g.ok) toast.ok(g.ok);
+      if (g.err.length) toast.err(g.err.join(" "));
+    } catch (e) {
+      toast.err((e as Error).message);
+    }
+    setBusy(null);
+  };
+  /** Draft (if needed) then pick the day / time for these follow-ups. */
+  const draftThenPick = (list: Contact[]) => draftAndSchedule(list.map((c) => ({ c })), true);
+  const markSentMany = (list: Contact[]) => {
+    for (const c of list) {
+      if (c.status === "drafted" && !c.sentAt) store().setStatus([c.id], "sent", "Marked sent (Follow-ups)");
+      else store().setStatus([c.id], "followed_up", `Follow-up #${c.followUps + 1} sent`);
+    }
+    toast.ok(`${list.length} marked as sent.`);
+  };
+  const snoozeMany = (list: Contact[], days: number) => {
+    for (const c of list) act.snooze(c, days);
+    toast.ok(`${list.length} snoozed ${days} day${days > 1 ? "s" : ""}.`);
+  };
   /** Throw away the draft waiting in Gmail (first email or follow-up) and anything queued to send it. */
   const discardDrafts = async (list: Contact[]) => {
     const clientId = googleClientId(settings);
@@ -455,9 +491,13 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
           <RowActions show={sel.has(c.id) || busyHere}>
             {a.kind === "send" ? (
               <>
-                {auto && sendableDraft(c) ? (
-                  <Button size="sm" variant="brass" loading={busy === c.id} icon={<Clock className="size-3.5" />} onClick={() => scheduleDrafted([c])} title="Coverage sends it in your send window">
-                    Schedule
+                {canSchedule(c) ? (
+                  <Button size="sm" variant="brass" icon={<Clock className="size-3.5" />} onClick={() => setBatch([c])} title="Pick the day and time: today, any day, or your next send slot">
+                    Schedule…
+                  </Button>
+                ) : c.draft && !c.draft.gmailDraftId ? (
+                  <Button size="sm" variant="brass" loading={busy === "gmail"} icon={<MailPlus className="size-3.5" />} onClick={() => putInGmail([c])} title="Create the Gmail draft (resume attached)">
+                    Put in Gmail
                   </Button>
                 ) : (
                   <Button size="sm" onClick={() => act.markSent(c)} icon={<Check className="size-3.5" />}>
@@ -467,14 +507,15 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
                 <Menu
                   label={`More for ${c.name}`}
                   items={[
-                    auto && sendableDraft(c) && { label: "Mark sent", hint: "You sent it yourself", icon: <Check />, onClick: () => act.markSent(c) },
+                    { label: "Redraft", hint: "Write it again from your template; the Gmail draft is updated in place", icon: <RefreshCw />, onClick: () => void redraft([c]) },
+                    canSchedule(c) && { label: "Mark sent", hint: "You sent it yourself", icon: <Check />, onClick: () => act.markSent(c) },
                     { label: "Discard draft", hint: "Delete the draft (in Gmail too) and put them back to not contacted", icon: <Trash2 />, danger: true, onClick: () => void discardDrafts([c]) },
                   ]}
                 />
               </>
             ) : a.kind === "follow_up" ? (
               <>
-                {auto && c.email ? (
+                {c.email ? (
                   <Button
                     size="sm"
                     variant="brass"
@@ -482,31 +523,32 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
                     icon={<Clock className="size-3.5" />}
                     onClick={async () => {
                       setBusy(`sched-${c.id}`);
-                      await draftAndSchedule([{ c }]);
+                      await draftAndSchedule([{ c }], true);
                       setBusy(null);
                     }}
-                    title="Draft this follow-up (if needed) and have Coverage send it in your send window"
+                    title="Draft this follow-up in its Gmail thread (if needed), then pick the day and time: today, any day, or your next send slot"
                   >
-                    {fu ? "Schedule" : "Draft & schedule"}
+                    {fu ? "Schedule…" : "Draft & schedule…"}
                   </Button>
                 ) : (
                   <Button size="sm" variant="brass" loading={busy === c.id} icon={<MailPlus className="size-3.5" />} onClick={draftOne}>
-                    {fu ? "Redraft" : "Draft follow-up"}
+                    Draft follow-up
                   </Button>
                 )}
                 <Menu
                   label={`More for ${c.name}`}
                   items={[
-                    auto && !!c.email && {
-                      label: fu ? "Redraft in Gmail" : "Draft follow-up in Gmail",
-                      hint: "Write it into the original thread without scheduling it",
-                      icon: <MailPlus />,
+                    !!c.email && {
+                      label: fu ? "Redraft" : "Draft only",
+                      hint: fu ? "Write it again from your template, into the same Gmail draft" : "Write it into the original thread without scheduling it",
+                      icon: fu ? <RefreshCw /> : <MailPlus />,
                       disabled: busy === c.id,
-                      onClick: () => void draftOne(),
+                      onClick: () => void (fu ? redraft([c]) : draftOne()),
                     },
                     { label: "Followed up", hint: `Mark follow-up #${c.followUps + 1} as sent`, icon: <Check />, onClick: () => act.markFollowed(c) },
                     repliedItem,
                     snooze,
+                    dismiss,
                   ]}
                 />
               </>
@@ -527,7 +569,7 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
   const views: [View, string, number][] = [
     ["due", "Due", behind.length],
     ["drafted", "Drafted", drafted.length],
-    ["scheduled", "Scheduled", sRows.length],
+    ["scheduled", "Scheduled", sRows.length + handoffItems(contacts).length],
   ];
 
   const sideTitle: Record<NonNullable<Side>, [string, string]> = {
@@ -541,71 +583,53 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
       <Progress value={bulk.done} max={bulk.total} label={`Drafting ${bulk.done}/${bulk.total}`} />
     </div>
   ) : shownView === "due" ? (
-    auto ? (
-      toSchedule.length > 0 && (
-        <Button size="sm" variant="primary" icon={<MailPlus className="size-3.5" />} onClick={() => draftAndSchedule(undefined, true)} title="Writes each follow-up into its original Gmail thread, then lets you pick the day and time">
-          Draft &amp; schedule {behindSelected ? `${toSchedule.length} selected` : `all ${toSchedule.length}`}
+    <>
+      {!auto && toDraft.length > 0 && (
+        <Button size="sm" variant="ghost" icon={<MailPlus className="size-3.5" />} onClick={() => draftAll()} title="Writes each follow-up into its original Gmail thread and gives it your next send slot">
+          Draft only
         </Button>
-      )
-    ) : (
-      <>
-        <Button size="sm" variant="ghost" onClick={onAuto} title="Coverage sends each follow-up at its slot, even with the dashboard closed">
-          Send them automatically
+      )}
+      {toSchedule.length > 0 && (
+        <Button size="sm" variant="primary" icon={<CalendarClock className="size-3.5" />} onClick={() => draftAndSchedule(undefined, true)} title="Writes each follow-up into its original Gmail thread, then lets you pick the day and time (today included)">
+          Draft &amp; schedule {behindSelected ? `${toSchedule.length} selected` : `all ${toSchedule.length}`}…
         </Button>
-        {toDraft.length > 0 && (
-          <Button size="sm" variant="primary" icon={<MailPlus className="size-3.5" />} onClick={draftAll} title="Writes each follow-up into its original Gmail thread">
-            Draft {behindSelected ? `${toDraft.length} selected` : `all ${toDraft.length}`} in Gmail
-          </Button>
-        )}
-      </>
-    )
+      )}
+    </>
   ) : shownView === "drafted" ? (
     <>
       <Link href="/drafts" className="inline-flex h-7 items-center rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 hover:bg-hover">
         Open drafts
       </Link>
-      {!auto && schedulable.length > 0 && (
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Clock className="size-3.5" />}
-          onClick={async () => {
-            const n = await addToHandoff(schedulable.map(({ c }) => c)).catch((e: Error) => (toast.err(e.message), 0));
-            if (n) {
-              toast.ok(`${n} on your list to schedule in Gmail, each at its send slot.`);
-              setView("scheduled");
-            }
-          }}
-          title="Puts each draft on the list the extension or Claude schedules in Gmail, at its send slot"
-        >
-          Schedule {draftedSelected ? `${schedulable.length} selected` : `all ${schedulable.length}`} in Gmail
-        </Button>
-      )}
-      {auto && schedulable.length > 0 && (
-        <Button size="sm" variant="primary" loading={busy === "schedule-drafted"} icon={<Clock className="size-3.5" />} onClick={() => setBatch(schedulable.map(({ c }) => c))} title="Pick the day and time (only drafts already in Gmail can be scheduled)">
-          Schedule {draftedSelected ? `${schedulable.length} selected` : `all ${schedulable.length}`}
+      {schedulable.length > 0 && (
+        <Button size="sm" variant="primary" icon={<CalendarClock className="size-3.5" />} onClick={() => setBatch(schedulable.map(({ c }) => c))} title="Pick the day and time: today, any day, or your next send slots (only drafts already in Gmail)">
+          Schedule {draftedSelected ? `${schedulable.length} selected` : `all ${schedulable.length}`}…
         </Button>
       )}
     </>
   ) : shownView === "scheduled" ? (
-    scheduled.some(({ c }) => c.serverSend) && (
+    retimable.length > 0 && (
       <Button
         size="sm"
         variant="primary"
         icon={<Clock className="size-3.5" />}
         onClick={() => {
-          const mine = scheduled.filter(({ c }) => c.serverSend);
-          const ticked = mine.filter(({ c }) => sel.has(c.id));
-          setBatch((ticked.length ? ticked : mine).map(({ c }) => c));
+          const ticked = retimable.filter((c) => sel.has(c.id));
+          setBatch(ticked.length ? ticked : retimable);
         }}
-        title="Move many at once: one day, a new time, or both"
+        title="Move many at once: today, another day, a new time, or each one by hand"
       >
-        Change day / time{scheduled.some(({ c }) => c.serverSend && sel.has(c.id)) ? " (selected)" : ""}…
+        Change day / time{retimable.some((c) => sel.has(c.id)) ? " (selected)" : ""}…
       </Button>
     )
   ) : null;
 
   const withDraft = selected.filter((c) => (c.status === "drafted" && c.draft) || pendingFollowUpDraft(c));
+  // What the selection bar can do with the ticked rows.
+  const selSchedulable = selected.filter(canSchedule);
+  const selNeedDraft = selected.filter((c) => kindOf.get(c.id) === "follow_up" && c.email && !pendingFollowUpDraft(c));
+  const selRedraft = withDraft.filter((c) => c.gmailSchedule?.state !== "scheduled");
+  const selNotInGmail = selected.filter((c) => c.status === "drafted" && c.draft && !c.draft.gmailDraftId);
+  const selWaiting = selected.filter((c) => c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "failed");
 
   return (
     <div className="space-y-4">
@@ -667,17 +691,36 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
           <span className="text-[13px] font-medium">{selected.length} selected</span>
           <span className="hidden text-[12px] text-muted sm:inline">List buttons use only these.</span>
           <div className="flex-1" />
-          {selected.some((c) => c.serverSend || sendableDraft(c)) && (
-            <Button size="sm" variant="brass" icon={<Clock className="size-3.5" />} onClick={() => setBatch(selected)}>
-              Schedule / change day…
+          {selNeedDraft.length > 0 ? (
+            <Button size="sm" variant="brass" icon={<CalendarClock className="size-3.5" />} onClick={() => draftThenPick([...selNeedDraft, ...selSchedulable.filter((c) => !selNeedDraft.includes(c))])} title="Draft the follow-ups that need one, then pick the day and time for all of them">
+              Draft &amp; schedule {selNeedDraft.length + selSchedulable.filter((c) => !selNeedDraft.includes(c)).length}…
+            </Button>
+          ) : (
+            selSchedulable.length > 0 && (
+              <Button size="sm" variant="brass" icon={<CalendarClock className="size-3.5" />} onClick={() => setBatch(selSchedulable)} title="Today, any day, a time range, or each one by hand">
+                Schedule {selSchedulable.length}…
+              </Button>
+            )
+          )}
+          {selRedraft.length > 0 && (
+            <Button size="sm" icon={<RefreshCw className="size-3.5" />} onClick={() => void redraft(selRedraft)} title="Write them again from your template (AI blanks refilled); Gmail drafts are updated in place and keep their times">
+              Redraft {selRedraft.length}
             </Button>
           )}
-          <Button size="sm" onClick={() => selected.forEach((c) => act.snooze(c, 3))} icon={<Clock className="size-3.5" />}>
-            Snooze 3 days
-          </Button>
           <Menu
             label="More for the selected"
             items={[
+              selNeedDraft.length > 0 && { label: `Draft ${selNeedDraft.length} follow-up${selNeedDraft.length === 1 ? "" : "s"} only`, hint: "Into each original Gmail thread, at your next send slots", icon: <MailPlus />, onClick: () => void draftAll(selNeedDraft) },
+              selNotInGmail.length > 0 && { label: `Put ${selNotInGmail.length} draft${selNotInGmail.length === 1 ? "" : "s"} in Gmail`, hint: "Creates the Gmail drafts (resume attached)", icon: <MailPlus />, onClick: () => void putInGmail(selNotInGmail) },
+              selSchedulable.length > 0 && selNeedDraft.length > 0 && { label: `Schedule the ${selSchedulable.length} already drafted…`, icon: <CalendarClock />, onClick: () => setBatch(selSchedulable) },
+              { label: "Mark as sent", hint: "You sent them yourself (first email → Sent, follow-up → Followed up)", icon: <Check />, onClick: () => markSentMany(selected) },
+              { label: "Mark replied", hint: "They wrote back: no more follow-ups", icon: <MessageSquare />, onClick: () => (store().setStatus(selected.map((c) => c.id), "replied"), toast.ok(`${selected.length} marked replied.`)) },
+              "divider",
+              { label: "Snooze 1 day", icon: <Clock />, onClick: () => snoozeMany(selected, 1) },
+              { label: "Snooze 3 days", icon: <Clock />, onClick: () => snoozeMany(selected, 3) },
+              { label: "Snooze a week", icon: <Clock />, onClick: () => snoozeMany(selected, 7) },
+              "divider",
+              selWaiting.length > 0 && { label: `Take ${selWaiting.length} off "To schedule in Gmail"`, hint: "The drafts stay in Gmail", icon: <X />, onClick: () => (removeFromHandoff(selWaiting.map((c) => c.id)), toast.ok(`${selWaiting.length} off the list. The drafts stay in Gmail.`)) },
               selected.some((c) => c.serverSend) && { label: "Cancel scheduled sends", hint: "The drafts stay in Gmail", icon: <X />, onClick: () => void cancelSends(selected) },
               withDraft.length > 0 && { label: `Discard ${withDraft.length} draft${withDraft.length === 1 ? "" : "s"}`, hint: "Deleted in Gmail too; first emails go back to not contacted", icon: <Trash2 />, onClick: () => void discardDrafts(withDraft) },
               { label: "Stop following up", hint: "Mark them Moved on: no more follow-ups (kept in your sheet)", icon: <UserX />, onClick: () => (stopFollowingUp(selected), setSel(new Set())) },
@@ -774,12 +817,14 @@ function DueList({ onOpen, onSync, syncing, onAuto, initialView = "due", bank, o
             <ListTable head={[selectAll(drafted), "Contact", "Next step", "Drafted", ""]}>{drafted.map(row)}</ListTable>
           ))}
 
-        {shownView === "scheduled" && <HandoffPanel onExtension={scheduleInGmail} busy={busy === "handoff"} />}
+        {shownView === "scheduled" && <HandoffPanel onExtension={scheduleInGmail} busy={busy === "handoff"} onRetime={(ids) => setBatch(contacts.filter((c) => ids.includes(c.id)))} />}
         {shownView === "scheduled" &&
           (sRows.length === 0 ? (
-            <Empty icon={<Clock className="size-6" />} title="Nothing scheduled">
-              Emails queued with Coverage or Gmail&apos;s Schedule send show up here.
-            </Empty>
+            !handoffItems(contacts).length && (
+              <Empty icon={<Clock className="size-6" />} title="Nothing scheduled">
+                Emails queued with Coverage or Gmail&apos;s Schedule send show up here.
+              </Empty>
+            )
           ) : (
             <ListTable head={[selectAll(scheduled), "Contact", "Email", "Sends", ""]}>
               {sRows.map((r) =>

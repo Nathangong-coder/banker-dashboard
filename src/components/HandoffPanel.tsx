@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Bot, CalendarClock, Check, ExternalLink, X } from "lucide-react";
+import { Bot, CalendarClock, Check, Clock, ExternalLink, Pencil, X } from "lucide-react";
 import Link from "@/components/Link";
 import { Badge, Button, toast } from "@/components/ui";
 import { useStore } from "@/lib/store";
@@ -18,7 +18,8 @@ import { EditContactButton } from "@/components/EditContact";
  */
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-export function HandoffPanel({ onExtension, busy }: { onExtension?: () => void; busy?: boolean }) {
+/** `onRetime` (Cold outreach): opens the Schedule dialog for these people, so a waiting email's time can be changed. */
+export function HandoffPanel({ onExtension, busy, onRetime }: { onExtension?: () => void; busy?: boolean; onRetime?: (ids: string[]) => void }) {
   const contacts = useStore((s) => s.contacts);
   const waiting = useMemo(() => handoffItems(contacts), [contacts]);
   const [now] = useState(() => Date.now());
@@ -46,6 +47,11 @@ export function HandoffPanel({ onExtension, busy }: { onExtension?: () => void; 
           <Button size="sm" variant="ghost" icon={<Bot className="size-3.5" />} onClick={() => setShowHow((v) => !v)} aria-expanded={showHow}>
             With Claude
           </Button>
+          {onRetime && waiting.length > 0 && (
+            <Button size="sm" variant="ghost" icon={<Clock className="size-3.5" />} onClick={() => onRetime(waiting.map((w) => w.id))} title="Today, another day, a new time, or each one by hand">
+              Change times…
+            </Button>
+          )}
           {onExtension && waiting.length > 0 && (
             <Button size="sm" variant="primary" loading={busy} icon={<CalendarClock className="size-3.5" />} onClick={onExtension} title="The Coverage extension opens each draft in your Gmail tab and uses Schedule send at its time. You can watch it; it never presses Send.">
               Schedule {waiting.length} in Gmail
@@ -79,7 +85,13 @@ export function HandoffPanel({ onExtension, busy }: { onExtension?: () => void; 
               </Link><EditContactButton id={w.id} name={w.name} className="ml-0.5 align-middle" /></>
               <span className="text-muted"> · {w.step === 0 ? "First email" : w.step === -1 ? "Check-in" : `Follow-up #${w.step}`}</span>
             </span>
-            <span className="num whitespace-nowrap text-ink-2">{when(w.at)}</span>
+            {onRetime ? (
+              <button type="button" className="num inline-flex items-center gap-1 rounded px-1 whitespace-nowrap text-ink-2 hover:bg-hover" title="Change this one's time" onClick={() => onRetime([w.id])}>
+                {when(w.at)} <Pencil className="size-3 text-muted" aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="num whitespace-nowrap text-ink-2">{when(w.at)}</span>
+            )}
             <a href={gmailDraftUrl(w.messageId)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-brass-ink hover:underline">
               <ExternalLink className="size-3.5" aria-hidden="true" /> Open draft
             </a>

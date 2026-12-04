@@ -327,6 +327,22 @@ ${ENDING}`) && !HOLIDAY_TEMPLATE.attachResume && !signOffIssues(b, settings.prof
     ["Batch: too many for the window → warned, day kept", [...late.values()].some((p) => p.warn?.includes("too many")) && [...late].every(([id, p]) => dayIn(p.at, tz(id)) === "Thu")],
     ["Batch: a day outside Tue–Thu is allowed but warned", !!friday.get("m0")!.warn?.includes("outside your usual days")],
   );
+  // Same day (owner, 2026-12-03): Thursday 2 PM PT, the 9–11 window has passed everywhere.
+  const thuAfternoon = zonedDate(2026, 10, 15, 14, 0, "America/Los_Angeles");
+  const today = planBatch(mix.slice(0, 6), { day: { mode: "date", date: "2026-10-15" }, time: { mode: "spread", start: 9 * 60, end: 11 * 60 }, basis: "recipient", gap: 4 }, w, new Map(), thuAfternoon);
+  const asap = planBatch(mix.slice(0, 6), { day: { mode: "auto" }, time: { mode: "asap" }, basis: "recipient", gap: 5, randomize: true }, w, new Map(), thuAfternoon, undefined, () => 0.5);
+  const tonight = planBatch(mix.slice(0, 1), { day: { mode: "date", date: "2026-10-15" }, time: { mode: "exact", at: 23 * 60 }, basis: "mine", gap: 0 }, w, new Map(), thuAfternoon);
+  const anyDay = planBatch(mix.slice(0, 1), { day: { mode: "auto" }, time: { mode: "spread" }, basis: "recipient", gap: 4, anyDay: true }, w, new Map(), zonedDate(2026, 10, 16, 6, 0, "America/Los_Angeles"));
+  const yesterday = planBatch(mix.slice(0, 1), { day: { mode: "date", date: "2026-10-14" }, time: { mode: "exact", at: 10 * 60 }, basis: "recipient", gap: 0 }, w, new Map(), thuAfternoon);
+  const soon = thuAfternoon.getTime() + 9 * 60_000;
+  windowChecks.push(
+    ["Same day: passed times move to the next free minute today (noted, not blocked)", [...today].every(([id, p]) => dayIn(p.at, tz(id)) === "Thu" && p.at.getTime() > soon && !!p.note && !p.warn?.includes("passed"))],
+    ["Same day: moved times stay apart per zone", (() => { const ny = [...today].filter(([id]) => tz(id) === "America/New_York").map(([, p]) => p.at.getTime()).sort(); return ny.every((t, i) => !i || t - ny[i - 1] >= 4 * 60_000); })()],
+    ["ASAP: every send today, ≥10 min from now, off round minutes", [...asap].every(([id, p]) => dayIn(p.at, tz(id)) === "Thu" && p.at.getTime() > soon && p.at.getUTCMinutes() % 5 !== 0)],
+    ["Today at 11 PM your time is allowed", !tonight.get("m0")!.warn && !tonight.get("m0")!.note && hourIn(tonight.get("m0")!.at, Intl.DateTimeFormat().resolvedOptions().timeZone) === 23],
+    ["Any day of the week: Friday instead of next Tuesday", dayIn(anyDay.get("m0")!.at, tz("m0")) === "Fri"],
+    ["A day already gone is flagged", !!yesterday.get("m0")!.warn?.includes("already passed")],
+  );
   for (const [what, ok] of windowChecks) {
     if (!ok) failed++;
     console.log(`${ok ? "ok  " : "FAIL"} ${what}`);

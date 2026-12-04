@@ -1,78 +1,125 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { CalendarClock } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CalendarClock, Pencil, RotateCcw, X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { applySchedule, notBeforeOf, sendableDraft } from "@/lib/serverSync";
-import { planBatch, windowOf, type BatchOptions } from "@/lib/sendWindow";
+import { notBeforeOf, sendableDraft } from "@/lib/serverSync";
+import { isoDayIn, planBatch, windowOf, daysLabel, type BatchOptions, type BatchPlan } from "@/lib/sendWindow";
+import { scheduleAtTimes, sendModeOf } from "@/lib/outreachRun";
 import { tzLabel } from "@/lib/availability";
 import type { Contact } from "@/lib/types";
-import { Button, Field, Input, Select, toast } from "./ui";
+import { Button, Checkbox, Field, Input, Select, toast } from "./ui";
 
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const mins = (v: string) => {
   const [h, m] = v.split(":").map(Number);
   return h * 60 + (m || 0);
 };
-const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+const plusDays = (n: number) => isoDayIn(new Date(Date.now() + n * 86_400_000));
+/** A Date → the value of an <input type="datetime-local"> (your time). */
+const localValue = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+/** A repeatable random sequence (the preview mustn't reshuffle on every keystroke). */
+function seeded(seed: number) {
+  let x = seed;
+  return () => {
+    x = (x * 9301 + 0.49297) % 1;
+    return x;
+  };
+}
+
+/** Day choices: today / tomorrow / a date are all "date" in the planner. */
+type DayPick = "keep" | "today" | "tomorrow" | "date" | "auto";
+
+/** Already sent to Coverage's queue, waiting on the Gmail list, or a Gmail draft ready to go. */
+export const canSchedule = (c: Contact) => !!c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "failed" || !!sendableDraft(c);
+const currentAt = (c: Contact) => c.serverSend?.sendAt ?? (c.gmailSchedule && c.gmailSchedule.state !== "scheduled" ? c.gmailSchedule.at : undefined);
 
 /**
- * Schedule (or re-time) many emails at once with your own overrides: put them all on one day, keep each day but set the
- * time, or spread them through a time range, N minutes apart, in their time zone or yours. A day you pick is never moved
- * (unlike the automatic plan, which rolls overflow to the next allowed day); anything odd is flagged in the preview.
+ * Schedule (or re-time) many emails at once (owner, 2026-12-03: "schedule on the same day, more customization"):
+ * today, tomorrow, any date or the next send day; as soon as possible, spread through a range, or from a time; their
+ * time zone or yours; N minutes apart, random minutes if you like; and any single email's time edited by hand. Works in
+ * both send modes: Coverage's queue, or the "To schedule in Gmail" list. Nothing here is blocked by your send days or
+ * the follow-up spacing: those are flagged in the preview, and a time that has passed today moves to the next minute.
  */
 export function BatchSchedule({ contacts, onClose }: { contacts: Contact[]; onClose: () => void }) {
   const saved = useStore((s) => s.settings.sendWindow);
+  const settings = useStore((s) => s.settings);
+  const mode = sendModeOf(settings);
   const w = windowOf({ sendWindow: saved });
-  const anyQueued = contacts.some((c) => c.serverSend);
-  const [opts, setOpts] = useState<BatchOptions>({
-    day: anyQueued ? { mode: "keep" } : { mode: "auto" },
-    time: { mode: "spread", start: w.start * 60, end: w.end * 60, at: w.start * 60 },
+  const usable0 = useMemo(() => contacts.filter(canSchedule), [contacts]);
+  const inGmail = contacts.filter((c) => c.gmailSchedule?.state === "scheduled").length;
+  const unusable = contacts.length - usable0.length - inGmail;
+  const anyQueued = usable0.some((c) => currentAt(c));
+  const [dayPick, setDayPick] = useState<DayPick>(anyQueued ? "keep" : "auto");
+  const [date, setDate] = useState(plusDays(0));
+  const [opts, setOpts] = useState<Omit<BatchOptions, "day">>({
+    time: { mode: anyQueued ? "keep" : "spread", start: w.start * 60, end: w.end * 60, at: w.start * 60 },
     basis: w.basis,
     gap: 4,
+    randomize: true,
   });
-  const [date, setDate] = useState(todayIso());
+  // Your edits per email (your time), and who you took out of this batch.
+  const [overrides, setOverrides] = useState<Map<string, Date>>(new Map());
+  const [editing, setEditing] = useState<string | null>(null);
+  const [dropped, setDropped] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  // One random draw per dialog, so the preview doesn't reshuffle on every keystroke.
+  const [seed] = useState(() => Math.random());
+  // "Now", refreshed every 30 s while the dialog is open, so ASAP and moved times stay ahead of the clock.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
 
-  const usable = useMemo(() => contacts.filter((c) => c.serverSend || sendableDraft(c)), [contacts]);
-  const unusable = contacts.length - usable.length;
+  const usable = useMemo(() => usable0.filter((c) => !dropped.has(c.id)), [usable0, dropped]);
   const plan = useMemo(() => {
-    const current = new Map(usable.filter((c) => c.serverSend).map((c) => [c.id, new Date(c.serverSend!.sendAt)]));
-    const effective: BatchOptions = { ...opts, day: opts.day.mode === "date" ? { mode: "date", date } : opts.day };
-    return planBatch(usable, effective, windowOf({ sendWindow: saved }), current, new Date(), notBeforeOf);
-  }, [usable, opts, date, saved]);
+    const current = new Map(usable.flatMap((c) => (currentAt(c) ? [[c.id, new Date(currentAt(c)!)] as const] : [])));
+    const day: BatchOptions["day"] =
+      dayPick === "today" ? { mode: "date", date: plusDays(0) } : dayPick === "tomorrow" ? { mode: "date", date: plusDays(1) } : dayPick === "date" ? { mode: "date", date } : { mode: dayPick };
+    const out = planBatch(usable, { ...opts, day }, windowOf({ sendWindow: saved }), current, new Date(now), notBeforeOf, seeded(seed));
+    for (const [id, at] of overrides) if (out.has(id)) out.set(id, { ...out.get(id)!, at, warn: at.getTime() < now + 60_000 ? "that time has already passed" : undefined, note: "set by you" });
+    return out;
+  }, [usable, opts, dayPick, date, saved, overrides, seed, now]);
   const warnings = [...plan.values()].filter((p) => p.warn).length;
+  const passed = [...plan.values()].filter((p) => p.warn?.includes("already passed")).length;
   const set = (patch: Partial<BatchOptions>) => setOpts((o) => ({ ...o, ...patch }));
   const fmt = (d: Date, tz: string) => `${d.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ${tzLabel(tz, d)}`;
+  const mine = (d: Date, p: BatchPlan) => (p.tz === Intl.DateTimeFormat().resolvedOptions().timeZone ? "" : ` · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} your time`);
+  const asap = opts.time.mode === "asap";
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
         <Field label="Day">
           <div className="flex flex-wrap gap-2">
-            <Select className="min-w-0 flex-1" value={opts.day.mode} onChange={(e) => set({ day: { mode: e.target.value as BatchOptions["day"]["mode"] } })}>
+            <Select className="min-w-0 flex-1" value={asap ? "today" : dayPick} disabled={asap} onChange={(e) => setDayPick(e.target.value as DayPick)}>
               {anyQueued && <option value="keep">Keep each one&apos;s day</option>}
-              <option value="date">All on one day…</option>
-              <option value="auto">Next allowed day ({w.days.length === 3 && w.days.join() === "2,3,4" ? "Tue–Thu" : "your send days"})</option>
+              <option value="today">Today</option>
+              <option value="tomorrow">Tomorrow</option>
+              <option value="date">Pick a day…</option>
+              <option value="auto">Next send day ({opts.anyDay ? "any day" : daysLabel(w.days)})</option>
             </Select>
-            {opts.day.mode === "date" && <Input type="date" className="w-auto" value={date} min={todayIso()} onChange={(e) => setDate(e.target.value)} />}
+            {dayPick === "date" && !asap && <Input type="date" className="w-auto" value={date} min={plusDays(0)} onChange={(e) => setDate(e.target.value)} aria-label="Date" />}
           </div>
         </Field>
         <Field label="Time">
           <div className="flex flex-wrap items-center gap-2">
             <Select className="min-w-0 flex-1" value={opts.time.mode} onChange={(e) => set({ time: { ...opts.time, mode: e.target.value as BatchOptions["time"]["mode"] } })}>
               {anyQueued && <option value="keep">Keep each one&apos;s time</option>}
+              <option value="asap">As soon as possible (from 10 min)</option>
               <option value="spread">Spread between…</option>
               <option value="exact">Starting at…</option>
             </Select>
             {opts.time.mode === "spread" && (
               <>
-                <Input type="time" step={300} className="w-auto" value={hhmm(opts.time.start ?? 540)} onChange={(e) => set({ time: { ...opts.time, start: mins(e.target.value) } })} aria-label="From" />
+                <Input type="time" step={60} className="w-auto" value={hhmm(opts.time.start ?? 540)} onChange={(e) => set({ time: { ...opts.time, start: mins(e.target.value) } })} aria-label="From" />
                 <span className="text-[12px] text-muted">to</span>
-                <Input type="time" step={300} className="w-auto" value={hhmm(opts.time.end ?? 660)} onChange={(e) => set({ time: { ...opts.time, end: mins(e.target.value) } })} aria-label="To" />
+                <Input type="time" step={60} className="w-auto" value={hhmm(opts.time.end ?? 660)} onChange={(e) => set({ time: { ...opts.time, end: mins(e.target.value) } })} aria-label="To" />
               </>
             )}
-            {opts.time.mode === "exact" && <Input type="time" step={300} className="w-auto" value={hhmm(opts.time.at ?? 540)} onChange={(e) => set({ time: { ...opts.time, at: mins(e.target.value) } })} aria-label="Time" />}
+            {opts.time.mode === "exact" && <Input type="time" step={60} className="w-auto" value={hhmm(opts.time.at ?? 540)} onChange={(e) => set({ time: { ...opts.time, at: mins(e.target.value) } })} aria-label="Time" />}
           </div>
         </Field>
         <Field label="In whose time zone">
@@ -82,34 +129,85 @@ export function BatchSchedule({ contacts, onClose }: { contacts: Contact[]; onCl
           </Select>
         </Field>
         <Field label="Minutes between sends" hint="Per time zone, same day. 0 = all at once.">
-          <Input type="number" min={0} max={60} value={opts.gap} onChange={(e) => set({ gap: Math.max(0, Math.min(60, Number(e.target.value) || 0)) })} />
+          <Input type="number" min={0} max={120} value={opts.gap} onChange={(e) => set({ gap: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
         </Field>
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[12.5px] text-ink-2">
+        {(opts.time.mode === "spread" || asap) && (
+          <label className="inline-flex items-center gap-1.5">
+            <Checkbox checked={!!opts.randomize} onChange={(v) => set({ randomize: v })} /> Random minutes (never :00 / :05)
+          </label>
+        )}
+        {dayPick === "auto" && !asap && (
+          <label className="inline-flex items-center gap-1.5">
+            <Checkbox checked={!!opts.anyDay} onChange={(v) => set({ anyDay: v })} /> Any day of the week, not just {daysLabel(w.days)}
+          </label>
+        )}
       </div>
 
       <div>
-        <div className="mb-1 text-[12px] font-medium text-ink-2">
-          {usable.length} email{usable.length === 1 ? "" : "s"}
-          {warnings ? <span className="text-amber"> · {warnings} flagged</span> : null}
-          {unusable ? <span className="text-muted"> · {unusable} without a Gmail draft left out (draft them first)</span> : null}
+        <div className="mb-1 flex flex-wrap items-center gap-x-2 text-[12px] font-medium text-ink-2">
+          <span>
+            {usable.length} email{usable.length === 1 ? "" : "s"}
+            {warnings ? <span className="text-amber"> · {warnings} flagged</span> : null}
+            {unusable > 0 ? <span className="font-normal text-muted"> · {unusable} without a Gmail draft left out (draft them first)</span> : null}
+            {inGmail > 0 ? <span className="font-normal text-muted"> · {inGmail} already in Gmail&apos;s Scheduled folder (change those in Gmail)</span> : null}
+          </span>
+          {(overrides.size > 0 || dropped.size > 0) && (
+            <button type="button" className="ml-auto inline-flex items-center gap-1 font-normal text-muted hover:text-ink" onClick={() => (setOverrides(new Map()), setDropped(new Set()))}>
+              <RotateCcw className="size-3" aria-hidden="true" /> Reset edits
+            </button>
+          )}
         </div>
-        <ul className="max-h-[300px] divide-y divide-line overflow-y-auto rounded-md border border-line text-[12.5px]">
+        <ul className="max-h-[320px] divide-y divide-line overflow-y-auto rounded-md border border-line text-[12.5px]">
           {usable.map((c) => {
             const p = plan.get(c.id)!;
+            const cur = currentAt(c);
             return (
               <li key={c.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
                 <span className="min-w-[140px] flex-1">
                   {c.name} <span className="text-muted">· {c.bank}</span>
                 </span>
-                {c.serverSend && <span className="text-[11.5px] text-muted line-through">{fmt(new Date(c.serverSend.sendAt), p.tz)}</span>}
-                <span className="num font-medium">{fmt(p.at, p.tz)}</span>
-                {p.warn && <span className="w-full text-[11.5px] text-amber">⚠ {p.warn}</span>}
+                {cur && <span className="text-[11.5px] text-muted line-through">{fmt(new Date(cur), p.tz)}</span>}
+                {editing === c.id ? (
+                  <Input
+                    type="datetime-local"
+                    autoFocus
+                    className="w-auto"
+                    min={localValue(new Date(now))}
+                    defaultValue={localValue(p.at)}
+                    aria-label={`Send time for ${c.name} (your time)`}
+                    onBlur={(e) => {
+                      const d = e.target.value ? new Date(e.target.value) : null;
+                      if (d && !Number.isNaN(d.getTime())) setOverrides((m) => new Map(m).set(c.id, d));
+                      setEditing(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                      if (e.key === "Escape") setEditing(null);
+                    }}
+                  />
+                ) : (
+                  <button type="button" className="group inline-flex items-center gap-1 rounded px-1 font-medium text-ink hover:bg-hover" title="Change this one's time (your time zone)" onClick={() => setEditing(c.id)}>
+                    <span className="num">{fmt(p.at, p.tz)}</span>
+                    <span className="text-[11.5px] font-normal text-muted">{mine(p.at, p)}</span>
+                    <Pencil className="size-3 text-muted opacity-60 group-hover:opacity-100" aria-hidden="true" />
+                  </button>
+                )}
+                <button type="button" aria-label={`Leave ${c.name} out`} title="Leave out of this batch" className="grid size-6 place-items-center rounded text-muted hover:bg-hover hover:text-ink" onClick={() => setDropped((s) => new Set(s).add(c.id))}>
+                  <X className="size-3.5" />
+                </button>
+                {(p.warn || p.note) && <span className={`w-full text-[11.5px] ${p.warn ? "text-amber" : "text-muted"}`}>{p.warn ? `⚠ ${p.warn}` : p.note}</span>}
               </li>
             );
           })}
         </ul>
       </div>
 
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto text-[12px] text-muted">
+          {mode === "coverage" ? "Coverage sends each from your Gmail at its time." : "They go on “To schedule in Gmail” at these times; the extension (or you) puts them in Gmail's Schedule send."}
+        </span>
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
@@ -117,12 +215,14 @@ export function BatchSchedule({ contacts, onClose }: { contacts: Contact[]; onCl
           variant="primary"
           loading={busy}
           icon={<CalendarClock className="size-4" />}
-          disabled={!usable.length || [...plan.values()].some((p) => p.warn === "that time has already passed")}
+          disabled={!usable.length || passed > 0}
+          title={passed ? "Some times have already passed: change them or leave those people out" : undefined}
           onClick={async () => {
             setBusy(true);
             try {
-              const r = await applySchedule(new Map([...plan].map(([id, p]) => [id, p.at])));
-              toast.ok(`Scheduled ${r.n} email${r.n === 1 ? "" : "s"}.${r.skipped.length ? ` Left out: ${r.skipped.slice(0, 4).join(", ")}${r.skipped.length > 4 ? "…" : ""}.` : ""}`);
+              const r = await scheduleAtTimes(new Map([...plan].map(([id, p]) => [id, p.at])));
+              if (r.n) toast.ok(`Scheduled ${r.n} email${r.n === 1 ? "" : "s"}.${r.note ? ` ${r.note}` : ""}`);
+              if (r.skipped.length) toast.info(`Left out: ${r.skipped.slice(0, 4).join(", ")}${r.skipped.length > 4 ? ` (+${r.skipped.length - 4} more)` : ""}.`);
               onClose();
             } catch (e) {
               toast.err((e as Error).message);

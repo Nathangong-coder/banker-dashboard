@@ -212,21 +212,43 @@ export function nextSendSlot(c: Pick<Contact, "id" | "region" | "location">, w: 
 /* ---------------- batch scheduling with overrides ---------------- */
 
 export interface BatchOptions {
-  /** keep = each email's current day; date = everyone on this date; auto = the next allowed day in your window. */
+  /** keep = each email's current day; date = everyone on this date (today included); auto = the next allowed day in your window. */
   day: { mode: "keep" | "date" | "auto"; date?: string };
-  /** keep = each email's current time of day; spread = from `start` to `end`, `gap` minutes apart; exact = everyone at `at` (+gap each). */
-  time: { mode: "keep" | "spread" | "exact"; start?: number; end?: number; at?: number };
+  /**
+   * keep = each email's current time of day; spread = from `start` to `end`, `gap` minutes apart; exact = everyone at
+   * `at` (+gap each); asap = starting 10 minutes from now, `gap` minutes apart (the day is today).
+   */
+  time: { mode: "keep" | "spread" | "exact" | "asap"; start?: number; end?: number; at?: number };
   basis: "recipient" | "mine";
   /** Minutes between sends in the same zone on the same day (0 = all at once). */
   gap: number;
+  /** Spread / ASAP: a random minute inside each gap, never on a round :00 / :05 (round times look scheduled). */
+  randomize?: boolean;
+  /** Next allowed day: any day of the week, not just your send days (owner, 2026-12-03: "schedule on the same day"). */
+  anyDay?: boolean;
 }
 
 export interface BatchPlan {
   at: Date;
   /** Their zone (or yours) for display. */
   tz: string;
+  /** Something to check (outside your days, too soon after the last email, past the window): shown, never blocking. */
   warn?: string;
+  /** A time that had already passed and was moved to the next free minute today. */
+  note?: string;
 }
+
+/** Sends never leave sooner than this after you press Schedule (Gmail and the extension need a moment). */
+export const ASAP_LEAD_MIN = 10;
+
+/** "2026-12-03" for an instant in a zone (your own zone by default). */
+export function isoDayIn(at: Date, tz = myTz()) {
+  const p = partsIn(at, tz);
+  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}
+
+/** Not a multiple of 5 minutes (round times look scheduled). */
+const offRound = (t: number) => (new Date(t).getUTCMinutes() % 5 === 0 ? t + MINUTE : t);
 
 const ymdOf = (d: Date, tz: string) => {
   const p = partsIn(d, tz);
@@ -245,27 +267,48 @@ export function planBatch<C extends Pick<Contact, "id" | "region" | "location">>
   current: Map<string, Date>,
   now = new Date(),
   notBefore?: (c: C) => Date | undefined,
+  random: () => number = Math.random,
 ): Map<string, BatchPlan> {
   const mine = myTz();
   const out = new Map<string, BatchPlan>();
-  const autoPlan = opts.day.mode === "auto" ? planSends(people, { ...w, basis: opts.basis }, { now, jitter: () => 0, notBefore }) : new Map<string, Date>();
+  const win: SendWindow = { ...w, basis: opts.basis, days: opts.anyDay ? [0, 1, 2, 3, 4, 5, 6] : w.days };
+  const autoPlan = opts.day.mode === "auto" ? planSends(people, win, { now, jitter: () => 0, notBefore }) : new Map<string, Date>();
   const counts = new Map<string, number>();
+  const gapMs = Math.max(0, opts.gap) * MINUTE;
+  // A random minute inside each gap, off the round ones (randomize), else exactly on the step.
+  const wobble = (t: number) => (opts.randomize ? offRound(t + Math.floor(random() * Math.max(1, opts.gap)) * MINUTE) : t);
+  // Moved / ASAP times, per zone: never two in the same minute.
+  const soonest = now.getTime() + ASAP_LEAD_MIN * MINUTE;
+  const nextFree = new Map<string, number>();
+  const asapSlot = (tz: string) => {
+    const t = Math.max(nextFree.get(tz) ?? 0, Math.ceil(soonest / MINUTE) * MINUTE);
+    nextFree.set(tz, t + Math.max(gapMs, MINUTE));
+    return wobble(t);
+  };
   for (const c of people) {
     const tz = opts.basis === "recipient" ? recipientTz(c) : mine;
     const cur = current.get(c.id);
+    let warn: string | undefined;
+    let note: string | undefined;
+    if (opts.time.mode === "asap") {
+      const at = new Date(asapSlot(tz));
+      const nb = notBefore?.(c);
+      if (nb && dayNum(at, tz) < dayNum(nb, tz)) warn = tooSoonText(at, nb, tz);
+      out.set(c.id, { at, tz, warn });
+      continue;
+    }
     // The day.
     let day: { y: number; m: number; d: number };
     if (opts.day.mode === "date" && opts.day.date) {
       const [y, m, d] = opts.day.date.split("-").map(Number);
       day = { y, m, d };
     } else if (opts.day.mode === "keep" && cur) day = ymdOf(cur, tz);
-    else day = ymdOf(autoPlan.get(c.id) ?? planSends([c], { ...w, basis: opts.basis }, { now, jitter: () => 0, notBefore }).get(c.id) ?? now, tz);
+    else day = ymdOf(autoPlan.get(c.id) ?? planSends([c], win, { now, jitter: () => 0, notBefore }).get(c.id) ?? now, tz);
     // The time.
     const key = `${tz}|${day.y}-${day.m}-${day.d}`;
     const i = counts.get(key) ?? 0;
     counts.set(key, i + 1);
     let minutes: number;
-    let warn: string | undefined;
     if (opts.time.mode === "keep" && cur) {
       const t = ymdOf(cur, tz);
       minutes = t.h * 60 + t.min;
@@ -277,16 +320,27 @@ export function planBatch<C extends Pick<Contact, "id" | "region" | "location">>
       minutes = start + i * opts.gap;
       if (minutes >= end) warn = `past ${Math.floor(end / 60) % 12 || 12}${end % 60 ? `:${String(end % 60).padStart(2, "0")}` : ""}${end < 720 ? " AM" : " PM"} (too many for the window at this spacing)`;
     }
-    const at = zonedDate(day.y, day.m, day.d, Math.floor(minutes / 60), minutes % 60, tz);
-    if (at.getTime() < now.getTime() + 5 * 60_000) warn = "that time has already passed";
+    let at = zonedDate(day.y, day.m, day.d, Math.floor(minutes / 60), minutes % 60, tz);
+    if (opts.time.mode !== "keep" && opts.time.mode !== "exact") at = new Date(wobble(at.getTime()));
+    // Already passed: today moves to the next free minute; an earlier day can't be used.
+    if (at.getTime() < now.getTime() + 5 * MINUTE) {
+      if (dayNum(at, tz) >= dayNum(now, tz)) {
+        const was = at.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+        at = new Date(asapSlot(tz));
+        note = `${was} had passed: moved to the next free minute`;
+        warn = undefined;
+      } else warn = "that day has already passed";
+    }
     const wd = ymdOf(at, tz).wd;
     if (!warn && opts.day.mode !== "auto" && !w.days.includes(wd)) warn = `${WD[wd]} is outside your usual days (${daysLabel(w.days)})`;
     const nb = notBefore?.(c);
-    if (!warn && nb && dayNum(at, tz) < dayNum(nb, tz)) {
-      const early = Math.max(1, Math.ceil((nb.getTime() - at.getTime()) / 86_400_000));
-      warn = `too soon: ${early} day${early > 1 ? "s" : ""} before the follow-up spacing allows (due ${nb.toLocaleDateString("en-US", { timeZone: tz, weekday: "short", month: "numeric", day: "numeric" })})`;
-    }
-    out.set(c.id, { at, tz, warn });
+    if (!warn && nb && dayNum(at, tz) < dayNum(nb, tz)) warn = tooSoonText(at, nb, tz);
+    out.set(c.id, { at, tz, warn, note });
   }
   return out;
+}
+
+function tooSoonText(at: Date, nb: Date, tz: string) {
+  const early = Math.max(1, daysBetween(dayNum(at, tz), dayNum(nb, tz)));
+  return `too soon: ${early} day${early > 1 ? "s" : ""} before the follow-up spacing allows (due ${nb.toLocaleDateString("en-US", { timeZone: tz, weekday: "short", month: "numeric", day: "numeric" })})`;
 }

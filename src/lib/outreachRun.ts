@@ -16,8 +16,8 @@ import { normalizeBody, normalizeSubject, withSignature } from "./emailFormat";
 import { ORIGINAL_BASE } from "./defaults";
 import { aiReady, googleClientId } from "./keys";
 import { addSmartMention } from "./mentionDrafts";
-import { gmailScheduledOverlap, queueSends, sendableDraft, syncServer } from "./serverSync";
-import { addToHandoff } from "./handoffActions";
+import { applySchedule, gmailScheduledOverlap, queueSends, sendableDraft, syncServer } from "./serverSync";
+import { addToHandoff, listDraftsAt } from "./handoffActions";
 import { useExtension } from "./applyBridge";
 
 /**
@@ -237,6 +237,121 @@ export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: 
     note = await runGmailSchedule().catch((e) => `Couldn't schedule them in Gmail: ${(e as Error).message}`);
   }
   return { n, mode, overlap, why, note };
+}
+
+/**
+ * Schedule at times you picked (the Schedule dialog on Cold outreach; owner, 2026-12-03: "schedule on the same day,
+ * more customization"). Anything Coverage already queued is re-timed in Coverage's queue; the rest follows your send
+ * mode: Coverage's queue, or the "To schedule in Gmail" list (and Gmail itself right away when the extension's Gmail
+ * scheduling is on). VP+ without a tie and anyone already in Gmail's Scheduled folder are left out, with why.
+ */
+export async function scheduleAtTimes(times: Map<string, Date>): Promise<{ n: number; skipped: string[]; note?: string }> {
+  const s = useStore.getState();
+  const people = s.contacts.filter((c) => times.has(c.id));
+  const mode = sendModeOf(s.settings);
+  const skipped: string[] = [];
+  const allowed = people.filter((c) => {
+    const blocked = seniorBlocked(c, s.settings) && !c.serverSend;
+    if (blocked) skipped.push(`${c.name} (VP+ without a shared tie: "Email them anyway" on their page)`);
+    return !blocked;
+  });
+  const viaCoverage = allowed.filter((c) => c.serverSend || mode === "coverage");
+  const viaGmail = allowed.filter((c) => !c.serverSend && mode === "gmail");
+  let n = 0;
+  if (viaCoverage.length) {
+    const r = await applySchedule(new Map(viaCoverage.map((c) => [c.id, times.get(c.id)!])));
+    n += r.n;
+    skipped.push(...r.skipped);
+  }
+  let note: string | undefined;
+  if (viaGmail.length) {
+    // Already sitting in Gmail's Scheduled folder (scheduled there by hand): never a second one.
+    const inGmail = await gmailScheduledOverlap(viaGmail.filter((c) => c.gmailSchedule?.state !== "scheduled")).catch(() => new Map<string, string>());
+    for (const c of viaGmail) if (inGmail.has(c.id)) skipped.push(`${c.name} (already in Gmail's Scheduled folder)`);
+    const r = await listDraftsAt(
+      viaGmail.filter((c) => !inGmail.has(c.id)),
+      times,
+    );
+    n += r.n;
+    skipped.push(...r.skipped);
+    if (r.n && useExtension.getState().features.gmailSchedule) {
+      const { runGmailSchedule } = await import("./gmailScheduleRun");
+      note = await runGmailSchedule().catch((e) => `On your list, but the extension couldn't schedule them in Gmail: ${(e as Error).message}`);
+    } else if (r.n) note = `${r.n} on "To schedule in Gmail" at the times you picked. Press "Schedule ${r.n} in Gmail" under Scheduled (or turn on the extension's Gmail scheduling to have it done right away).`;
+  }
+  return { n, skipped, note };
+}
+
+/**
+ * Write the email again from your template (and AI blanks), in place (owner, 2026-12-03: "bulk draft / re-draft"):
+ * a follow-up is rewritten into the same Gmail draft in their thread, a first email gets a fresh draft (Email lab arms
+ * re-picked) and its Gmail draft is updated. A time already picked stays; the "To schedule in Gmail" entry points at the
+ * new message. Emails already in Gmail's Scheduled folder can't be changed from here (Gmail has no API for it).
+ */
+export async function redraftEmails(ids: string[], opts: { allowSenior?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<{ ok: string[]; info: string[]; err: string[]; needs: Needs[] }> {
+  const out = { ok: [] as string[], info: [] as string[], err: [] as string[], needs: [] as Needs[] };
+  const st = useStore.getState();
+  const now = Date.now();
+  const people = st.contacts.filter((c) => ids.includes(c.id));
+  const locked = people.filter((c) => c.gmailSchedule?.state === "scheduled" || (!c.serverSend && c.scheduledAt && Date.parse(c.scheduledAt) > now));
+  if (locked.length) out.info.push(`Left alone (already in Gmail's Scheduled folder, edit them in Gmail): ${few(locked)}.`);
+  const open = people.filter((c) => !locked.includes(c));
+  const followUps = open.filter((c) => (c.status === "sent" || c.status === "followed_up") && c.email);
+  const firsts = open.filter((c) => !c.sentAt && (c.status === "new" || c.status === "drafted"));
+  const other = open.length - followUps.length - firsts.length;
+  if (other) out.info.push(`${other} skipped: nothing to draft (replied, moved on, or no email address).`);
+  const total = followUps.length + firsts.length;
+  let done = 0;
+  const tick = () => opts.onProgress?.(++done, total);
+  let fuDone = 0;
+  const { draftFollowUp } = await import("./followUpDraft");
+  for (const c of followUps) {
+    try {
+      if (seniorBlocked(c, st.settings, opts.allowSenior)) throw new Error("VP or above without a shared tie");
+      await draftFollowUp(useStore.getState().contacts.find((x) => x.id === c.id) ?? c, { mailtoFallback: false });
+      fuDone++;
+    } catch (e) {
+      const msg = (e as Error).message;
+      out.err.push(`${c.name}: ${msg}`);
+      // No template / Gmail / expired session: the rest would fail the same way.
+      if (/template|connect gmail|session expired/i.test(msg)) break;
+    }
+    tick();
+  }
+  if (fuDone) out.ok.push(`Redrafted ${fuDone} follow-up${fuDone > 1 ? "s" : ""} in their Gmail threads.`);
+  if (firsts.length) {
+    const d = await draftFirstEmails(
+      firsts.map((c) => c.id),
+      { allowSenior: opts.allowSenior, onProgress: (x) => opts.onProgress?.(done + x, total) },
+    );
+    if (d.needs.length) return { ...out, needs: d.needs };
+    const notes = draftNotes(d);
+    out.err.push(...notes.err);
+    out.info.push(...notes.info);
+    if (d.drafted.length) {
+      const g = await gmailDrafts(d.drafted.map((c) => c.id), { allowSenior: opts.allowSenior });
+      out.err.push(...gmailNotes(g).err);
+      if (g.ok.length) out.ok.push(`Redrafted ${g.ok.length} first email${g.ok.length > 1 ? "s" : ""}; the Gmail draft${g.ok.length > 1 ? "s were" : " was"} updated.`);
+    }
+  }
+  // Point waiting hand-offs and Coverage's queue at the rewritten draft (Gmail gives an updated draft a new message id).
+  const after = useStore.getState().contacts.filter((c) => ids.includes(c.id) && !locked.includes(c));
+  const patches: { id: string; patch: Partial<Contact> }[] = [];
+  for (const c of after) {
+    const d = sendableDraft(c);
+    if (!d) continue;
+    const fu = pendingFollowUpDraft(c);
+    const patch: Partial<Contact> = {};
+    if (c.gmailSchedule && (c.gmailSchedule.state === "waiting" || c.gmailSchedule.state === "failed"))
+      patch.gmailSchedule = { ...c.gmailSchedule, draftId: d.draftId, messageId: fu?.messageId ?? c.gmailSchedule.messageId, threadId: undefined, state: "waiting", error: undefined, updatedAt: new Date().toISOString() };
+    if (c.serverSend && c.serverSend.draftId !== d.draftId) patch.serverSend = { ...c.serverSend, draftId: d.draftId };
+    if (Object.keys(patch).length) patches.push({ id: c.id, patch });
+  }
+  if (patches.length) {
+    useStore.getState().updateContacts(patches);
+    await syncServer().catch(() => undefined);
+  }
+  return out;
 }
 
 /**

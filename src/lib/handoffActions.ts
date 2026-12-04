@@ -15,6 +15,11 @@ import type { Contact, GmailSchedule } from "./types";
  * Coverage to send, or with no Gmail draft, is left out. Returns how many were added.
  */
 export async function addToHandoff(people: Contact[], opts: { checkIn?: boolean } = {}): Promise<number> {
+  return listDrafts(await handoffDrafts(people, opts), opts);
+}
+
+/** The Gmail draft each person would be scheduled from (follow-up in their thread, else the first email). */
+export async function handoffDrafts(people: Contact[], opts: { checkIn?: boolean } = {}): Promise<ListDraft[]> {
   const st = useStore.getState();
   const clientId = googleClientId(st.settings);
   const ready: { c: Contact; draftId: string; messageId?: string; subject: string; step: number }[] = [];
@@ -22,15 +27,47 @@ export async function addToHandoff(people: Contact[], opts: { checkIn?: boolean 
     if (c.serverSend || c.gmailSchedule?.state === "scheduled") continue;
     const fu = pendingFollowUpDraft(c);
     // A reply in their thread: its subject is "Re: …", so only the recipient is checked before scheduling.
-    if (fu) ready.push({ c, draftId: fu.gmailDraftId, messageId: fu.messageId, subject: "", step: opts.checkIn ? -1 : fu.step });
+    if (fu) ready.push({ c, draftId: fu.gmailDraftId, messageId: fu.messageId, subject: "", step: opts.checkIn || c.gmailSchedule?.step === -1 ? -1 : fu.step });
     else if (c.status === "drafted" && c.draft?.gmailDraftId && !c.sentAt) ready.push({ c, draftId: c.draft.gmailDraftId, subject: c.draft.subject, step: 0 });
   }
   // First-email drafts don't keep their message id: ask Gmail (the draft link needs it).
   for (const r of ready) if (!r.messageId && clientId) r.messageId = (await draftMessageId(clientId, r.draftId).catch(() => null)) ?? undefined;
-  return listDrafts(
-    ready.filter((r): r is ListDraft => !!r.messageId),
-    opts,
-  );
+  return ready.filter((r): r is ListDraft => !!r.messageId);
+}
+
+/**
+ * Put these people on the "to schedule in Gmail" list at the times YOU picked (Cold outreach's Schedule dialog: today,
+ * any day, any time; owner, 2026-12-03). Someone already waiting keeps their draft and just gets the new time.
+ * Returns who was listed and who wasn't (with why).
+ */
+export async function listDraftsAt(people: Contact[], times: Map<string, Date>): Promise<{ n: number; skipped: string[] }> {
+  const skipped: string[] = [];
+  const fresh = await handoffDrafts(people.filter((c) => times.has(c.id)));
+  const byId = new Map(fresh.map((r) => [r.c.id, r]));
+  const stamp = new Date().toISOString();
+  const patches: { id: string; patch: Partial<Contact> }[] = [];
+  for (const c of people) {
+    const at = times.get(c.id);
+    if (!at) continue;
+    if (c.gmailSchedule?.state === "scheduled") {
+      skipped.push(`${c.name} (already in Gmail's Scheduled folder: change it there)`);
+      continue;
+    }
+    const r = byId.get(c.id);
+    const g: GmailSchedule | undefined = r
+      ? { draftId: r.draftId, messageId: r.messageId, subject: r.subject, step: r.step, threadId: c.gmailSchedule?.draftId === r.draftId ? c.gmailSchedule.threadId : undefined, at: at.toISOString(), state: "waiting", updatedAt: stamp }
+      : c.gmailSchedule && { ...c.gmailSchedule, at: at.toISOString(), state: "waiting", error: undefined, updatedAt: stamp };
+    if (!g) {
+      skipped.push(`${c.name} (no Gmail draft yet)`);
+      continue;
+    }
+    patches.push({ id: c.id, patch: { gmailSchedule: g } });
+  }
+  if (patches.length) {
+    useStore.getState().updateContacts(patches);
+    await syncServer().catch(() => undefined);
+  }
+  return { n: patches.length, skipped };
 }
 
 export type ListDraft = { c: Contact; draftId: string; messageId: string; subject: string; step: number };

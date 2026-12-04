@@ -553,6 +553,27 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   contradicted, team guessed, email looks like someone else's, status vs Gmail) with inline office / team / title /
   status / email edits; chats one source supports (yes / no), calendar matches (Not them).
 
+## Cold outreach: same-day scheduling, bulk draft / redraft (owner, 2026-12-03; `check:outreach`)
+
+- **Schedule dialog** (`components/BatchSchedule.tsx`, both send modes): Day = keep / Today / Tomorrow / pick a day /
+  next send day (+ "any day of the week" = `BatchOptions.anyDay`); Time = keep / As soon as possible (`asap`, from
+  `ASAP_LEAD_MIN` = 10 min) / spread / starting at; `randomize` = a random minute inside each gap, never :00 / :05.
+  A time that already passed TODAY moves to the next free minute (`BatchPlan.note`), only an earlier day blocks.
+  Each row's time can be edited by hand (your time, "set by you") or the row left out. Send days and follow-up
+  spacing are flagged, never enforced. Apply = `outreachRun.ts#scheduleAtTimes`: anything in Coverage's queue is
+  re-timed there (`applySchedule`), the rest follows `sendModeOf`: Coverage's queue, or `handoffActions.ts#listDraftsAt`
+  (the "To schedule in Gmail" list at YOUR times, the extension runs right away when its Gmail scheduling is on).
+  Before this the dialog always queued Coverage sends, even in Gmail mode, and Gmail mode had no time picker at all.
+- **Where it opens:** Due "Draft & schedule…" (both modes; "Draft only" in Gmail mode) and each follow-up row;
+  Drafted "Schedule…" (list + row); Scheduled "Change day / time…" and the To schedule in Gmail rows (`HandoffPanel`
+  `onRetime`: Change times…, click a time); the selection bar.
+- **Selection bar:** Draft & schedule N… / Schedule N…, Redraft N, ⋯ = draft follow-ups only, put drafts in Gmail,
+  mark sent / replied, snooze 1 / 3 / 7 days, take off the Gmail list, cancel sends, discard, stop, delete.
+  **Redraft** = `outreachRun.ts#redraftEmails`: follow-ups through `draftFollowUp` (same Gmail draft in the thread),
+  first emails through `draftFirstEmails` + `gmailDrafts` (draft updated in place); waiting hand-offs keep their time
+  and get the new message id (`threadId` cleared so `gmailScheduleRun#prepare` re-reads it). Emails already in
+  Gmail's Scheduled folder are left alone (no API to edit them).
+
 ## Follow-ups overviews + scheduling in Gmail (owner, 2026-11-23; spec + plan in docs/superpowers, `check:followups`)
 
 - **Why:** Follow-ups couldn't be checked by hand (no Gmail links), "74 outstanding" had no breakdown, Replied
