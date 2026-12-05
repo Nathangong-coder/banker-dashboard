@@ -6,6 +6,7 @@ import { useStore } from "@/lib/store";
 import { ACTION, DEFAULT_LABELS, STATE, type LabelChange } from "@/lib/gmailLabels";
 import { applyLabels, previewLabels, undoLabels } from "@/lib/gmailLabelsRun";
 import { Button, Card, CardHeader, Checkbox, Empty, PageHeader, Progress, toast } from "@/components/ui";
+import { OutreachBatches } from "@/components/OutreachBatches";
 
 const Chip = ({ children, tone }: { children: string; tone: "add" | "remove" }) => (
   <span className={tone === "add" ? "mr-1 inline-block rounded bg-green-soft px-1.5 text-[11.5px] text-green" : "mr-1 inline-block rounded bg-red-soft px-1.5 text-[11.5px] text-red line-through"}>
@@ -92,7 +93,7 @@ export default function LabelsPage() {
                 <li key={list[0].contactId} className="px-4 py-2.5">
                   <div className="text-[13px] font-semibold text-ink">{list[0].name}</div>
                   {list.map((ch) => (
-                    <div key={ch.draftId ?? ch.threadId} className="mt-1 text-[12px]">
+                    <div key={ch.draftId ?? ch.messageId ?? ch.threadId} className="mt-1 text-[12px]">
                       <span className="mr-2 text-muted">
                         {ch.draftId ? "Draft: " : ""}
                         {ch.subject || "(no subject)"}
@@ -108,6 +109,7 @@ export default function LabelsPage() {
           )}
         </Card>
         <div className="grid content-start gap-3">
+          <OutreachBatches />
           <Card>
             <CardHeader title="Which labels" />
             <div className="grid gap-3 px-4 pb-4 text-[13px]">
@@ -115,8 +117,10 @@ export default function LabelsPage() {
               <p className="-mt-2 ml-6 text-[12px] text-muted">
                 One of {Object.values(STATE).join(", ")}. The old one comes off when it changes.
               </p>
+              <label className="flex items-center gap-2 font-medium text-ink"><Checkbox checked={rules.bank !== false} onChange={(v) => set({ bank: v })} label="Bank, on every email with it" />Bank, on every email with it</label>
+              <p className="-mt-2 ml-6 text-[12px] text-muted">IB/Bank/Evercore on bankers&apos; threads and drafts and on your application emails, so a bank&apos;s page opens all of it in Gmail. Only ever added.</p>
               <label className="flex items-center gap-2 font-medium text-ink"><Checkbox checked={rules.office} onChange={(v) => set({ office: v })} label="Office, bank and group" />Office, bank and group</label>
-              <p className="-mt-2 ml-6 text-[12px] text-muted">IB/SF, IB/SF/Bank/Evercore, IB/SF/Group/Tech. Uses your existing bank labels (e.g. Houlihan) when they match. Only ever added.</p>
+              <p className="-mt-2 ml-6 text-[12px] text-muted">IB/SF, IB/SF/Bank/Evercore, IB/SF/Group/Tech (each desk on a bank&apos;s page opens its office label). Uses your existing bank labels (e.g. Houlihan) when they match. Only ever added.</p>
               <label className="flex items-center gap-2 font-medium text-ink"><Checkbox checked={rules.action !== false} onChange={(v) => set({ action: v })} label="What to do with each draft" />What to do with each draft</label>
               <p className="-mt-2 ml-6 text-[12px] text-muted">
                 {ACTION.sendNow}, {ACTION.hold} (that desk already has as many people waiting as your cap), or {ACTION.check} (address not verified, looks like someone else&apos;s, they left, or VP+ without a tie). Comes off once it&apos;s sent.

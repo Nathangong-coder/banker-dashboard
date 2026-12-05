@@ -1,5 +1,5 @@
 import type { BankMeta, Contact, HistoryEvent, Settings } from "./types";
-import { dayLabel, lastEmailOf, moveOnDate, queuedAt } from "./followups";
+import { dayLabel, lastEmailOf, moveOnDate, pendingSend } from "./followups";
 import { personName, splitName } from "./util";
 import { officePatch } from "./officeEvidence";
 
@@ -70,8 +70,7 @@ export function shouldMoveOn(c: Contact, s: Settings["followUp"], bank?: BankMet
   if (c.status !== "sent" && c.status !== "followed_up") return undefined;
   if (c.repliedAt || c.call || c.referral || c.outcome) return undefined;
   if (bank && (bank.status === "paused" || bank.status === "moved_on")) return undefined;
-  const q = queuedAt(c);
-  if (q && new Date(q) > now) return undefined;
+  if (pendingSend(c, now.getTime())) return undefined;
   const due = moveOnDate(c, s, now);
   return due && due <= now ? due : undefined;
 }

@@ -6,7 +6,9 @@
 import { bestOffice, officePatch, ownText } from "../src/lib/officeEvidence";
 import { nextAction } from "../src/lib/followups";
 import { ongoingRows } from "../src/lib/ongoing";
-import { ACTION, draftActions, nextApplied, planDraftLabels, planLabels, stateLabel, wantedLabels, STATE } from "../src/lib/gmailLabels";
+import { ACTION, bankGmailUrl, bankLabel, draftActions, knownBankLabels, nextApplied, officeGmailUrl, placeLabels, planAppLabels, planDraftLabels, planLabels, stateLabel, wantedLabels, STATE } from "../src/lib/gmailLabels";
+import { batchKind, batchLabel, batchUrl, fillBatch, KEEP_BATCHES, makeBatch, nextBatchNumber, shortBatch, withBatch } from "../src/lib/outreachBatches";
+import type { JobApplication } from "../src/lib/apply";
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import type { Contact } from "../src/lib/types";
 import type { LedgerMsg } from "../src/lib/mailLedger";
@@ -72,7 +74,7 @@ check("your own bank label is reused", wantedLabels(replied, rules, ["IB/SF/Bank
 const plan = planLabels([replied], rules, new Map([["t1", ["INBOX", STATE.waiting, "Outreach/HOLD - desk full"]]]), []);
 check("Sent - waiting comes off, Replied goes on", plan[0]?.remove.includes(STATE.waiting) && plan[0].add.includes(STATE.replied), plan);
 check("your own labels are never removed", !plan[0]?.remove.includes("Outreach/HOLD - desk full"));
-check("nothing to change → no row", planLabels([replied], rules, new Map([["t1", [STATE.replied, "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech"]]]), []).length === 0);
+check("nothing to change → no row", planLabels([replied], rules, new Map([["t1", [STATE.replied, "IB/Bank/Houlihan Lokey", "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech"]]]), []).length === 0);
 
 // Action labels on unsent drafts (SEND NOW / HOLD - desk full / CHECK - email or role).
 const draft = (id: string, name: string, at: number, extra: Partial<Contact> = {}): Contact => ({
@@ -97,11 +99,65 @@ check("Coverage's own old label comes off when it changes", dp.find((x) => x.dra
 check("an action label you put on by hand stays", !dp.find((x) => x.draftId === "d-c")?.remove.length, dp);
 check("a draft Gmail no longer has is left alone", planDraftLabels(acts, new Map(), {}).length === 0);
 const sentNow = { ...replied, id: "sentNow" };
-const off = planLabels([sentNow], { ...rules, applied: { sentNow: ACTION.sendNow } }, new Map([["t1", [STATE.replied, "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech", ACTION.sendNow]]]), []);
+const off = planLabels([sentNow], { ...rules, applied: { sentNow: ACTION.sendNow } }, new Map([["t1", [STATE.replied, "IB/Bank/Houlihan Lokey", "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech", ACTION.sendNow]]]), []);
 check("once sent, Coverage's SEND NOW comes off the thread", off[0]?.remove.includes(ACTION.sendNow), off);
-check("…but not one you added yourself", planLabels([sentNow], rules, new Map([["t1", [STATE.replied, "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech", ACTION.sendNow]]]), []).length === 0);
+check("…but not one you added yourself", planLabels([sentNow], rules, new Map([["t1", [STATE.replied, "IB/Bank/Houlihan Lokey", "IB/SF", "IB/SF/Bank/Houlihan Lokey", "IB/SF/Group/Tech", ACTION.sendNow]]]), []).length === 0);
 const ap = nextApplied({}, [{ contactId: "a", add: [ACTION.sendNow], remove: [] }]);
 check("Coverage remembers what it put on, and undo forgets it", ap.a === ACTION.sendNow && !nextApplied(ap, [{ contactId: "a", add: [ACTION.sendNow], remove: [] }], true).a);
+
+// Bank / office labels on every email with a bank (owner, 2026-12-04).
+const lRules = { state: true, office: true, auto: false };
+check("bank label: IB/Bank/<bank>", bankLabel("Evercore", []) === "IB/Bank/Evercore");
+check("bank label reuses your own name for the bank", bankLabel("Houlihan Lokey", ["IB/SF/Bank/Houlihan"]) === "IB/Bank/Houlihan" && bankLabel("Houlihan Lokey", ["IB/Bank/Houlihan"]) === "IB/Bank/Houlihan");
+const want = wantedLabels({ ...replied, bank: "Evercore" }, lRules, []);
+check("a banker's thread gets the bank, office, office+bank and group labels", ["IB/Bank/Evercore", "IB/SF", "IB/SF/Bank/Evercore", "IB/SF/Group/Tech"].every((l) => want.includes(l)), want);
+check("bank label off → no IB/Bank", !wantedLabels(replied, { ...lRules, bank: false }, []).some((l) => l.startsWith("IB/Bank/")));
+const tx = wantedLabels({ ...replied, bank: "Tudor Pickering", region: "Other", location: "Houston, TX", team: "Energy" }, lRules, []);
+check("a Houston banker gets IB/TX labels (Texas desks)", tx.includes("IB/TX/Bank/Tudor Pickering") && tx.includes("IB/TX/Group/Energy"), tx);
+check("an office we don't track → bank label only", wantedLabels({ ...replied, region: "Other", location: "London" }, lRules, []).filter((l) => l.startsWith("IB/")).join() === "IB/Bank/Houlihan Lokey");
+const viaThread = planLabels([{ ...base, bank: "Evercore", threadId: "t9" }], lRules, new Map([["t9", ["SENT"]]]), []);
+check("the thread on the contact (no conversation read yet) is labelled too", viaThread[0]?.threadId === "t9" && viaThread[0].add.includes("IB/Bank/Evercore"), viaThread);
+const place = new Map([["a", placeLabels({ ...d1, bank: "Evercore" }, lRules, [])]]);
+const dpl = planDraftLabels(acts.filter((a) => a.contactId === "a"), new Map([["d-a", ["DRAFT"]]]), {}, { more: place });
+check("a draft gets its action label and its bank / office labels (no state label)", dpl[0]?.add.includes(ACTION.sendNow) && dpl[0].add.includes("IB/Bank/Evercore") && !dpl[0].add.some((l) => l.startsWith("Outreach/Sent")), dpl);
+const dpOff = planDraftLabels(acts.filter((a) => a.contactId === "a"), new Map([["d-a", ["DRAFT"]]]), {}, { action: false, more: place });
+check("action labels off → a draft still gets its bank label", !dpOff[0]?.add.includes(ACTION.sendNow) && dpOff[0]?.add.includes("IB/Bank/Evercore"), dpOff);
+const job = { id: "j1", company: "Houlihan Lokey", role: "Summer Analyst", url: "", status: "submitted", createdAt: iso(5), emails: [{ id: "m1", kind: "confirmation", at: iso(5), subject: "Thanks for applying" }, { id: "m2", kind: "interview", at: iso(1), subject: "Interview" }, { id: "gone", kind: "x", at: iso(1), subject: "?" }] } as unknown as JobApplication;
+const ap2 = planAppLabels([job], lRules, new Map([["m1", ["INBOX"]], ["m2", ["INBOX", "IB/Bank/Houlihan"]]]), ["IB/SF/Bank/Houlihan"]);
+check("an application email gets the firm's bank label (your name for it)", ap2.length === 1 && ap2[0].messageId === "m1" && ap2[0].add[0] === "IB/Bank/Houlihan", ap2);
+check("…not again, and not on a message Gmail no longer has", !ap2.some((x) => x.messageId === "m2" || x.messageId === "gone"));
+check("bank labels off → application emails untouched", planAppLabels([job], { ...lRules, bank: false }, new Map([["m1", []]]), []).length === 0);
+check("known bank labels: only IB bank labels", knownBankLabels(["IB/SF", "IB/SF/Bank/Houlihan", "IB/Bank/Evercore", "Outreach/Replied"]).join() === "IB/Bank/Evercore,IB/SF/Bank/Houlihan");
+check("Open in Gmail = the label's view", bankGmailUrl("Houlihan Lokey", ["IB/SF/Bank/Houlihan"]) === "https://mail.google.com/mail/u/0/#label/IB%2FBank%2FHoulihan", bankGmailUrl("Houlihan Lokey", ["IB/SF/Bank/Houlihan"]));
+check("a desk's link = its office + bank label (Texas → TX, spaces → +)", officeGmailUrl("Tudor Pickering", "Texas") === "https://mail.google.com/mail/u/0/#label/IB%2FTX%2FBank%2FTudor+Pickering", officeGmailUrl("Tudor Pickering", "Texas"));
+
+// Outreach batches: numbers, which emails, the batches of 5 for first emails.
+const item = (id: string, step = 0, bank = "JP Morgan") => ({ contactId: id, name: id, bank, draftId: `d-${id}`, step });
+const b1 = makeBatch([item("a"), item("b"), item("b")], [], 0, iso(1));
+check("first batch is Batch 1, one item per email", b1?.n === 1 && b1.items.length === 2 && b1.kind === "first", b1);
+check("label name + link", batchLabel(3) === "Outreach/Batch 3" && batchUrl(3).endsWith("#label/Outreach%2FBatch+3"), batchUrl(3));
+check("emails already in a batch don't make another (re-timing, retries)", makeBatch([item("a"), item("b")], [b1!], 1) === null);
+const b2 = makeBatch([item("a"), item("c", 1)], [b1!], 1);
+check("the next batch counts up and takes only the new emails", b2?.n === 2 && b2.items.length === 1 && b2.items[0].contactId === "c" && b2.kind === "follow_up", b2);
+check("numbers never repeat after old batches drop off the list", nextBatchNumber([], 7) === 8 && nextBatchNumber([{ ...b1!, n: 9 }], 7) === 10);
+check("mixed first emails and follow-ups", batchKind([{ step: 0 }, { step: 2 }]) === "mixed");
+const many = Array.from({ length: KEEP_BATCHES + 3 }, (_, i) => ({ ...b1!, n: i + 1 })).reverse();
+check(`the list keeps the newest ${KEEP_BATCHES}`, withBatch(many, { ...b1!, n: 99 }).length === KEEP_BATCHES && withBatch(many, { ...b1!, n: 99 })[0].n === 99);
+check("1 first email → short batch (asks first)", shortBatch([0]) === 1);
+check("4 first emails + follow-ups → short", shortBatch([0, 0, 0, 0, 1, 2]) === 4);
+check("5 first emails → fine", shortBatch([0, 0, 0, 0, 0]) === 0);
+check("follow-ups only → exempt", shortBatch([1, 2, 1]) === 0);
+const picked = [{ ...base, id: "p1", bank: "JP Morgan", region: "SF" as const, team: "Tech" }];
+const pool = [
+  { ...base, id: "other", bank: "Evercore", region: "SF" as const, team: "Tech", draft: { subject: "", body: "", createdAt: iso(9) } },
+  { ...base, id: "sameBankNY", bank: "JPMorgan Chase", region: "NY" as const, team: "Tech", draft: { subject: "", body: "", createdAt: iso(5) } },
+  { ...base, id: "sameDeskNew", bank: "J.P. Morgan", region: "SF" as const, team: "Tech", draft: { subject: "", body: "", createdAt: iso(1) } },
+  { ...base, id: "sameDeskOld", bank: "JP Morgan", region: "SF" as const, team: "Tech", draft: { subject: "", body: "", createdAt: iso(3) } },
+  { ...base, id: "p1" },
+];
+const fill = fillBatch(picked, pool, 4).map((c) => c.id);
+check("fill a short batch: same desk (oldest draft first), then same bank, then others", fill.join() === "sameDeskOld,sameDeskNew,sameBankNY,other", fill);
+check("…never someone already in it, and only as many as needed", fillBatch(picked, pool, 1).length === 1 && !fill.includes("p1"));
 
 console.log(failed ? `\n${failed} FAILED` : "\nall accuracy checks passed");
 process.exit(failed ? 1 : 0);

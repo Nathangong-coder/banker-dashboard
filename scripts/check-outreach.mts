@@ -14,11 +14,13 @@ import { DEFAULT_BASES, DEFAULT_SETTINGS, DEFAULT_TEMPLATES, HOLIDAY_TEMPLATE, O
 import { expandBase, fillPlaceholders } from "../src/lib/template";
 import { bodyToHtml, bodyToPlain, normalizeBody, withSignature, signatureLine, signOffFor, signOffIssues, templateSignOff, unwrapRedirects } from "../src/lib/emailFormat";
 import { DEFAULT_REPLY } from "../src/lib/scheduling";
-import { OUTREACH_EXPERIMENT_IDS as X, assignOutreachArms, composeOutreach, emailVerified, isTopSenior, leftFirm, pickWeighted, ruleQuery, rulesOf, seniorSkipReason, settleOutreachArms } from "../src/lib/outreach";
+import { OUTREACH_EXPERIMENT_IDS as X, affinityOf, assignOutreachArms, composeOutreach, emailVerified, isTopSenior, leftFirm, pickWeighted, ruleQuery, rulesOf, seniorSkipReason, settleOutreachArms } from "../src/lib/outreach";
 import { DEFAULT_SEND_WINDOW, daysLabel, planBatch, planSends, recipientTz, windowOf, zonedDate } from "../src/lib/sendWindow";
 import type { Contact, Settings } from "../src/lib/types";
 import { buildMime } from "../src/lib/gmail";
 import { signatureBlock } from "../src/lib/emailFormat";
+import { byConnection, plannedConnection, type Strength } from "../src/lib/plannedConnection";
+import { TECH_HOOK_TEXT } from "../src/lib/hooks";
 
 const settings: Settings = {
   ...DEFAULT_SETTINGS,
@@ -371,6 +373,84 @@ ${ENDING}`) && !HOLIDAY_TEMPLATE.attachResume && !signOffIssues(b, settings.prof
   for (const [what, ok] of logoChecks) {
     if (!ok) failed++;
     console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  }
+}
+
+// Planned connection (owner, 2026-12-04): the chip must say what the rendered email says, name where the tie was read,
+// and rank strong > medium > weak.
+{
+  const conn: { label: string; c: Contact; kind: string; name: string; strength: Strength; field?: string; text?: string; tailored?: boolean; tech?: boolean }[] = [
+    { label: "UCLA", c: person({ comment: "UCLA", team: "Tech", profile: profile("Experience ... Education UCLA") }), kind: "school", name: "Fellow Bruin", strength: "strong", field: "comment", text: "UCLA", tailored: true, tech: true },
+    { label: "UC Berkeley", c: person({ school: "UC Berkeley" }), kind: "system", name: "Fellow UC student (UC Berkeley)", strength: "medium", field: "school", text: "UC Berkeley", tailored: false, tech: false },
+    { label: "USC", c: person({ comment: "USC" }), kind: "city", name: "Fellow LA student (USC)", strength: "medium", field: "comment", text: "USC" },
+    { label: "Stanford (headline)", c: person({ headline: "Analyst at PJT | Stanford University" }), kind: "state", name: "Fellow California student (Stanford)", strength: "medium", field: "headline", text: "Stanford" },
+    { label: "Washington", c: person({ comment: "Chinese", school: "University of Washington" }), kind: "hometown", name: "Fellow Washingtonian (University of Washington)", strength: "strong", field: "school", text: "University of Washington" },
+    { label: "Volunteer", c: person({ team: "Tech", profile: profile("Volunteer: tutoring kids. Education UCLA") }), kind: "volunteer", name: "Volunteer: tutoring", strength: "strong", field: "profile", text: "tutoring", tech: false },
+    { label: "Chinese (notes only)", c: person({ comment: "Chinese" }), kind: "heritage", name: "Chinese (your notes)", strength: "strong", field: "comment", text: "Chinese" },
+    { label: "UCLA from the profile's Education", c: person({ profile: profile("Experience: Analyst at PJT\nEducation\nUniversity of California, Los Angeles") }), kind: "school", name: "Fellow Bruin", strength: "strong", field: "profileEducation", tailored: true },
+    { label: "Standard", c: person({}), kind: "standard", name: "Standard", strength: "weak", tailored: false },
+  ];
+  const ctally = new Map<string, Map<string, number>>();
+  const connChecks: [string, boolean][] = [];
+  for (const k of conn) {
+    const assigned = assignOutreachArms(k.c, settings, ctally);
+    const cc: Contact = { ...k.c, trial: { at: "", arms: assigned } };
+    const p = plannedConnection(cc, settings, [cc]);
+    const subject = fillPlaceholders(OUTREACH_TEMPLATE.subject, cc, settings, {}, THREE_PARAGRAPH_BASE);
+    const body = fillPlaceholders(OUTREACH_TEMPLATE.body, cc, settings, {}, THREE_PARAGRAPH_BASE);
+    const e = p?.evidence[0];
+    const problems = [
+      !p && "no plan",
+      p && p.kind !== k.kind && `kind ${p.kind}`,
+      p && p.kind !== composeOutreach(cc, settings).affinity.kind && "kind differs from composeOutreach",
+      p && p.label !== k.name && `label "${p.label}"`,
+      p && p.strength !== k.strength && `strength ${p.strength}`,
+      p && p.subject !== subject && `subject "${p.subject}" vs email "${subject}"`,
+      p && p.tailored !== body.includes("[[AI: their career path") && "tailored ≠ email",
+      p && k.tailored !== undefined && p.tailored !== k.tailored && `tailored ${p.tailored}`,
+      p && k.tech !== undefined && !!p.techHook !== k.tech && `tech hook ${p.techHook}`,
+      p && !!p.techHook !== body.includes(TECH_HOOK_TEXT) && "tech hook ≠ email",
+      k.field && e?.field !== k.field && `evidence field ${e?.field}`,
+      k.text && e?.text !== k.text && `evidence text "${e?.text}"`,
+      !k.field && p?.evidence.length && `unexpected evidence ${JSON.stringify(p.evidence)}`,
+    ].filter(Boolean);
+    connChecks.push([`Connection: ${k.label} → ${p?.label} · ${p?.strength} (${e ? `"${e.text}" in ${e.source}` : "no evidence"})${problems.length ? ` — ${problems.join("; ")}` : ""}`, !problems.length]);
+  }
+  const ucla = conn[0].c;
+  const berkeley = conn[1].c;
+  const plain = conn[conn.length - 1].c;
+  const chatted = person({ id: "chatted", name: "Ben Hon", bank: "PJT Partners", status: "replied", sentAt: "2026-10-01T00:00:00Z", chats: [{ id: "x", at: "2026-10-10T00:00:00Z", notes: "Your rating: 8/10", kind: "coffee_chat" } as never] });
+  const withMention = plannedConnection(plain, settings, [plain, chatted]);
+  const order = byConnection([plain, berkeley, ucla], (c) => plannedConnection(c, settings)).map((c) => c.id);
+  connChecks.push(
+    ["Connection: heritage only from the Comment column (a Chinese name means nothing)", plannedConnection(person({ name: "Wei Chen", headline: "Chinese-speaking analyst" }), settings)?.kind === "standard"],
+    ["Connection: strongest first (UCLA, UC Berkeley, standard)", order.join() === [ucla.id, berkeley.id, plain.id].join()],
+    ["Connection: a good chat at the bank lifts standard to medium and names them", withMention?.strength === "medium" && withMention.mention?.name === "Ben Hon"],
+    ["Connection: smart mentions off → no mention", !plannedConnection(plain, { ...settings, emailStyle: { ...settings.emailStyle, smartMentions: { on: false, minRating: 6 } } }, [plain, chatted])?.mention],
+    ["Connection: none once emailed", !plannedConnection({ ...ucla, status: "sent", sentAt: "2026-10-01T00:00:00Z" }, settings)],
+    ["Connection: an MD with no tie is held", !!plannedConnection(person({ position: "Managing Director" }), settings)?.held],
+    ["Connection: the draft's own subject shows when it differs", plannedConnection({ ...ucla, status: "drafted", draft: { subject: "Quick question", body: "", createdAt: "" } }, settings)?.draftSubject === "Quick question"],
+  );
+  for (const [what, ok] of connChecks) {
+    if (!ok) failed++;
+    console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  }
+}
+
+// "University of California, Los Angeles" is one phrase of the UCLA list, not "University of California" + "Los Angeles".
+{
+  const R = rulesOf();
+  const base = { id: "uc", name: "Pat Lee", bank: "Evercore", email: "", linkedin: "", position: "Analyst", location: "SF", team: "Tech", region: "SF", status: "new", source: "manual", comment: "" } as unknown as Contact;
+  const ucCases: [string, Record<string, string>, string][] = [
+    ["Berkeley written out is a UC, not a Bruin", { school: "University of California, Berkeley" }, "system"],
+    ["UCLA written out is a Bruin", { school: "University of California, Los Angeles" }, "school"],
+    ["a headline that only says Los Angeles isn't UCLA", { headline: "Investment Banking Analyst | Los Angeles" }, "standard"],
+  ];
+  for (const [label, patch, want] of ucCases) {
+    const got = affinityOf({ ...base, ...patch } as Contact, R).kind;
+    const ok = got === want;
+    console.log(`${ok ? "ok  " : "FAIL"} ${label} (${got})`);
+    if (!ok) failed++;
   }
 }
 

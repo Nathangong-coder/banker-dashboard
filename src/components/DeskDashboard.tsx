@@ -8,10 +8,15 @@ import { useStore } from "@/lib/store";
 import { deskChoices, deskId, deskLabel, focusOn, type Desk, type DeskStats } from "@/lib/bankDesks";
 import { askSignIn } from "@/lib/session";
 import { locationMatches } from "@/lib/desks";
+import { pendingSend, sendLabel } from "@/lib/followups";
 import type { Contact } from "@/lib/types";
 import { BatchSchedule } from "./BatchSchedule";
+import { BulkAddPeople } from "./BulkAddPeople";
 import { DeskFocusPicker } from "./DeskFocus";
 import { EditContactButton } from "./EditContact";
+import { OfficeGmailLink } from "./GmailLabelLinks";
+import { ConnectionChip, useConnectionPlans } from "./ConnectionChip";
+import { byConnection, type PlannedConnection } from "@/lib/plannedConnection";
 import type { BankView } from "./useBankViews";
 import { Button, Checkbox, Input, Modal, Select, toast } from "./ui";
 
@@ -122,6 +127,7 @@ export function DeskDashboard({ v }: { v: BankView }) {
           {focused ? "No desk here matches your focus (only " + [focus?.offices?.[0], focus?.teams?.[0]].filter(Boolean).join(" / ") + "). Clear it, or add a desk with Desks here." : "No desks yet. Add one with Desks here."}
         </p>
       )}
+      <BulkAddPeople v={v} />
       <Modal open={editing} onClose={() => setEditing(false)} title={`Desks at ${v.r.name}`}>
         <DeskEditor v={v} onDone={() => setEditing(false)} />
       </Modal>
@@ -153,6 +159,9 @@ function DeskColumn({
   onSchedule: (l: Contact[]) => void;
   onEmails: (l: Contact[]) => void;
 }) {
+  // The connection each first email will use (lib/plannedConnection.ts); Ready to email goes strongest first.
+  const plans = useConnectionPlans(useMemo(() => [...d.ready, ...d.drafted, ...d.noEmail], [d.ready, d.drafted, d.noEmail]));
+  const ready = useMemo(() => byConnection(d.ready, (c) => plans.get(c.id)), [d.ready, plans]);
   const ticked = d.ready.filter((c) => sel.has(c.id));
   const toggle = (id: string) => {
     const n = new Set(sel);
@@ -166,6 +175,9 @@ function DeskColumn({
       <div className="flex items-baseline gap-2">
         <h3 className="text-[13.5px] font-semibold text-ink">{deskLabel(d.desk)}</h3>
         <span className={full ? "text-[12px] text-green" : "text-[12px] text-amber"}>{d.live.length ? "talking to someone" : full ? "full" : `room for ${d.open}`}</span>
+        <span className="ml-auto">
+          <OfficeGmailLink bank={bank} office={d.desk.office} />
+        </span>
       </div>
       <dl className="num mt-1.5 grid grid-cols-3 gap-2 text-center">
         <Stat label="outstanding" value={`${d.outstanding.length}/${d.cap}`} title="Emailed, no reply yet, not moved on" />
@@ -178,20 +190,22 @@ function DeskColumn({
           Draft &amp; schedule {d.due.length}
         </Button>
       </Group>
-      <Group title="Drafted, not scheduled" list={d.drafted}>
+      <Group title="Drafted, not scheduled" list={d.drafted} plans={plans}>
         <Button size="sm" disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onSchedule(d.drafted)}>
           Schedule {d.drafted.length}
         </Button>
       </Group>
+      <ScheduledGroup list={d.scheduled} />
       {d.ready.length > 0 && (
         <div className="mt-3">
           <div className="text-[12px] font-medium text-ink-2">Ready to email · {d.ready.length}</div>
           <ul className="mt-1 space-y-0.5">
-            {d.ready.map((c) => (
+            {ready.map((c) => (
               <li key={c.id} className="flex items-center gap-1.5 text-[12.5px]">
                 <Checkbox checked={sel.has(c.id)} onChange={() => toggle(c.id)} label={`Pick ${c.name}`} />
                 <PersonLink c={c} />
                 <span className="truncate text-muted">{c.position}</span>
+                <ConnectionChip plan={plans.get(c.id)} className="ml-auto min-w-0 max-w-[55%] shrink-0" />
               </li>
             ))}
           </ul>
@@ -201,12 +215,12 @@ function DeskColumn({
           {ticked.length > d.open && !d.live.length && <p className="mt-1 text-[11.5px] text-amber">More than the {d.open} open here (your cap is {d.cap} waiting at once).</p>}
         </div>
       )}
-      <Group title="Need an email" list={d.noEmail}>
+      <Group title="Need an email" list={d.noEmail} plans={plans}>
         <Button size="sm" variant="ghost" loading={busy === "emails"} disabled={!!busy} onClick={() => onEmails(d.noEmail)}>
           Find emails
         </Button>
       </Group>
-      <Group title="Outstanding" list={d.outstanding} />
+      <Group title="Waiting on a reply" list={d.outstanding.filter((c) => !d.scheduled.includes(c))} />
       <Group title="Live" list={d.live} tone="green" />
       {!d.ready.length && !d.noEmail.length && d.open > 0 && (
         <Link
@@ -240,7 +254,40 @@ function PersonLink({ c }: { c: Contact }) {
   );
 }
 
-function Group({ title, list, tone, children }: { title: string; list: Contact[]; tone?: "red" | "green"; children?: React.ReactNode }) {
+const HOW = { coverage: "Coverage sends it", gmail: "in Gmail", waiting: "waiting for Gmail" } as const;
+
+/**
+ * Emails already on their way, with their time (owner, 2026-12-04: Thomas Goomer, scheduled on his page, was offered
+ * Schedule again here). Change or cancel them on Outgoing; nothing here schedules them twice.
+ */
+function ScheduledGroup({ list }: { list: Contact[] }) {
+  if (!list.length) return null;
+  return (
+    <div className="mt-3">
+      <div className="text-[12px] font-medium text-ink-2">Scheduled · {list.length}</div>
+      <ul className="mt-1 space-y-0.5">
+        {list.map((c) => {
+          const p = pendingSend(c);
+          return (
+            <li key={c.id} className="flex items-center gap-1.5 text-[12.5px]">
+              <PersonLink c={c} />
+              {p && (
+                <span className="ml-auto shrink-0 text-muted" title={p.how === "waiting" ? "On “To schedule in Gmail”: the extension (or you) schedules it in Gmail" : undefined}>
+                  {c.sentAt ? "Follow-up" : "First email"} · {sendLabel(p.at)} · {HOW[p.how]}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Link href="/outgoing" className="mt-1 inline-block text-[12px] font-medium text-brass-ink hover:underline">
+        Change times on Outgoing
+      </Link>
+    </div>
+  );
+}
+
+function Group({ title, list, tone, plans, children }: { title: string; list: Contact[]; tone?: "red" | "green"; plans?: Map<string, PlannedConnection>; children?: React.ReactNode }) {
   if (!list.length) return null;
   return (
     <div className="mt-3">
@@ -252,6 +299,7 @@ function Group({ title, list, tone, children }: { title: string; list: Contact[]
           <li key={c.id} className="flex items-center gap-1.5 text-[12.5px]">
             <PersonLink c={c} />
             <span className="truncate text-muted">{c.position}</span>
+            {plans && <ConnectionChip plan={plans.get(c.id)} className="ml-auto min-w-0 max-w-[55%] shrink-0" />}
           </li>
         ))}
       </ul>

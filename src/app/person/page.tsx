@@ -21,6 +21,7 @@ import { rulesOf } from "@/lib/outreach";
 import { InlineEdit } from "@/components/InlineEdit";
 import { openContactEditor } from "@/components/EditContact";
 import { useLocationTeamOptions } from "@/components/LocationTeam";
+import { PlannedConnectionField } from "@/components/ConnectionChip";
 
 /**
  * A person (docs/DESIGN.md L-2, HubSpot's record layout): About on the left, activity in the middle, related records
@@ -202,6 +203,7 @@ function Person() {
             />
             <Field label="Phone" value={<InlineEdit label="Phone" kind="tel" value={c.phone ?? ""} onSave={(v) => save({ phone: v })} />} />
             <Field label="School" value={<InlineEdit label="School" value={c.school ?? ""} onSave={(v) => save({ school: v })} />} />
+            <PlannedConnectionField c={c} />
             <Field label="First emailed" value={<InlineEdit label="First emailed" kind="date" value={toDay(c.sentAt)} display={fmt(c.sentAt)} onSave={(v) => save({ sentAt: fromDay(v) })} />} />
             <Field label="Last emailed" value={<InlineEdit label="Last emailed" kind="date" value={toDay(c.lastEmailedAt ?? c.lastTouchAt ?? c.sentAt)} display={fmt(c.lastEmailedAt ?? c.lastTouchAt ?? c.sentAt)} onSave={(v) => save({ lastTouchAt: fromDay(v) })} />} />
             <Field label="Follow-ups sent" value={<InlineEdit label="Follow-ups sent" kind="number" value={String(c.followUps)} onSave={(v) => save({ followUps: Number(v) || 0 })} />} />
@@ -413,11 +415,19 @@ function EmailThem({ c }: { c: Contact }) {
   if (c.sentAt || (c.status !== "new" && c.status !== "drafted")) return null;
   const queued = !!c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "scheduled";
   if (queued) return <span className="inline-flex h-8 items-center text-[12px] text-muted">Scheduled</span>;
-  const go = async () => {
+  const go = async (allowSmall = false) => {
     setBusy(true);
     try {
       const { draftAndSchedule } = await import("@/lib/outreachRun");
-      const r = await draftAndSchedule([c.id]);
+      const r = await draftAndSchedule([c.id], { allowSmall });
+      // One cold email on its own (owner, 2026-12-04: first emails go out 5 at a time): ask, with a way through.
+      if (r.small) {
+        toast.info(r.err[r.err.length - 1], [
+          { label: "Schedule anyway", onClick: () => void go(true) },
+          { label: "Pick more at this bank", href: `/bank?key=${encodeURIComponent(canonBank(c.bank))}#desks` },
+        ]);
+        return;
+      }
       if (r.needs.length) {
         toast.info("The template needs a fact first (like their school). Opening Email drafts.");
         router.push(`/drafts?ids=${encodeURIComponent(c.id)}`);
@@ -433,7 +443,7 @@ function EmailThem({ c }: { c: Contact }) {
                   label: `Email ${c.firstName || c.name} anyway`,
                   onClick: () => {
                     allowSenior(c);
-                    void go();
+                    void go(allowSmall);
                   },
                 },
                 { label: "Change the VP rule", href: "/settings?tab=outreach#senior" },

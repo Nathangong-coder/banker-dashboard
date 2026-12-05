@@ -28,9 +28,15 @@ export function nextAction(c: Contact, s: Settings["followUp"], bank?: BankMeta)
   if (QUIET.has(c.status)) return { kind: "none", isDue: false, label: "" };
   const now = new Date();
   // Queued with Gmail's Schedule send or on the server: nothing to do until it goes out (the follow-up clock starts then).
-  const queued = queuedAt(c);
-  if (queued && new Date(queued) > now && !QUIET.has(c.status))
-    return { kind: "scheduled", due: new Date(queued), isDue: false, label: `${c.sentAt ? "Follow-up" : "Email"} scheduled · ${sendLabel(queued)}` };
+  // A hand-off still waiting for Gmail counts too (pendingSend), so it's never offered as a draft to send again.
+  const queued = pendingSend(c, now.getTime());
+  if (queued)
+    return {
+      kind: "scheduled",
+      due: new Date(queued.at),
+      isDue: false,
+      label: `${c.sentAt ? "Follow-up" : "Email"} ${queued.how === "waiting" ? "waiting to be scheduled in Gmail" : "scheduled"} · ${sendLabel(queued.at)}`,
+    };
   if (c.status === "new") return { kind: "reach_out", isDue: false, label: c.email ? "Draft email" : "Find email" };
   if (c.status === "drafted") return { kind: "send", isDue: true, label: "Send draft" };
 
@@ -111,9 +117,32 @@ export function followUpKey(c: Contact, now = new Date()): string | undefined {
   return last ? followUpKeyAt(c, last) : undefined;
 }
 
-export function queuedAt(c: Pick<Contact, "scheduledAt" | "serverSend" | "gmailSchedule">) {
-  const t = [c.scheduledAt, c.serverSend?.sendAt, c.gmailSchedule && c.gmailSchedule.state !== "failed" ? c.gmailSchedule.at : undefined].filter((x): x is string => !!x).sort();
-  return t[0];
+/**
+ * An email to them that's already on its way: in Coverage's queue (`serverSend`), on the "To schedule in Gmail" list
+ * (`gmailSchedule` waiting, even when its slot passed before the extension ran: it gets re-slotted, never re-offered),
+ * or in Gmail's Scheduled folder (a confirmed hand-off, or `scheduledAt` from Gmail's own Schedule send). The ONE test
+ * for "don't offer Schedule again" (owner, 2026-12-04: Thomas Goomer, scheduled on his page, was still under the JPM
+ * desk's "Drafted, not scheduled"): nextAction, liveKind, the desk dashboard, the Outreach board and the bank to-dos
+ * all use it. A hand-off for an email that already went out (step 0 after the first email, follow-up #n once n were
+ * sent, a check-in after a later email) doesn't count. A failed hand-off doesn't either (it's offered again). Pure.
+ */
+export interface PendingSend {
+  at: string;
+  how: "coverage" | "gmail" | "waiting";
+}
+type SendFields = Pick<Contact, "scheduledAt" | "serverSend" | "gmailSchedule" | "sentAt" | "followUps" | "lastEmailedAt">;
+const handoffCurrent = (c: SendFields, g: NonNullable<Contact["gmailSchedule"]>) =>
+  g.step === 0 ? !c.sentAt : g.step > 0 ? (c.followUps ?? 0) < g.step : !(c.lastEmailedAt && c.lastEmailedAt > g.updatedAt);
+export function pendingSend(c: SendFields, now = Date.now()): PendingSend | undefined {
+  const out: PendingSend[] = [];
+  if (c.serverSend) out.push({ at: c.serverSend.sendAt, how: "coverage" });
+  const g = c.gmailSchedule;
+  if (g && handoffCurrent(c, g)) {
+    if (g.state === "waiting") out.push({ at: g.at, how: "waiting" });
+    else if (g.state === "scheduled" && Date.parse(g.at) > now) out.push({ at: g.at, how: "gmail" });
+  }
+  if (c.scheduledAt && Date.parse(c.scheduledAt) > now) out.push({ at: c.scheduledAt, how: "gmail" });
+  return out.sort((a, b) => a.at.localeCompare(b.at))[0];
 }
 
 /** "Tue 10/6, 9:00 AM" in the viewer's time zone. */

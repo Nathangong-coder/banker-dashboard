@@ -2,7 +2,7 @@ import { liveKind, wasEmailed, type LiveKind } from "./bankWork";
 import { locationMatches, teamMatches } from "./desks";
 import { teamOf } from "./locationTeam";
 import { emailVerified } from "./outreach";
-import type { NextAction } from "./followups";
+import { pendingSend, type NextAction } from "./followups";
 import type { Contact } from "./types";
 
 /**
@@ -87,8 +87,10 @@ export interface DeskStats {
   ready: Contact[];
   /** Found but no checked email yet. */
   noEmail: Contact[];
-  /** A first email drafted, not sent or scheduled yet. */
+  /** A first email drafted, not sent and not on its way (followups.ts#pendingSend). */
   drafted: Contact[];
+  /** An email on its way (Coverage's queue, "To schedule in Gmail", Gmail's Scheduled folder), soonest first. */
+  scheduled: Contact[];
   /** A follow-up due now (late ones included). */
   due: Contact[];
   cap: number;
@@ -115,7 +117,11 @@ export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: numb
     live,
     ready: fresh.filter((c) => !!c.email && emailVerified(c)),
     noEmail: fresh.filter((c) => !c.email || !emailVerified(c)),
-    drafted: here.filter((c) => c.status === "drafted" && !!c.draft && !c.sentAt),
+    // Scheduled from anywhere (the person page, Outreach, Cold outreach) = not offered again here (owner, 2026-12-04).
+    drafted: here.filter((c) => c.status === "drafted" && !!c.draft && !c.sentAt && !pendingSend(c, now)),
+    scheduled: here
+      .filter((c) => c.status !== "ignored" && !!pendingSend(c, now))
+      .sort((a, b) => pendingSend(a, now)!.at.localeCompare(pendingSend(b, now)!.at)),
     due,
     cap,
     open: live.length ? 0 : Math.max(0, cap - outstanding.length),

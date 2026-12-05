@@ -18,8 +18,8 @@ import { trackingHealth } from "../src/lib/trackingView";
 import { DEFAULT_OUTREACH_RULES } from "../src/lib/outreach";
 import type { Contact } from "../src/lib/types";
 import type { TrackedMessage } from "../src/lib/opens";
-import { bankTally, deskChoices, targetDesks } from "../src/lib/bankDesks";
-import { nextAction } from "../src/lib/followups";
+import { bankTally, deskChoices, deskStats, targetDesks } from "../src/lib/bankDesks";
+import { nextAction, pendingSend, type PendingSend } from "../src/lib/followups";
 import { coldDueCount } from "../src/lib/followupsOverview";
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 
@@ -168,6 +168,38 @@ check("focus 'only Tech' at a 4-desk bank → its 2 Tech desks (X/4, not X/8)", 
 check("focus 'only LA' at a bank without LA → no desks (off the board)", targetDesks(base, undefined, { offices: ["LA"] }).length === 0);
 check("your pick for one bank beats the plan", targetDesks(base, ["NY|Generalist"]).length === 1 && targetDesks(base, ["NY|Generalist"])[0].office === "NY");
 check("desks you could pick include offices where you have people", deskChoices([{ office: "SF", team: "Tech" }], pip, ["SF", "LA", "NY"]).some((d) => d.office === "NY"));
+
+/* ---------- 8. Scheduled from the person page = scheduled everywhere ---------- */
+// Owner, 2026-12-04: "i was on thomas goomer's contact page and i created a new email & scheduled sent there (but it
+// wants me to schedule send again via the 'jp morgan desk')". deskStats' "Drafted, not scheduled" only looked at
+// status + draft, so a first email on the "To schedule in Gmail" list (or in Coverage's queue) was offered again.
+console.log("\n# Scheduled from the person page (Thomas Goomer at JPM)");
+const soon = new Date(Date.now() + 2 * 86_400_000).toISOString();
+const gDraft = { subject: "UCLA Student Seeking to Connect", body: "Hi Thomas…", gmailDraftId: "rT", createdAt: daysAgo(0) };
+const hand = (state: "waiting" | "scheduled" | "failed", when = soon) => ({ draftId: "rT", messageId: "19b", subject: gDraft.subject, step: 0, at: when, state, updatedAt: daysAgo(0) });
+const tg = (id: string, p: Partial<Contact>) => person(id, { name: "Thomas Goomer", bank: "J.P. Morgan", status: "drafted", region: "SF", team: "Tech", emailStatus: "verified", emailSource: "apollo", draft: gDraft, ...p });
+const variants: [string, Contact, PendingSend["how"]][] = [
+  ["Gmail mode: on 'To schedule in Gmail'", tg("t1", { gmailSchedule: hand("waiting") }), "waiting"],
+  ["Gmail mode: waiting, its time passed before the extension ran", tg("t2", { gmailSchedule: hand("waiting", daysAgo(0.1)) }), "waiting"],
+  ["Gmail mode: confirmed in Gmail's Scheduled folder", tg("t3", { gmailSchedule: hand("scheduled"), scheduledAt: soon }), "gmail"],
+  ["Gmail's own Schedule send (scheduledAt only)", tg("t4", { scheduledAt: soon }), "gmail"],
+  ["Coverage mode: in Coverage's queue", tg("t5", { serverSend: { draftId: "rT", step: 0, sendAt: soon, queuedAt: daysAgo(0) } }), "coverage"],
+];
+for (const [what, c, how] of variants) {
+  const d = deskStats([c], { office: "SF", team: "Tech" }, [{ office: "SF", team: "Tech" }], 2, act);
+  const p = pendingSend(c);
+  check(`${what} → not 'Drafted, not scheduled', not 'Ready'`, !d.drafted.length && !d.ready.length, { drafted: d.drafted.map((x) => x.id), ready: d.ready.map((x) => x.id) });
+  check(`${what} → listed under Scheduled (${how}) and counted outstanding`, d.scheduled.some((x) => x.id === c.id) && d.outstanding.some((x) => x.id === c.id) && p?.how === how, { scheduled: d.scheduled.map((x) => x.id), outstanding: d.outstanding.map((x) => x.id), p });
+  check(`${what} → Follow-ups doesn't list it as a draft to send`, act(c).kind === "scheduled", act(c));
+  check(`${what} → Outreach board doesn't list it as drafted`, !row([c]).drafted.length && !row([c]).ready.length, row([c]).drafted.map((x) => x.id));
+}
+const failedRun = tg("t6", { gmailSchedule: { ...hand("failed"), error: "the draft didn't open" } });
+const dFail = deskStats([failedRun], { office: "SF", team: "Tech" }, [{ office: "SF", team: "Tech" }], 2, act);
+check("Gmail scheduling failed → back under 'Drafted, not scheduled' (Try again)", dFail.drafted.length === 1 && !dFail.scheduled.length && !pendingSend(failedRun), { drafted: dFail.drafted.length, scheduled: dFail.scheduled.length });
+const plain = tg("t7", {});
+check("a plain Gmail draft (nothing scheduled) → still 'Drafted, not scheduled'", deskStats([plain], { office: "SF", team: "Tech" }, [{ office: "SF", team: "Tech" }], 2, act).drafted.length === 1);
+const stale = person("t8", { status: "followed_up", followUps: 1, sentAt: daysAgo(20), lastTouchAt: daysAgo(10), lastEmailedAt: daysAgo(10), gmailSchedule: { draftId: "rF", messageId: "19c", subject: "", step: 1, at: daysAgo(10), state: "waiting", updatedAt: daysAgo(11) } });
+check("a hand-off for an email that already went out (follow-up #1) doesn't hide follow-up #2", !pendingSend(stale) && act(stale).kind === "follow_up", { p: pendingSend(stale), a: act(stale) });
 
 
 // --- Find people: people outside the US / your offices (owner, 2026-12-04: Houlihan Lokey run kept London, Hong

@@ -26,6 +26,8 @@ import { hasKey } from "@/lib/keys";
 import { cn, fmtDate, pool } from "@/lib/util";
 import type { Contact } from "@/lib/types";
 import { EditContactButton } from "@/components/EditContact";
+import { ConnectionChip, useConnectionPlans } from "@/components/ConnectionChip";
+import { byConnection } from "@/lib/plannedConnection";
 
 /**
  * Outreach home (owner, 2026-11-27: "within the click of 3–4 buttons… draft & schedule send emails, and within 2
@@ -427,14 +429,19 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [vp, setVp] = useState(false);
   const [sending, setSending] = useState(false);
+  // The connection each first email will use; strongest first (lib/plannedConnection.ts).
+  const plans = useConnectionPlans(r.found);
+  const found = useMemo(() => byConnection(r.found, (c) => plans.get(c.id)), [r.found, plans]);
   const pickable = r.found.filter((c) => emailVerified(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)));
   const allOn = pickable.length > 0 && pickable.every((c) => sel.has(c.id));
   const flip = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const emailSelected = async () => {
+  const emailSelected = async (allowSmall = false) => {
     setSending(true);
     try {
       const { draftAndSchedule } = await import("@/lib/outreachRun");
-      const res = await draftAndSchedule([...sel], { allowSenior: vp });
+      const res = await draftAndSchedule([...sel], { allowSenior: vp, allowSmall });
+      // 1–4 first emails (they go out 5 at a time): ask, with a way through.
+      if (res.small) return void toast.info(res.err[res.err.length - 1], [{ label: "Schedule anyway", onClick: () => void emailSelected(true) }]);
       if (res.needs.length) {
         toast.info("A template needs a fact first (like their school). Opening Email drafts.");
         router.push(`/drafts?ids=${[...sel].join(",")}`);
@@ -475,7 +482,7 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
               </Button>
             </div>
           )}
-          {r.found.map((c) => {
+          {found.map((c) => {
             const state = !emailVerified(c) ? "Needs email" : c.draft ? (c.draft.gmailDraftId ? "In Gmail" : "Drafted") : r.held.includes(c) ? "VP+: skipped (your rule)" : "Ready to draft";
             return (
               <div key={c.id} className="px-3 py-2">
@@ -486,6 +493,7 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
                   </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                   <span className="text-[12px] text-muted">{[c.position, c.region, teamOf(c)].filter(Boolean).join(" · ")}</span>
                   {isVpPlus(c.position) && <Badge tone="amber">VP+</Badge>}
+                  <ConnectionChip plan={plans.get(c.id)} className="min-w-0 max-w-[45%]" />
                   <span className="ml-auto text-[12px] text-ink-2">{state}</span>
                   {c.draft && (
                     <button type="button" onClick={() => setPeek(peek === c.id ? null : c.id)} className="text-[12px] font-medium text-brass-ink hover:underline">

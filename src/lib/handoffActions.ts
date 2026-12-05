@@ -1,7 +1,7 @@
 "use client";
 
 import { useStore } from "./store";
-import { pendingFollowUpDraft } from "./followups";
+import { pendingFollowUpDraft, pendingSend } from "./followups";
 import { planSends, windowOf } from "./sendWindow";
 import { googleClientId } from "./keys";
 import { draftMessageId } from "./gmail";
@@ -24,7 +24,10 @@ export async function handoffDrafts(people: Contact[], opts: { checkIn?: boolean
   const clientId = googleClientId(st.settings);
   const ready: { c: Contact; draftId: string; messageId?: string; subject: string; step: number }[] = [];
   for (const c of people) {
-    if (c.serverSend || c.gmailSchedule?.state === "scheduled") continue;
+    // Already in Coverage's queue or Gmail's Scheduled folder (a waiting one just gets re-listed). A "scheduled"
+    // hand-off for an email that already went out no longer blocks the next follow-up (followups.ts#pendingSend).
+    const p = pendingSend(c);
+    if (p && p.how !== "waiting") continue;
     const fu = pendingFollowUpDraft(c);
     // A reply in their thread: its subject is "Re: …", so only the recipient is checked before scheduling.
     if (fu) ready.push({ c, draftId: fu.gmailDraftId, messageId: fu.messageId, subject: "", step: opts.checkIn || c.gmailSchedule?.step === -1 ? -1 : fu.step });
@@ -49,14 +52,14 @@ export async function listDraftsAt(people: Contact[], times: Map<string, Date>):
   for (const c of people) {
     const at = times.get(c.id);
     if (!at) continue;
-    if (c.gmailSchedule?.state === "scheduled") {
+    if (c.gmailSchedule?.state === "scheduled" && pendingSend(c)?.how === "gmail") {
       skipped.push(`${c.name} (already in Gmail's Scheduled folder: change it there)`);
       continue;
     }
     const r = byId.get(c.id);
     const g: GmailSchedule | undefined = r
       ? { draftId: r.draftId, messageId: r.messageId, subject: r.subject, step: r.step, threadId: c.gmailSchedule?.draftId === r.draftId ? c.gmailSchedule.threadId : undefined, at: at.toISOString(), state: "waiting", updatedAt: stamp }
-      : c.gmailSchedule && { ...c.gmailSchedule, at: at.toISOString(), state: "waiting", error: undefined, updatedAt: stamp };
+      : c.gmailSchedule && c.gmailSchedule.state !== "scheduled" ? { ...c.gmailSchedule, at: at.toISOString(), state: "waiting", error: undefined, updatedAt: stamp } : undefined;
     if (!g) {
       skipped.push(`${c.name} (no Gmail draft yet)`);
       continue;

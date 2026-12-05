@@ -10,6 +10,8 @@ const GMAIL = "https://mail.google.com/mail/u/0/";
 const MAX_QUERY = 1800;
 
 export const gmailSearchUrl = (q: string) => `${GMAIL}#search/${encodeURIComponent(q)}`;
+/** A label's own view, the URL Gmail itself uses when you click the label ("IB/Bank/Evercore" → #label/IB%2FBank%2FEvercore). */
+export const gmailLabelUrl = (name: string) => `${GMAIL}#label/${encodeURIComponent(name).replace(/%20/g, "+")}`;
 export const gmailThreadUrl = (threadId: string) => `${GMAIL}#all/${threadId}`;
 export const gmailDraftUrl = (messageId: string) => `${GMAIL}#drafts?compose=${messageId}`;
 

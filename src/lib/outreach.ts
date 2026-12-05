@@ -98,9 +98,25 @@ export const DEFAULT_OUTREACH_RULES: OutreachRules = {
 export const rulesOf = (s?: Pick<Settings, "outreach">): OutreachRules => (s?.outreach ? { ...DEFAULT_OUTREACH_RULES, ...s.outreach, sports: s.outreach.sports ?? DEFAULT_OUTREACH_RULES.sports } : DEFAULT_OUTREACH_RULES);
 
 const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+/**
+ * A list's phrases. Lists are comma-separated, but a school's own name can have a comma: "University of California,
+ * Los Angeles" stays one phrase (owner, 2026-12-04: split in two, "University of California" made every written-out
+ * UC campus a Bruin and a bare "Los Angeles" in a headline counted as UCLA). Fixes saved rules too, no migration.
+ */
+function listPhrases(list: MatchList): string[] {
+  const items = list.split(",").map((x) => x.trim()).filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < items.length; i++) {
+    if (/\bUniversity of California$/i.test(items[i]) && i + 1 < items.length && /^(Los Angeles|Berkeley|San Diego|Irvine|Davis|Santa Barbara|Santa Cruz|Riverside|Merced|San Francisco)$/i.test(items[i + 1])) {
+      out.push(`${items[i]}, ${items[i + 1]}`);
+      i++;
+    } else out.push(items[i]);
+  }
+  return out;
+}
 /** The first phrase of the list found in the text (as written there), or undefined. "a+b" needs both parts. */
 export function findMatch(list: MatchList, text: string): string | undefined {
-  for (const phrase of list.split(",").map((x) => x.trim()).filter(Boolean)) {
+  for (const phrase of listPhrases(list)) {
     const parts = phrase.split("+").map((x) => x.trim()).filter(Boolean);
     const hits = parts.map((part) => text.match(new RegExp(`\\b${escape(part)}\\b`, "i"))?.[0]);
     if (hits.length && hits.every(Boolean)) return hits[0];
@@ -127,11 +143,70 @@ export interface AffinityInfo {
 /** What the sheet notes and the captured profile say about their education and background (never their name). */
 function evidence(c: Pick<Contact, "school" | "comment" | "headline" | "profile">) {
   const profile = c.profile?.text ?? "";
-  const edu = profile.search(/\beducation\b/i);
   return {
-    education: [c.school ?? "", c.comment ?? "", c.headline ?? "", edu >= 0 ? profile.slice(edu, edu + 1500) : ""].join(" \n "),
+    education: [c.school ?? "", c.comment ?? "", c.headline ?? "", profileEducation(profile)].join(" \n "),
     all: [c.school ?? "", c.comment ?? "", c.headline ?? "", profile].join(" \n "),
   };
+}
+
+/** The captured profile's Education section (1,500 chars from the word "Education"), or "". */
+function profileEducation(profile: string) {
+  const edu = profile.search(/\beducation\b/i);
+  return edu >= 0 ? profile.slice(edu, edu + 1500) : "";
+}
+
+/** Where a fact behind a hook was read: a sheet column, the LinkedIn headline, or the captured profile. */
+export type EvidenceField = "school" | "comment" | "headline" | "profileEducation" | "profile";
+export const EVIDENCE_LABEL: Record<EvidenceField, string> = {
+  school: "School field",
+  comment: "Comment column (your notes)",
+  headline: "LinkedIn headline",
+  profileEducation: "LinkedIn profile, Education section",
+  profile: "LinkedIn profile",
+};
+
+/**
+ * Which field the tie affinityOf picked was read from, and the text that matched (for showing it, not deciding it):
+ * the same lists and the same fields in the same order as affinityOf, one field at a time. Undefined for standard,
+ * or when a "a+b" phrase was only matched across two fields.
+ */
+export function affinityEvidence(
+  c: Pick<Contact, "school" | "comment" | "headline" | "profile">,
+  a: AffinityInfo,
+  rules: OutreachRules = DEFAULT_OUTREACH_RULES,
+): { field: EvidenceField; text: string } | undefined {
+  const profile = c.profile?.text ?? "";
+  const eduFields: [EvidenceField, string][] = [
+    ["school", c.school ?? ""],
+    ["comment", c.comment ?? ""],
+    ["headline", c.headline ?? ""],
+    ["profileEducation", profileEducation(profile)],
+  ];
+  const allFields: [EvidenceField, string][] = [...eduFields.slice(0, 3), ["profile", profile]];
+  const first = (list: MatchList, fields: [EvidenceField, string][]) => {
+    for (const [field, text] of fields) {
+      const hit = findMatch(list, text);
+      if (hit) return { field, text: hit };
+    }
+    return undefined;
+  };
+  switch (a.kind) {
+    case "volunteer":
+      return a.volunteer ? first(a.volunteer.match, allFields) : undefined;
+    case "sports":
+      return a.sport ? first(a.sport.match, allFields) : undefined;
+    case "hometown":
+      return first(rules.hometown.match, allFields);
+    case "heritage": {
+      const word = rules.heritage.word.trim();
+      const hit = word ? (c.comment ?? "").match(new RegExp(`\\b${escape(word)}\\b`, "i"))?.[0] : undefined;
+      return hit ? { field: "comment", text: hit } : undefined;
+    }
+    case "standard":
+      return undefined;
+    default:
+      return first(rules[a.kind].match, eduFields);
+  }
 }
 
 const looksLikeSchool = (t: string) => /\b(university|college|school|institute)\b/i.test(t);
@@ -511,8 +586,7 @@ export function leftFirm(c: Pick<Contact, "bank" | "headline">): string | undefi
  * ("Orange County" OR Irvine OR …)`. Kept under ~30 words (Google drops the rest); "a+b" phrases use their first part.
  */
 export function ruleQuery(match: MatchList): string | undefined {
-  const words = match
-    .split(",")
+  const words = listPhrases(match)
     .map((x) => x.split("+")[0].trim())
     .filter((x) => x.length > 1);
   const terms: string[] = [];

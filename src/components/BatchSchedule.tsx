@@ -5,7 +5,8 @@ import { CalendarClock, Pencil, RotateCcw, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { notBeforeOf, sendableDraft } from "@/lib/serverSync";
 import { isoDayIn, planBatch, windowOf, daysLabel, type BatchOptions, type BatchPlan } from "@/lib/sendWindow";
-import { scheduleAtTimes, sendModeOf } from "@/lib/outreachRun";
+import { scheduleAtTimes, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
+import { BATCH_SIZE, fillBatch, shortBatch, shortBatchText } from "@/lib/outreachBatches";
 import { tzLabel } from "@/lib/availability";
 import type { Contact } from "@/lib/types";
 import { Button, Checkbox, Field, Input, Select, toast } from "./ui";
@@ -47,6 +48,7 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
   const [contacts, setContacts] = useState(initial);
   const saved = useStore((s) => s.settings.sendWindow);
   const settings = useStore((s) => s.settings);
+  const everyone = useStore((s) => s.contacts);
   const mode = sendModeOf(settings);
   const w = windowOf({ sendWindow: saved });
   const usable0 = useMemo(() => contacts.filter(canSchedule), [contacts]);
@@ -105,6 +107,18 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
     for (const [id, at] of overrides) if (out.has(id)) out.set(id, { ...out.get(id)!, at, warn: at.getTime() < now + 60_000 ? "that time has already passed" : undefined, note: "set by you" });
     return out;
   }, [usable, opts, dayPick, date, saved, overrides, seed, now]);
+  // Batches of 5 first emails (owner, 2026-12-04: "I don't want it so sometimes you only get 1 in a batch"): 1–4 new
+  // first emails need "Schedule anyway"; ready people (same desk, then bank, then anyone) can be added. Follow-ups and
+  // re-timed emails don't count.
+  const short = shortBatch(usable.filter((c) => !currentAt(c)).map((c) => sendableDraft(c)?.step ?? 1));
+  const [anyway, setAnyway] = useState(false);
+  const extra = useMemo(() => {
+    if (!short) return [];
+    const firsts = usable.filter((c) => !currentAt(c) && sendableDraft(c)?.step === 0);
+    const inDialog = new Set(contacts.map((c) => c.id));
+    const ready = everyone.filter((c) => !inDialog.has(c.id) && !c.serverSend && !c.gmailSchedule && sendableDraft(c)?.step === 0 && !seniorBlocked(c, settings));
+    return fillBatch(firsts, ready, BATCH_SIZE - short);
+  }, [short, usable, contacts, everyone, settings]);
   const warnings = [...plan.values()].filter((p) => p.warn).length;
   const passed = [...plan.values()].filter((p) => p.warn?.includes("already passed")).length;
   const set = (patch: Partial<BatchOptions>) => setOpts((o) => ({ ...o, ...patch }));
@@ -239,6 +253,23 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
         </ul>
       </div>
 
+      {short > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line bg-amber-soft px-3 py-2 text-[12.5px] text-amber">
+          <span className="min-w-[200px] flex-1">
+            {shortBatchText(short)}
+            {extra.length ? ` Ready to add: ${extra.map((c) => `${c.name} (${c.bank})`).join(", ")}.` : " Nobody else has a first-email draft ready: draft more on the bank's page or Outreach."}
+          </span>
+          {extra.length > 0 && (
+            <Button size="sm" onClick={() => setContacts((list) => [...list, ...extra])}>
+              Add {extra.length}
+            </Button>
+          )}
+          <label className="inline-flex items-center gap-1.5 text-ink-2">
+            <Checkbox checked={anyway} onChange={setAnyway} /> Schedule anyway
+          </label>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="mr-auto text-[12px] text-muted">
           {mode === "coverage" ? "Coverage sends each from your Gmail at its time." : "They go on “To schedule in Gmail” at these times; the extension (or you) puts them in Gmail's Schedule send."}
@@ -250,8 +281,8 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
           variant="primary"
           loading={busy}
           icon={<CalendarClock className="size-4" />}
-          disabled={!usable.length || passed > 0}
-          title={passed ? "Some times have already passed: change them or leave those people out" : undefined}
+          disabled={!usable.length || passed > 0 || (short > 0 && !anyway)}
+          title={passed ? "Some times have already passed: change them or leave those people out" : short && !anyway ? `Add people to make ${BATCH_SIZE}, or tick Schedule anyway` : undefined}
           onClick={async () => {
             setBusy(true);
             try {

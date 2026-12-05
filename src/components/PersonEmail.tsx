@@ -91,7 +91,7 @@ export function PersonEmail({ c }: { c: Contact }) {
       n.err.forEach((m) => toast.err(m));
       if (n.ok) toast.ok(c.draft?.gmailDraftId ? "Gmail draft updated with your edits." : "In Gmail as a draft.");
     });
-  const schedule = () =>
+  const schedule = (allowSmall = false) =>
     run("schedule", async () => {
       if (dirty) save();
       const { draftAndSchedule } = await import("@/lib/outreachRun");
@@ -100,7 +100,9 @@ export function PersonEmail({ c }: { c: Contact }) {
         const { gmailDrafts } = await import("@/lib/outreachRun");
         await gmailDrafts([c.id], { allowSenior: true });
       }
-      const r = await draftAndSchedule([c.id], { allowSenior: true });
+      const r = await draftAndSchedule([c.id], { allowSenior: true, allowSmall });
+      // A first email on its own (first emails go out 5 at a time): ask, with a way through.
+      if (r.small) return void toast.info(r.err[r.err.length - 1], [{ label: "Schedule anyway", onClick: () => void schedule(true) }]);
       r.err.forEach((m) => toast.err(m));
       r.info.forEach((m) => toast.info(m));
       r.ok.forEach((m) => toast.ok(m));

@@ -2,6 +2,7 @@ import type { Contact } from "./types";
 import { DAY, latestIso } from "./util";
 import { chatDayKey, chatRecords } from "./chatEvidence";
 import { lastExchange } from "./mailLedger";
+import { pendingSend } from "./followups";
 
 /**
  * Things to think about (owner, 2026-11-21): replies you haven't answered, people who replied and then went quiet
@@ -401,11 +402,11 @@ export const wrongAddress = (contacts: Contact[]) => contacts.filter((c) => c.ma
  * Where someone you've talked with stands, and why they are or aren't on Warm follow-ups (owner, 2026-11-22: "the BMO
  * chat with Rohan Desai is not there, which is really weird"). `engaged` = replied, met you, or referred you.
  */
-/** A send already queued to them (Gmail Schedule send, or Coverage's own queue) that hasn't gone out. */
-export const queuedFor = (c: Pick<Contact, "scheduledAt" | "serverSend" | "gmailSchedule">, now = Date.now()) =>
-  [c.scheduledAt, c.serverSend?.sendAt, c.gmailSchedule && c.gmailSchedule.state !== "failed" ? c.gmailSchedule.at : undefined]
-    .filter((x): x is string => !!x && Date.parse(x) > now)
-    .sort()[0];
+/**
+ * A send already queued to them (Gmail Schedule send, the "To schedule in Gmail" list, or Coverage's own queue) that
+ * hasn't gone out. Same test as everywhere else (followups.ts#pendingSend), so no list disagrees about who's queued.
+ */
+export const queuedFor = (c: Contact, now = Date.now()) => pendingSend(c, now)?.at;
 
 export function standing(c: Contact, now: number, isReferrer: (c: Contact) => boolean = () => false): { engaged: boolean; listed: boolean; text: string } {
   const met = chatRecords(c, now).some((r) => r.state !== "rejected") || !!c.call;

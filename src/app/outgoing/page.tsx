@@ -7,6 +7,7 @@ import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
 import { Button, Card, Checkbox, Empty, toast } from "@/components/ui";
 import { ScheduledList } from "@/components/ScheduledList";
+import { OutreachBatches } from "@/components/OutreachBatches";
 import { SendModeSwitch } from "@/components/AutoSend";
 import { useStore } from "@/lib/store";
 import { useExtension } from "@/lib/applyBridge";
@@ -66,10 +67,12 @@ export default function OutgoingPage() {
       setBusy(null);
     }
   };
-  const schedule = () =>
+  const schedule = (allowSmall = false) =>
     run("schedule", async () => {
       const { draftAndSchedule } = await import("@/lib/outreachRun");
-      const r = await draftAndSchedule([...sel]);
+      const r = await draftAndSchedule([...sel], { allowSmall });
+      // 1–4 first emails (they go out 5 at a time): ask, with a way through.
+      if (r.small) return void toast.info(r.err[r.err.length - 1], [{ label: "Schedule anyway", onClick: () => void schedule(true) }]);
       if (r.needs.length) {
         toast.info("A template needs a fact first (like their school). Opening Email drafts.");
         router.push(`/drafts?ids=${[...sel].join(",")}`);
@@ -163,6 +166,9 @@ export default function OutgoingPage() {
 
       {/* 2. Scheduled */}
       <ScheduledList />
+
+      {/* Batches to review in Gmail (Outreach/Batch N) */}
+      <OutreachBatches limit={5} />
 
       {/* 3. Sent recently */}
       <Card>

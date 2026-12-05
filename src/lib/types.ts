@@ -641,6 +641,14 @@ export interface GmailLabelSettings {
   state: boolean;
   /** IB/<office>, IB/<office>/Bank/<bank>, IB/<office>/Group/<team>. */
   office: boolean;
+  /** IB/Bank/<bank> on every email with that bank: bankers' threads and drafts, and application emails. undefined = on. */
+  bank?: boolean;
+  /** Bank label names seen in your Gmail (IB/Bank/…, IB/SF/Bank/…), so links from Coverage open the label you have. */
+  known?: string[];
+  /** Outreach batches (lib/outreachBatches.ts), newest first (≤ 40): each bulk schedule gets "Outreach/Batch N". */
+  batches?: OutreachBatch[];
+  /** The last batch number used (numbers never repeat, even after a batch is dropped from the list). */
+  batchSeq?: number;
   /** SEND NOW / HOLD - desk full / CHECK - email or role on each unsent Gmail draft (lib/gmailLabels.ts#ACTION). undefined = on. */
   action?: boolean;
   /** The action label Coverage itself put on each person's email (contact id → label). Only these are ever taken off:
@@ -649,7 +657,38 @@ export interface GmailLabelSettings {
   /** Apply on every Sync, when Gmail's label permission was granted in this tab. */
   auto: boolean;
   /** Recent runs, newest first (≤ 5), so one can be undone. */
-  log?: { at: string; changes: { threadId: string; draftId?: string; contactId: string; name: string; add: string[]; remove: string[]; why?: string; undone?: boolean }[] }[];
+  log?: { at: string; changes: { threadId: string; draftId?: string; messageId?: string; contactId: string; name: string; add: string[]; remove: string[]; why?: string; undone?: boolean }[] }[];
+}
+
+/** One email in an outreach batch: the Gmail draft it was scheduled from (and its message / thread once read). */
+export interface BatchItem {
+  contactId: string;
+  name: string;
+  bank: string;
+  draftId: string;
+  /** 0 = first email, n = follow-up #n. */
+  step: number;
+  messageId?: string;
+  threadId?: string;
+}
+
+/**
+ * The emails one bulk schedule put out (owner, 2026-12-04: "for every bulk select & email batch that I send, tag them with
+ * a batch number" so a batch can be audited on its own). Labelled "Outreach/Batch <n>" in Gmail; the label is
+ * temporary: "Remove label" deletes it once you've reviewed the batch.
+ */
+export interface OutreachBatch {
+  n: number;
+  at: string;
+  kind: "first" | "follow_up" | "mixed";
+  items: BatchItem[];
+  /** When the label went on in Gmail (unset = not yet: needs Gmail's label permission in a tab). */
+  labeledAt?: string;
+  /** Emails the label couldn't be put on (sent or deleted before it could be found). */
+  unlabeled?: number;
+  reviewedAt?: string;
+  /** You removed the label from Gmail. */
+  removedAt?: string;
 }
 
 /**

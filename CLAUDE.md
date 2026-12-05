@@ -617,6 +617,18 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `BatchSchedule`), Ready to email (tick → `draftFirstEmails` + `gmailDrafts` → `BatchSchedule`; only ticked people,
   never everyone), Need an email (Find emails), Find people for an empty desk. "Desks here" edits `deskPick` (usual
   desks, offices where you have people, add any office + team; "Use my usual desks" clears it).
+- **One "on its way" test (owner, 2026-12-04: Thomas Goomer, drafted + scheduled on his person page, was still under
+  the JPM desk's "Drafted, not scheduled" with Schedule offered again):** `deskStats.drafted` was status drafted +
+  draft only, and every list had its own idea of "queued" (`queuedAt` / `queuedFor` were future-only, so a Gmail
+  hand-off whose slot passed before the extension ran was a "Send draft" again; the Outreach board counted any
+  non-failed hand-off, even one for an email that already went out). Now `followups.ts#pendingSend(c)` → `{at, how:
+  coverage | gmail | waiting}` is the only test: `serverSend`, `gmailSchedule` waiting (any time) or scheduled (ahead),
+  `scheduledAt` ahead; a hand-off for an email already sent (step 0 + sentAt, follow-up #n once n went, a check-in
+  after a later email) or a failed one doesn't count. Used by `nextAction` (kind `scheduled`, "waiting to be
+  scheduled in Gmail"), `liveKind` (awaiting), bank to-dos, `shouldMoveOn`, `queuedFor`, `outreachBoard`, `deskStats`
+  (`drafted` excludes them, new `scheduled` list → DeskDashboard "Scheduled" with time + how, link to Outgoing;
+  "Outstanding" list renamed "Waiting on a reply" without them), `whyNotSchedulable`, `handoffDrafts` / `listDraftsAt`
+  and `queueSends` (a stale "scheduled" hand-off from follow-up #1 no longer blocks #2). `check:flow` § 8.
 
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 
@@ -660,6 +672,82 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **Tested 2026-12-04** (same harness, mock cards in London / "United States" + a profile whose `<main>` only shows
   Experience after scrolling, like LinkedIn): London left out from the card, the "United States" one left out as NY
   from its experience page, 3 SF people verified, the run in IDB `findRuns`. `check:flow` has the location cases.
+
+## Planned connection chip (owner, 2026-12-04; `check:outreach`)
+
+- **Why:** "point to the connection / cold email you plan on making, so I can decide which emails to send first … how do
+  you even find if they're a fellow UC student?" `lib/plannedConnection.ts#plannedConnection(c, settings, contacts)`
+  (pure; undefined once emailed, `wasEmailed`) = `composeOutreach` + `hookFor` + `mentionFor`, never its own matching:
+  kind, label ("Fellow Bruin", "Fellow UC student (UC Berkeley)", "Volunteer: tutoring"), subject (+ `draftSubject` when
+  the draft says otherwise), tailored (= the hook holds `PATH`), team hook, smart mention, `held` (seniorSkipReason),
+  flags. Strength: volunteer / sports / hometown / heritage / school / grad = strong, city / system / state = medium,
+  standard = weak (a smart mention lifts it to medium); `score` / `byConnection` sort strongest first.
+- **Evidence:** `outreach.ts#affinityEvidence(c, a, rules)` re-runs the same lists one field at a time (School field →
+  Comment → headline → profile Education; volunteer / sports / hometown read the whole profile; heritage only Comment)
+  to say where the tie was read. affinityOf itself is unchanged.
+- **UI:** `components/ConnectionChip.tsx` (dot + "Fellow Bruin · strong", click = based on / subject / hooks / "How
+  Coverage picks the connection" → Settings → Outreach rules): Contacts table "Connection" column (header sorts),
+  person page About "Planned connection", DeskDashboard Ready to email (sorted) / Drafted / Need an email, Outreach
+  board's per-bank people (sorted).
+- **Known rule gap (not changed):** the default school list splits "University of California, Los Angeles" at the
+  comma, so a plain "University of California" (e.g. "University of California, Berkeley") reads as UCLA; the chip shows
+  it as `"University of California" in School field`.
+
+## Add people in bulk on the bank page (owner, 2026-12-04; `check:bulkcontacts`)
+
+- **Why:** "bulk-create contacts based on their emails (i can also type their names)… under the bank desks, making it
+  easier to assign desks". `components/BulkAddPeople.tsx` = "Add people" (collapsed) at the bottom of the bank page's
+  desk dashboard (`DeskDashboard`); `/bank?key=…#add-people` opens it (or the `coverage:add-people` window event; the
+  Add contact form links there once its bank is one you track).
+- **Parsing** (`lib/bulkContacts.ts`, pure): one line = a person, a Gmail To: line = several (split after each
+  address). "addr", "Name <addr>", `"Last, First" <addr>`, "Name, addr, Title, SF Tech", tab cells from Excel, a name
+  alone; bullets / numbering / a header row / `#` lines skipped, ≤ 300. The first piece is the name unless the line
+  starts with the address ("Austin Lee" stays a name); later pieces that are an office / team (`officeWord`: Houston →
+  Texas, Chicago → CHI) set the row's desk, title words (`TITLE`) the Position. `nameFromEmail` only for
+  first.last / first_last / first-last (middle initial dropped); jdoe / janedoe / j.doe = "" → "Type their name".
+- **Review** (`reviewRows`): `checkEmail` / `checkName` errors; `domainWarning` (personal / school address, another
+  bank's domain via `offSheet.ts#bankDomains` + `bankForDomain`, or not a domain known for this bank: warns, never
+  unticks); `existingMatch` = same address or alias anywhere, or `looseSameName` at this bank ("Maybe X, already here
+  with <their address>" when both have different addresses); a second copy in the paste = "Listed twice (line N)".
+  Duplicates and errors start unticked. Desk per row = `pickDesk` (line's office / team vs the bank's desks: `v.desks`
+  + `deskChoices`; an office you don't target becomes its own desk) else "Desk for all" (first desk with room).
+- **Add:** each row → `actions.ts#addManualContact` (bank = how your contacts there spell it; a row on the bank's tab
+  when a workbook is open; email = `emailSource: "manual"` = checked → the desk's Ready to email) with location /
+  region from `deskPlace` (Texas = location "Texas", region Other), then `regionSource` / `teamSource` "manual" and a
+  history note. Toast: Undo (`deleteContacts(ids, {rows: false})`) and "Find N emails" (`enrichContacts`) for rows
+  with no address. Lines with anyone not added stay in the box.
+- **Not click-tested** (no dev server run): the box, the hash / event opening, the toast actions.
+
+## Gmail labels v2: a label per bank, desk links, outreach batches, batches of 5 (owner, 2026-12-04; `check:accuracy`)
+
+- **Bank label** `IB/Bank/<bank>` (`gmailLabels.ts#bankLabel`, rule `labels.bank`, undefined = on) on every email with
+  that bank: bankers' threads (`threadsOf` = ledger out-threads + `contact.threadId`), their unsent drafts (with
+  `placeLabels` = bank / office / group, never state, so the email carries them once scheduled / sent) and application
+  emails (`planAppLabels`: `job.emails` message ids, `LabelChange.messageId`). The bank part reuses your own label name
+  (`bankSegment` now reads `IB/Bank/…` and `IB/<office>/Bank/…`; "Houlihan"). Names seen are kept in `labels.known`
+  (`rememberBankLabels`, on preview / apply / batch) so links open the label you have. Bank page header → **Open in
+  Gmail** (`components/GmailLabelLinks.tsx#BankGmailButton`, Gmail's `#label/` view, `gmailLinks.ts#gmailLabelUrl`).
+- **Office**: `officeCode` = region, or TX from a Houston / Dallas location (was no office label at all). Each desk on
+  the bank page (`DeskDashboard` column header) links "Gmail" = `IB/<office>/Bank/<bank>` (`officeGmailUrl`; Texas → TX).
+  Team stays `IB/<office>/Group/<team>`.
+- **Batches** (`lib/outreachBatches.ts` pure, `lib/batchRun.ts`): every bulk schedule records batch N in
+  `settings.labels.batches` (≤ 40, newest first; `batchSeq` = last number, never reused; synced in `s:settings`) with
+  each email's contact, Gmail draft id, step, message / thread once found. Hooked in `scheduleAtTimes` (BatchSchedule),
+  `scheduleDrafts` (draftAndSchedule, Outreach), and Cold outreach's own queueSends / follow-up hand-off. Only emails
+  this click newly scheduled count; a draft already in a batch never joins another (re-time, retry). `batchAfterScheduling`
+  labels `Outreach/Batch N` (+ place labels) BEFORE the extension moves drafts to Gmail's Scheduled folder, only with the
+  label permission already granted in the tab (never a popup mid-run); otherwise the toast offers "Label it in Gmail" and
+  Sync's `autoLabels` → `labelPendingBatches` (≤ 14 days) does it. A draft gone (scheduled / sent) is found in its
+  thread (SCHEDULED, or SENT since the batch). Redraft = new Gmail message → `relabelBatchesFor`. Toast "Open batch N
+  in Gmail" (`batchUrl` = `#label/Outreach%2FBatch+N`). `components/OutreachBatches.tsx` on /labels and /outgoing: to
+  review / all, Label in Gmail, Mark reviewed, Remove label (deletes Coverage's own label = off every email at once).
+- **Batches of 5** (owner: "cold email should just be in batches of 5… I only scheduled 1 email via Thomas Goomer"):
+  `shortBatch` = 1–4 NEW first emails (follow-ups and re-times exempt). BatchSchedule shows an amber notice, "Add K"
+  (`fillBatch`: ready first-email Gmail drafts not queued, same desk → same bank → anyone, oldest draft first, no VP+
+  without a tie) and a "Schedule anyway" tick the Schedule button waits for. `draftAndSchedule` returns `small` (+ an
+  err line) unless `allowSmall`; person page, PersonEmail, Outgoing and Outreach show it with "Schedule anyway".
+- Not run against real Gmail: whether a label on a draft's message survives the extension's Schedule send and
+  `drafts.send` (if not, the batch's "Label again" finds each email in its thread: SCHEDULED, or SENT since the batch), and Gmail's `#label/` URL for names with `&` / `.`.
 
 ## Cold outreach: same-day scheduling, bulk draft / redraft (owner, 2026-12-03; `check:outreach`)
 
@@ -1908,6 +1996,9 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `{{outreach_hook}} {{base_ask}}`. `fillPlaceholders` expands `outreach_*` first via `composeOutreach` (they contain `{{position}}`).
   `ruleAssign` returns the outreach template for everyone when it exists. Store v8 adds it, makes `base_3p` the only active base,
   replaces the old tech hook text / Garamond font / criteria if never edited, and adds the E1–E4 experiments.
+- **Lists with a comma inside a name** (`outreach.ts#listPhrases`, owner 2026-12-04): "University of California, Los
+  Angeles" (and the other campuses) stays one phrase. Split in two, "University of California" made every written-out UC
+  campus a Bruin and a bare "Los Angeles" in a headline counted as UCLA. Applies to saved rules too (no migration).
 - **Affinity** (`affinityOf`): volunteer > Washington > Chinese > UCLA/Anderson > LA > UC > California > standard. "Chinese" comes only
   from the owner's Comment notes, never from a name. Schools come from school / comment / headline / the profile's Education section.
 - **Tailored hooks** ("your path from X to Y") are `[[AI: …]]` slots, written only when a LinkedIn profile was captured (`contact.profile`,

@@ -6,6 +6,7 @@ import { DESK_PRESETS, locationMatches } from "./desks";
 import { PRESTIGE, officeSlots, officesFor } from "./bankWork";
 import { isPrivateEquity } from "./bankTabs";
 import { emailVerified } from "./outreach";
+import { pendingSend } from "./followups";
 import { tierIndex } from "./segments";
 
 /**
@@ -58,7 +59,8 @@ export interface BoardInput {
 }
 
 const notEmailed = (c: Contact) => (c.status === "new" || c.status === "drafted") && !c.sentAt;
-const queued = (c: Contact) => !!c.serverSend || (!!c.gmailSchedule && c.gmailSchedule.state !== "failed") || (!!c.scheduledAt && Date.parse(c.scheduledAt) > Date.now());
+/** Already on its way (followups.ts#pendingSend: the same test as the desk dashboard and Follow-ups). */
+const queued = (c: Contact, now = Date.now()) => !!pendingSend(c, now);
 
 export function shadeFor(missing: number, total: number): BoardRow["shade"] {
   if (missing <= 0 || total <= 0) return 0;
@@ -91,9 +93,9 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
       found,
       needEmail: found.filter((c) => !emailVerified(c)),
       // A draft you deleted in Gmail = no (lib/deletedDraft.ts): not "ready" again until you bring it back.
-      ready: found.filter((c) => emailVerified(c) && !c.draft && !c.deletedDraft && !isHeld(c)),
+      ready: found.filter((c) => emailVerified(c) && !c.draft && !c.deletedDraft && !isHeld(c) && !queued(c, opts.now)),
       held: found.filter((c) => emailVerified(c) && !c.draft && isHeld(c)),
-      drafted: found.filter((c) => !!c.draft && !queued(c)),
+      drafted: found.filter((c) => !!c.draft && !queued(c, opts.now)),
       // Prestige first, then how much is missing (a share, so a 1-office bank isn't buried).
       score: prestige * 0.7 + (missing / total) * 0.3,
     };

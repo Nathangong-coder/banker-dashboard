@@ -84,5 +84,10 @@ eq("editing one tracked message changes exactly one doc", Object.keys(diffDocs(t
 
 eq("unknown doc keys are refused", [validDocKey("x:1"), validDocKey(""), validDocKey("c:" + "a".repeat(700))], [false, false, false]);
 
+// Outreach batches (settings.labels.batches / batchSeq) ride in the settings doc, so every browser numbers them alike.
+const labelled = { ...state, settings: { ...state.settings, labels: { state: true, office: true, auto: false, batchSeq: 2, batches: [{ n: 2, at: "2026-12-04T17:00:00Z", kind: "first", items: [{ contactId: "m_1", name: "A", bank: "JPM", draftId: "r-1", step: 0 }] }] } } };
+const lDocs = toDocs(labelled);
+eq("outreach batches sync in s:settings and round trip", (fromDocs(lDocs) as typeof labelled).settings.labels, labelled.settings.labels);
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

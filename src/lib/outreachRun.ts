@@ -7,7 +7,7 @@ import { notePixelDraft, pixelFor, trackedKindOf } from "./trackingActions";
 import { fillPlaceholders, hasAiSlots, missingFacts, missingPlaceholders, ruleAssign, AI_SLOT } from "./template";
 import { EMAIL_FONTS, type Contact, type RequiredFact, type Settings, type Template } from "./types";
 import { pool } from "./util";
-import { pendingFollowUpDraft } from "./followups";
+import { pendingFollowUpDraft, pendingSend } from "./followups";
 import { assignTrial, pickBase, pickVariant, trialTally, usageTally } from "./experiments";
 import { assignOutreachArms, composeOutreach, emailVerified, rulesOf, settleOutreachArms } from "./outreach";
 import { vpPlusWarning } from "./seniority";
@@ -19,6 +19,7 @@ import { addSmartMention } from "./mentionDrafts";
 import { applySchedule, gmailScheduledOverlap, queueSends, sendableDraft, syncServer } from "./serverSync";
 import { addToHandoff, listDraftsAt } from "./handoffActions";
 import { useExtension } from "./applyBridge";
+import { BATCH_SIZE, shortBatch, shortBatchText } from "./outreachBatches";
 
 /**
  * First cold emails, start to finish, shared by Email drafts and the Outreach home (owner, 2026-11-27: "within the
@@ -226,11 +227,19 @@ export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: 
   const mode = sendModeOf(s.settings);
   const why = new Map<string, string>();
   const overlap: string[] = [];
-  if (mode === "coverage") return { n: await queueSends(people, why, overlap), mode, overlap, why };
+  const wasQueued = new Set(people.filter((c) => c.serverSend || c.gmailSchedule).map((c) => c.id));
+  // Batch N (lib/batchRun.ts): the emails this click put on their way, labelled before Gmail schedules them.
+  const batch = () => import("./batchRun").then((b) => b.batchAfterScheduling(useStore.getState().contacts.filter((c) => ids.includes(c.id) && !wasQueued.has(c.id) && (c.serverSend || c.gmailSchedule)).map((c) => c.id))).catch(() => null);
+  if (mode === "coverage") {
+    const n = await queueSends(people, why, overlap);
+    await batch();
+    return { n, mode, overlap, why };
+  }
   // Gmail mode: anyone already in Gmail's Scheduled folder stays out (the hand-off list skips them too).
   const inGmail = await gmailScheduledOverlap(people).catch(() => new Map<string, string>());
   overlap.push(...people.filter((c) => inGmail.has(c.id)).map((c) => c.name));
   const n = await addToHandoff(people.filter((c) => !inGmail.has(c.id)));
+  await batch();
   let note: string | undefined;
   if (n && useExtension.getState().features.gmailSchedule) {
     const { runGmailSchedule } = await import("./gmailScheduleRun");
@@ -257,6 +266,13 @@ export async function scheduleAtTimes(times: Map<string, Date>): Promise<{ n: nu
   });
   const viaCoverage = allowed.filter((c) => c.serverSend || mode === "coverage");
   const viaGmail = allowed.filter((c) => !c.serverSend && mode === "gmail");
+  // Only emails this click newly scheduled make a batch (re-timing a queued one doesn't).
+  const wasQueued = new Set(people.filter((c) => c.serverSend || c.gmailSchedule).map((c) => c.id));
+  let batched = false;
+  const batchNew = () =>
+    import("./batchRun")
+      .then((b) => b.batchAfterScheduling(useStore.getState().contacts.filter((c) => times.has(c.id) && !wasQueued.has(c.id) && (c.serverSend || c.gmailSchedule)).map((c) => c.id)))
+      .catch(() => null);
   let n = 0;
   if (viaCoverage.length) {
     const r = await applySchedule(new Map(viaCoverage.map((c) => [c.id, times.get(c.id)!])));
@@ -274,11 +290,15 @@ export async function scheduleAtTimes(times: Map<string, Date>): Promise<{ n: nu
     );
     n += r.n;
     skipped.push(...r.skipped);
+    // Batch N, labelled before the extension moves the drafts to Gmail's Scheduled folder.
+    await batchNew();
+    batched = true;
     if (r.n && useExtension.getState().features.gmailSchedule) {
       const { runGmailSchedule } = await import("./gmailScheduleRun");
       note = await runGmailSchedule().catch((e) => `On your list, but the extension couldn't schedule them in Gmail: ${(e as Error).message}`);
     } else if (r.n) note = `${r.n} on "To schedule in Gmail" at the times you picked. Press "Schedule ${r.n} in Gmail" under Scheduled (or turn on the extension's Gmail scheduling to have it done right away).`;
   }
+  if (!batched && n) await batchNew();
   return { n, skipped, note };
 }
 
@@ -351,6 +371,8 @@ export async function redraftEmails(ids: string[], opts: { allowSenior?: boolean
     useStore.getState().updateContacts(patches);
     await syncServer().catch(() => undefined);
   }
+  // A rewritten draft is a new Gmail message: put its batch label back on.
+  await import("./batchRun").then((b) => b.relabelBatchesFor(after.map((c) => c.id))).catch(() => undefined);
   return out;
 }
 
@@ -359,14 +381,24 @@ export async function redraftEmails(ids: string[], opts: { allowSenior?: boolean
  * email if there's no draft, put it in Gmail, then schedule it at their next slot. Your rules still hold (verified
  * email, VP+ without a tie, required facts). Returns the lines to show; `needs` = a template wants a fact first.
  */
-export async function draftAndSchedule(ids: string[], opts: { allowSenior?: boolean } = {}): Promise<{ ok: string[]; info: string[]; err: string[]; needs: Needs[] }> {
-  const out = { ok: [] as string[], info: [] as string[], err: [] as string[], needs: [] as Needs[] };
+export async function draftAndSchedule(
+  ids: string[],
+  opts: { allowSenior?: boolean; allowSmall?: boolean } = {},
+): Promise<{ ok: string[]; info: string[]; err: string[]; needs: Needs[]; small?: number }> {
+  const out: { ok: string[]; info: string[]; err: string[]; needs: Needs[]; small?: number } = { ok: [], info: [], err: [], needs: [] };
   // Say who can't be scheduled and why, instead of skipping them silently.
   const st0 = useStore.getState();
   const blocked = st0.contacts.filter((c) => ids.includes(c.id)).map((c) => ({ c, why: whyNotSchedulable(c, st0.settings, opts.allowSenior) })).filter((x) => x.why);
   if (blocked.length) out.err.push(`Can't schedule ${blocked.map((x) => `${x.c.name} (${x.why})`).slice(0, 4).join("; ")}${blocked.length > 4 ? ` and ${blocked.length - 4} more` : ""}.`);
   ids = ids.filter((id) => !blocked.some((x) => x.c.id === id));
   if (!ids.length) return out;
+  // Cold first emails go out 5 at a time (owner, 2026-12-04: one JPM email went out on its own): 1–4 asks first.
+  const small = shortBatch(st0.contacts.filter((c) => ids.includes(c.id)).map((c) => (c.sentAt ? 1 : 0)));
+  if (small && !opts.allowSmall) {
+    out.small = small;
+    out.err.push(`${shortBatchText(small)} Pick ${BATCH_SIZE - small} more on the bank's page or Outreach, or press Schedule anyway.`);
+    return out;
+  }
   const toDraft = useStore.getState().contacts.filter((c) => ids.includes(c.id) && !c.draft && !c.sentAt).map((c) => c.id);
   if (toDraft.length) {
     const d = await draftFirstEmails(toDraft, opts);
@@ -427,7 +459,8 @@ export async function moveCoverageSendsToGmail(): Promise<string> {
  */
 export function whyNotSchedulable(c: Contact, s: Settings, allowSenior = false): string | undefined {
   if (c.status === "ignored") return "marked as moved on";
-  if (c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "scheduled") return "already scheduled (see Outgoing)";
+  // pendingSend: the same "on its way" test as every list (a hand-off for an email that already went out doesn't count).
+  if (pendingSend(c)) return "already scheduled (see Outgoing)";
   if (c.sentAt && !pendingFollowUpDraft(c)) return `already emailed${c.sentAt ? ` on ${new Date(c.sentAt).toLocaleDateString("en-US", { month: "numeric", day: "numeric" })}` : ""}: their next email is a follow-up (Cold outreach)`;
   if (!c.email) return "no email address";
   if (!emailVerified(c)) return `email not verified (${c.emailSource ?? "unknown source"}): confirm it on their page`;

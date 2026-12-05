@@ -1,17 +1,3 @@
-## Queued by the owner (2026-12-04, in this order)
-
-1. **Gmail labels revamp:** label every email to / from a bank (bankers or applications) with that bank's name (one
-   click in Gmail finds them); label bankers' emails with office + team; label each bulk cold-outreach / follow-up
-   batch "Batch N" with a link that opens that batch in Gmail for auditing. Cold first emails go out in batches of 5
-   (never a batch of 1 like the JPM / Thomas Goomer one).
-2. **Bulk add contacts from emails** (names optional), under the bank page's desks, assigning desks there.
-3. **Bug:** an email drafted + scheduled from a person page (Thomas Goomer) still shows as "to schedule" under the
-   bank's desk (JP Morgan).
-4. **"Planned connection" chip** on contact rows and the bank page: which hook / affinity the first email will use
-   (fellow Bruin, UC, WA…), to prioritize; explain how `outreach.ts#affinityOf` decides it.
-
-# TODO
-
 ## UI polish, second pass (owner, 2026-12-02: "remind me to have us polish the UI again… second-pass")
 
 The CRM redesign (docs/DESIGN.md) is in, and the 12-01 accessibility tour fixed labels / hidden pages. Next pass:

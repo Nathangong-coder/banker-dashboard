@@ -3,6 +3,8 @@
 import { checkEmail, checkLinkedIn, checkName, checkText } from "@/lib/validate";
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
+import Link from "@/components/Link";
+import { canonBank } from "@/lib/banks";
 import { addManualContact, type NewContact } from "@/lib/actions";
 import { allocateRow, detectRegion } from "@/lib/workbook";
 import { REGIONS, type CellRef, type Region } from "@/lib/types";
@@ -147,6 +149,22 @@ function Form({ onClose, defaultBank, initial, row }: { onClose: () => void; def
             </span>
           )}
         </label>
+      )}
+      {!row && d.bank.trim() && banks.some((b) => canonBank(b) === canonBank(d.bank)) && (
+        <p className="col-span-2 text-[12px] text-muted">
+          Adding several people at {d.bank.trim()}?{" "}
+          <Link
+            href={`/bank?key=${encodeURIComponent(canonBank(d.bank))}#add-people`}
+            className="text-brass-ink hover:underline"
+            onClick={() => {
+              onClose();
+              // Already on that bank's page: the hash alone may not reach it.
+              setTimeout(() => window.dispatchEvent(new Event("coverage:add-people")), 400);
+            }}
+          >
+            Paste their emails on its page
+          </Link>
+        </p>
       )}
       <div className="col-span-2 flex justify-end gap-2 border-t border-line pt-4">
         <Button type="button" variant="ghost" onClick={onClose}>

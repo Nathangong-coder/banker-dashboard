@@ -16,6 +16,7 @@ import { Badge, Button, Card, Checkbox, Empty, Input, Modal, Select, StatusBadge
 import { OpenBadge } from "./OpenBadge";
 import { ContactModal } from "./ContactModal";
 import { AddContactModal } from "./AddContact";
+import { ConnectionChip, useConnectionPlans } from "./ConnectionChip";
 
 export interface Filters {
   q: string;
@@ -143,7 +144,14 @@ export function ContactsTable({
   const [open, setOpen] = useState<Contact | null>(null);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const rows = useContactFilter(contacts, f);
+  const filtered = useContactFilter(contacts, f);
+  // The connection each not-yet-emailed person's first email will use; the column header sorts strongest first.
+  const plans = useConnectionPlans(filtered);
+  const [byConnection, setByConnection] = useState(false);
+  const rows = useMemo(
+    () => (byConnection ? [...filtered].sort((a, b) => (plans.get(b.id)?.score ?? -1) - (plans.get(a.id)?.score ?? -1)) : filtered),
+    [filtered, plans, byConnection],
+  );
   const allSel = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
   return (
@@ -201,6 +209,16 @@ export function ContactsTable({
                 <th className="px-2 py-2 font-medium">Team</th>
                 <th className="px-2 py-2 font-medium">Position</th>
                 <th className="px-2 py-2 font-medium">Email</th>
+                <th className="px-2 py-2 font-medium" aria-sort={byConnection ? "descending" : "none"}>
+                  <button
+                    type="button"
+                    onClick={() => setByConnection((x) => !x)}
+                    title={byConnection ? "Back to the usual order" : "Strongest connection first (people not emailed yet)"}
+                    className={cn("uppercase tracking-wide hover:text-ink", byConnection && "text-ink")}
+                  >
+                    Connection{byConnection ? " ↓" : ""}
+                  </button>
+                </th>
                 <th className="px-2 py-2 font-medium">Status</th>
                 <th className="px-2 py-2 font-medium">First emailed</th>
                 <th className="px-2 py-2 font-medium">Last emailed</th>
@@ -256,6 +274,9 @@ export function ContactsTable({
                     ) : (
                       <span className="text-[12px] text-red/80">missing</span>
                     )}
+                  </td>
+                  <td className="max-w-[220px] px-2 py-2" onClick={(e) => e.stopPropagation()}>
+                    <ConnectionChip plan={plans.get(c.id)} />
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap">
                     <StatusBadge status={c.status} />

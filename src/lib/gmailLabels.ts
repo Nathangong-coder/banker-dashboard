@@ -1,8 +1,11 @@
 import type { Contact, GmailLabelSettings } from "./types";
+import type { JobApplication } from "./apply";
 import { canonBank } from "./banks";
 import { teamOf } from "./locationTeam";
 import { deskKey } from "./desks";
+import { officeOf } from "./offices";
 import { pendingFollowUpDraft } from "./followups";
+import { gmailLabelUrl } from "./gmailLinks";
 
 /**
  * Gmail labels that mirror the tracker (owner, 2026-11-23: "improve email labelling… for users that are more manual and
@@ -36,7 +39,7 @@ export const ACTION = {
 const ACTION_SET = new Set<string>(Object.values(ACTION));
 export const isActionLabel = (l: string) => ACTION_SET.has(l);
 
-export const DEFAULT_LABELS: GmailLabelSettings = { state: true, office: true, action: true, auto: false };
+export const DEFAULT_LABELS: GmailLabelSettings = { state: true, office: true, bank: true, action: true, auto: false };
 
 export type DraftAction = { contactId: string; name: string; draftId: string; subject: string; label: string; why: string };
 
@@ -81,16 +84,25 @@ export function draftActions(contacts: Contact[], cap: number, checkWhy: (c: Con
 
 /**
  * The changes for each draft, given its message's current label NAMES (drafts Gmail no longer has are left out).
- * Only the action label Coverage put on before (`applied`) is taken off; one you added by hand stays.
+ * Only the action label Coverage put on before (`applied`) is taken off; one you added by hand stays. `more` = other
+ * labels the draft should carry (bank / office / group), so the email has them once it's scheduled or sent; with
+ * `action: false` the action label itself is left out.
  */
-export function planDraftLabels(actions: DraftAction[], current: Map<string, string[]>, applied: Record<string, string> = {}): LabelChange[] {
+export function planDraftLabels(
+  actions: DraftAction[],
+  current: Map<string, string[]>,
+  applied: Record<string, string> = {},
+  opts: { action?: boolean; more?: Map<string, string[]> } = {},
+): LabelChange[] {
   const out: LabelChange[] = [];
+  const withAction = opts.action !== false;
   for (const a of actions) {
     const have = current.get(a.draftId);
     if (!have) continue;
-    const add = have.includes(a.label) ? [] : [a.label];
+    const want = [...(withAction ? [a.label] : []), ...(opts.more?.get(a.contactId) ?? [])];
+    const add = [...new Set(want)].filter((l) => !have.includes(l));
     const mine = applied[a.contactId];
-    const remove = mine && mine !== a.label && have.includes(mine) ? [mine] : [];
+    const remove = withAction && mine && mine !== a.label && have.includes(mine) ? [mine] : [];
     if (add.length || remove.length) out.push({ threadId: "", draftId: a.draftId, contactId: a.contactId, name: a.name, subject: a.subject, add, remove, why: a.why });
   }
   return out;
@@ -104,14 +116,41 @@ export function stateLabel(c: Contact): string | null {
   return null;
 }
 
+/** A bank label: IB/Bank/<bank> (every office) or IB/<office>/Bank/<bank>; the bank part is group 1. */
+const BANK_LABEL = /^IB\/(?:[^/]+\/)?Bank\/(.+)$/;
+
 /** The bank's part of the label: a bank label you already have for it (by canonBank) wins over the tracker's name. */
 export function bankSegment(bank: string, existing: string[]) {
   const key = canonBank(bank);
   // "Houlihan" is your label for Houlihan Lokey: the same key, or one key starting the other (4+ letters).
   const same = (k: string) => k === key || (Math.min(k.length, key.length) >= 4 && (key.startsWith(k) || k.startsWith(key)));
-  const mine = existing.map((n) => n.match(/^IB\/[^/]+\/Bank\/(.+)$/)?.[1]).find((b) => b && same(canonBank(b)));
+  const mine = existing.map((n) => n.match(BANK_LABEL)?.[1]).find((b) => b && same(canonBank(b)));
   return (mine ?? bank).replace(/\//g, "-").trim();
 }
+
+/**
+ * One label per bank across every office and every kind of email (owner, 2026-12-04: "tag each bank's emails, bankers
+ * or application, with that bank's name so I can easily search for them"): IB/Bank/<bank>, next to the owner's own
+ * IB/<office>/Bank/<bank> labels, reusing their name for the bank ("Houlihan").
+ */
+export const bankLabel = (bank: string, existing: string[]) => `IB/Bank/${bankSegment(bank, existing)}`;
+
+/** The office part of a banker's labels: their region, or Texas from the location (TX desks: Houston / Dallas). */
+export function officeCode(c: Pick<Contact, "region" | "location">): string | undefined {
+  if (c.region !== "Other") return c.region;
+  return officeOf(c.location ?? "") === "TX" ? "TX" : undefined;
+}
+
+/** A desk's office (bankDesks: "SF", "Texas"…) as it appears in labels. */
+export const labelOffice = (office: string) => (office === "Texas" ? "TX" : office);
+
+/** The bank label names in your Gmail (IB/Bank/…, IB/SF/Bank/…), kept so Coverage's links open the label you have. */
+export const knownBankLabels = (names: string[]) => [...new Set(names.filter((n) => BANK_LABEL.test(n)))].sort().slice(0, 400);
+
+/** Gmail, opened on every email with this bank (the IB/Bank/<bank> label). */
+export const bankGmailUrl = (bank: string, known: string[] = []) => gmailLabelUrl(bankLabel(bank, known));
+/** Gmail, opened on the bankers you emailed at one office of a bank (IB/<office>/Bank/<bank>). */
+export const officeGmailUrl = (bank: string, office: string, known: string[] = []) => gmailLabelUrl(`IB/${labelOffice(office)}/Bank/${bankSegment(bank, known)}`);
 
 export function wantedLabels(c: Contact, rules: GmailLabelSettings, existing: string[]): string[] {
   const out: string[] = [];
@@ -119,11 +158,35 @@ export function wantedLabels(c: Contact, rules: GmailLabelSettings, existing: st
     const s = stateLabel(c);
     if (s) out.push(s);
   }
-  if (rules.office && c.region !== "Other") {
-    out.push(`IB/${c.region}`);
-    if (c.bank) out.push(`IB/${c.region}/Bank/${bankSegment(c.bank, existing)}`);
+  if (rules.bank !== false && c.bank) out.push(bankLabel(c.bank, existing));
+  const office = officeCode(c);
+  if (rules.office && office) {
+    out.push(`IB/${office}`);
+    if (c.bank) out.push(`IB/${office}/Bank/${bankSegment(c.bank, existing)}`);
     const team = teamOf(c);
-    if (team) out.push(`IB/${c.region}/Group/${team.replace(/\//g, "-")}`);
+    if (team) out.push(`IB/${office}/Group/${team.replace(/\//g, "-")}`);
+  }
+  return out;
+}
+
+/** The labels a draft (or a just-scheduled email) should carry: bank / office / group, never a state label. */
+export const placeLabels = (c: Contact, rules: GmailLabelSettings, existing: string[]) => wantedLabels(c, { ...rules, state: false }, existing);
+
+/**
+ * Application emails (confirmations, interviews…: `job.emails`, message ids) get the firm's bank label too. `current` =
+ * each message's label NAMES (messages Gmail no longer has are left out).
+ */
+export function planAppLabels(jobs: JobApplication[], rules: GmailLabelSettings, current: Map<string, string[]>, existing: string[]): LabelChange[] {
+  if (rules.bank === false) return [];
+  const out: LabelChange[] = [];
+  for (const j of jobs) {
+    if (!j.company?.trim()) continue;
+    const label = bankLabel(j.company, existing);
+    for (const e of j.emails ?? []) {
+      const have = current.get(e.id);
+      if (!have || have.includes(label)) continue;
+      out.push({ threadId: "", messageId: e.id, contactId: `job:${j.id}`, name: `${j.company} application`, subject: e.subject, add: [label], remove: [], why: j.role });
+    }
   }
   return out;
 }
@@ -141,10 +204,10 @@ export function nextApplied(applied: Record<string, string>, changes: Pick<Label
 }
 
 /** Threads to label: ones you wrote in (cold outreach and replies), from the conversation Coverage keeps per person. */
-export const threadsOf = (c: Contact) => [...new Set((c.mail?.messages ?? []).filter((m) => m.dir === "out").map((m) => m.threadId))];
+export const threadsOf = (c: Contact) => [...new Set([...(c.mail?.messages ?? []).filter((m) => m.dir === "out").map((m) => m.threadId), ...(c.threadId ? [c.threadId] : [])])];
 
-/** One thread (or, with `draftId`, one Gmail draft) to change, and why. */
-export type LabelChange = { threadId: string; draftId?: string; contactId: string; name: string; subject: string; add: string[]; remove: string[]; why?: string };
+/** One thread (or, with `draftId`, one Gmail draft; with `messageId`, one message) to change, and why. */
+export type LabelChange = { threadId: string; draftId?: string; messageId?: string; contactId: string; name: string; subject: string; add: string[]; remove: string[]; why?: string };
 
 /** What would change, given each thread's current label NAMES. */
 export function planLabels(contacts: Contact[], rules: GmailLabelSettings, current: Map<string, string[]>, existing: string[]): LabelChange[] {
@@ -165,7 +228,7 @@ export function planLabels(contacts: Contact[], rules: GmailLabelSettings, curre
         ...(rules.action !== false && !draftInThread && mine && have.includes(mine) ? [mine] : []),
       ];
       if (add.length || remove.length) {
-        const subject = c.mail!.messages.find((m) => m.threadId === t)?.subject ?? "";
+        const subject = c.mail?.messages.find((m) => m.threadId === t)?.subject ?? c.draft?.subject ?? "";
         out.push({ threadId: t, contactId: c.id, name: c.name, subject, add, remove });
       }
     }

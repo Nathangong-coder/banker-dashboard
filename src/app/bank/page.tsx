@@ -17,6 +17,7 @@ import { FirmEditor, fetchFirmInfo, saveFirm } from "@/components/FirmEditor";
 import { openedLabel } from "@/lib/applied";
 import { EditContactButton } from "@/components/EditContact";
 import { DeskDashboard } from "@/components/DeskDashboard";
+import { BankGmailButton } from "@/components/GmailLabelLinks";
 import { deskLabel } from "@/lib/bankDesks";
 
 /**
@@ -100,6 +101,7 @@ function Bank() {
             <Link href={`/drafts?bank=${enc(v.r.name)}`} className="inline-flex h-8 items-center gap-1.5 rounded border border-line-2 bg-panel px-3 text-[13px] font-medium text-brass-ink hover:bg-hover">
               Drafts
             </Link>
+            <BankGmailButton bank={v.r.name} />
             <Link href={`/find?banks=${enc(v.r.name)}`} className="inline-flex h-8 items-center gap-1.5 rounded bg-brass-strong px-3 text-[13px] font-medium text-white hover:bg-brass-hover">
               <Search className="size-4" /> Find people
             </Link>

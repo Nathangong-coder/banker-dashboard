@@ -8,7 +8,7 @@ import { requireAccount, useSession } from "./session";
 import { latestIso } from "./util";
 import { nightPlan } from "./reminders";
 import { reminderRows } from "./thinkAbout";
-import { earliestSend, pendingFollowUpDraft } from "./followups";
+import { earliestSend, pendingFollowUpDraft, pendingSend } from "./followups";
 import { FOLLOW_UP_SPREAD, pastRange, planSends, tooSoon, windowOf } from "./sendWindow";
 import { vpPlusWarning } from "./seniority";
 import type { Contact } from "./types";
@@ -370,7 +370,11 @@ export async function queueSends(contacts: Contact[], why = new Map<string, stri
   const inGmail = await gmailScheduledOverlap(contacts);
   for (const c of contacts) if (inGmail.has(c.id)) overlap.push(c.name);
   // On the "to schedule in Gmail" list: Gmail sends it, not Coverage (lib/handoff.ts).
-  contacts = contacts.filter((c) => !inGmail.has(c.id) && c.gmailSchedule?.state !== "waiting" && c.gmailSchedule?.state !== "scheduled");
+  // (followups.ts#pendingSend: a hand-off for an email that already went out doesn't block the next one.)
+  contacts = contacts.filter((c) => {
+    const p = pendingSend(c);
+    return !inGmail.has(c.id) && (!p || p.how === "coverage");
+  });
   const ids = new Set(contacts.map((c) => c.id));
   // Your rule: no VP and above (unless one of your exception ties applies). Never sent automatically.
   const ready = contacts

@@ -248,6 +248,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
       // Onto the "to schedule in Gmail" list (Scheduled tab): the extension or Claude puts them in Gmail's Schedule send.
       const ids = new Set(list.map(({ c }) => c.id));
       const listed = await addToHandoff(useStore.getState().contacts.filter((c) => ids.has(c.id))).catch(() => 0);
+      if (listed) await import("@/lib/batchRun").then((b) => b.batchAfterScheduling([...ids])).catch(() => null);
       toast.ok(`${made} follow-up draft${made > 1 ? "s" : ""} in Gmail, each in its original thread${listed ? `; ${listed} on your list to schedule (Scheduled tab)` : ""}.`);
     }
     if (failed.length) toast.err(`Not drafted: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? ` (+${failed.length - 3} more)` : ""}`);
@@ -284,6 +285,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
       const why = new Map<string, string>();
       const overlap: string[] = [];
       const n = await queueSends(useStore.getState().contacts.filter((c) => ids.has(c.id)), why, overlap);
+      if (n) await import("@/lib/batchRun").then((b) => b.batchAfterScheduling(useStore.getState().contacts.filter((c) => ids.has(c.id) && c.serverSend).map((c) => c.id))).catch(() => null);
       if (overlap.length) toast.info(`Left out, already scheduled in Gmail: ${overlap.slice(0, 5).join(", ")}${overlap.length > 5 ? "…" : ""}.`);
       if (n) toast.ok(`${n} follow-up${n > 1 ? "s" : ""} drafted and scheduled. Each goes out ${windowLabel(windowOf(settings))}, even with the dashboard closed.`);
       if (why.size) toast.info(movedNote(why));

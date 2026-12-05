@@ -1,6 +1,6 @@
 import type { BankMeta, Contact, Region, Settings } from "./types";
 import type { Application } from "./banks";
-import { nextAction, queuedAt } from "./followups";
+import { nextAction, pendingSend } from "./followups";
 import { relationshipItem } from "./reminders";
 import { LABELS } from "./digestFormat";
 import { referralRows } from "./referralRows";
@@ -102,8 +102,7 @@ export function bankWork(args: {
       buckets[k].push(c);
       continue;
     }
-    const q = queuedAt(c);
-    if (q && Date.parse(q) > now) {
+    if (pendingSend(c, now)) {
       queued++;
       continue;
     }
@@ -369,8 +368,7 @@ export function liveKind(c: Contact, now = Date.now()): LiveKind | undefined {
   if (heard && now - Date.parse(heard) <= 7 * DAY) return "live";
   if (gotReply(c)) return undefined;
   if (wasEmailed(c)) return "awaiting";
-  const q = queuedAt(c);
-  return q && Date.parse(q) > now ? "awaiting" : undefined;
+  return pendingSend(c, now) ? "awaiting" : undefined;
 }
 
 export interface OfficeSlot {
