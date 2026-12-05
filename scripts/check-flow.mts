@@ -42,12 +42,13 @@ check("searchName: Wells Fargo Securities → Wells Fargo", searchName("Wells Fa
 check("searchName: Stifel / KBW → Stifel", searchName("Stifel / KBW") === "Stifel", searchName("Stifel / KBW"));
 const hooks = defaultSearchHooks(DEFAULT_OUTREACH_RULES);
 const plan = bankSearchPlan("Moelis & Company", [{ office: "SF", team: "Tech" }, { office: "NY", team: "Generalist" }], hooks, ["analyst", "associate"]);
-check("the first search is how you'd type it: tech investment banking Moelis", plan[0]?.keywords === "tech investment banking Moelis", plan.map((p) => p.keywords));
+check("each office's own search comes first: tech investment banking Moelis San Francisco", plan[0]?.keywords === "tech investment banking Moelis San Francisco" && plan[1]?.keywords === "investment banking Moelis New York", plan.map((p) => p.keywords));
+check("then the bank-wide team search as you'd type it: tech investment banking Moelis", plan.some((p) => p.keywords === "tech investment banking Moelis"), plan.map((p) => p.keywords));
 check("a Generalist office searches plain investment banking Moelis", plan.some((p) => p.keywords === "investment banking Moelis"), plan.map((p) => p.keywords));
 check("no Company or School filter in any search", plan.every((p) => !/[?&](company|school)=/.test(p.url)), plan.map((p) => p.url));
 check("no quoted phrases", plan.every((p) => !p.keywords.includes('"')), plan.map((p) => p.keywords));
-const firstCity = plan.findIndex((p) => p.hookId.startsWith("city:"));
-check("location is only a keyword, after the team / level / hook searches", firstCity > 0 && plan.slice(firstCity).every((p) => p.hookId.startsWith("city:")), plan.map((p) => p.hookId));
+check("the office searches come before the bank-wide ones (a bank's big offices fill the pages otherwise)", plan.slice(0, 2).every((p) => p.hookId.startsWith("city:")) && !plan.slice(2).some((p) => p.hookId.startsWith("city:")), plan.map((p) => p.hookId));
+check("Manhattan Beach, CA is LA, not New York", detectRegion("Manhattan Beach, California, United States") === "LA" && detectRegion("Manhattan, New York") === "NY");
 check("each search reads more than one page", plan.every((p) => p.pages >= 2), plan.map((p) => p.pages));
 check("the extension only opens people-search URLs starting with ?keywords=", plan.every((p) => /^https:\/\/www\.linkedin\.com\/search\/results\/people\/\?keywords=/.test(p.url)));
 const reworded = rewordSearches("Moelis & Company", [{ office: "SF", team: "Tech" }], ["Moelis M&A analyst", "Moelis IBD"]);

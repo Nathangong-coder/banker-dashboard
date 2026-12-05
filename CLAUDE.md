@@ -665,6 +665,12 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `<main>` (instantly) until Experience shows, and `background.js#readProfiles` reads `/in/<slug>/details/experience/`
   (jobs at the top, no scrolling) when it didn't (`hasJobs`). `currentJobLocation` takes the line under the dates
   (also under a "Present" line, "· On-site" trimmed), `profileLocation` the top card's; both beat the card's location.
+- **Yield (owner, 2026-12-04: a Houlihan Lokey run read 36 pages for 2 SF people; its "to check" list was São Paulo /
+  UK / Dubai):** `bankSearchPlan` puts each office's own search first ("tech investment banking Houlihan Lokey San
+  Francisco"), then team / level / hook searches, then "<bank> investment banking <city>" (any team). A search reads on
+  only while pages have someone at the bank in one of your offices or of unknown office: `DRY_PAGES` (2) pages in a row
+  without = next search (`BankRun.dry`). Before, any page with someone at the bank counted, and at a big bank that's
+  every page. The location rule runs before the level / senior rules. "Manhattan Beach, CA" = LA (was NY).
 - **Search history** (`store.findRuns`, `fr:<id>` sync docs, `FIND_RUNS_KEPT` 12; `peopleRun.ts#recordOf`, saved 2 s
   after changes while running and at the end): /find → Search history lists past runs (still running elsewhere /
   stopped early), View = the same results list with Add for "to check" people (`addChecked(slug, runId)`).

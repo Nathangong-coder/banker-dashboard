@@ -281,6 +281,13 @@ const planned = (keywords: string, hookId: string, label: string, pages: number)
 export function bankSearchPlan(bank: string, offices: { office: string; team: string }[], hooks: SearchHook[], levels: Seniority[] = ["analyst", "associate"]): PlannedSearch[] {
   const name = searchName(bank);
   const out: PlannedSearch[] = [];
+  // Each office's own search first (owner, 2026-12-04): a bank-wide search reads mostly other offices (Houlihan Lokey:
+  // NY, LA, Chicago, London) before the city search ever ran. "tech investment banking Houlihan Lokey San Francisco".
+  for (const o of offices) {
+    const city = OFFICE_CITY[o.office] ?? o.office;
+    const w = TEAM_WORD[o.team] ?? "";
+    if (city) out.push(planned(`${w ? `${w} ` : ""}investment banking ${name} ${city}`, `city:${o.office}`, `${o.office}${w ? ` ${o.team}` : ""}`, 3));
+  }
   const teams = [...new Set(offices.map((o) => o.team))];
   for (const t of teams.length ? teams : ["Generalist"]) {
     const w = TEAM_WORD[t] ?? "";
@@ -291,7 +298,7 @@ export function bankSearchPlan(bank: string, offices: { office: string; team: st
   for (const h of hooks) if (h.on && h.keywords.trim()) out.push(planned(`${name} investment banking ${h.keywords.trim()}`, h.id, h.label, 2));
   for (const o of offices) {
     const city = OFFICE_CITY[o.office] ?? o.office;
-    if (city) out.push(planned(`${name} investment banking ${city}`, `city:${o.office}`, `${o.office} (as a keyword)`, 2));
+    if (city) out.push(planned(`${name} investment banking ${city}`, `city2:${o.office}`, `${o.office} (any team)`, 2));
   }
   const seen = new Set<string>();
   return out.filter((s) => !seen.has(s.keywords.toLowerCase()) && !!seen.add(s.keywords.toLowerCase()));

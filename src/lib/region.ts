@@ -51,10 +51,11 @@ export function detectRegion(...hints: (string | undefined)[]): Region {
   const text = hints.filter(Boolean).join(" ");
   // Abroad first: "Irvine, Scotland" isn't Irvine CA, "San José, Costa Rica" isn't the Bay Area.
   if (abroad(text)) return "Other";
-  if (/\b(NY|NYC|New York|Manhattan|Brooklyn)\b/i.test(text)) return "NY";
+  // "Manhattan Beach, California" is LA, not New York.
+  if (/\b(NY|NYC|New York|Manhattan(?!\s+Beach)|Brooklyn)\b/i.test(text)) return "NY";
   if (/\b(Chicago|CHI)\b/i.test(text)) return "CHI";
   // LA before SF: "Los Angeles, California" is LA, not the Bay Area. "LA" only in capitals ("La Jolla" isn't LA).
-  if (/\b(LA|L\.A\.)\b/.test(text) || /\b(Los Angeles|Century City|Santa Monica|Beverly Hills|Irvine|Newport Beach|Orange County|Pasadena)\b/i.test(text)) return "LA";
+  if (/\b(LA|L\.A\.)\b/.test(text) || /\b(Los Angeles|Century City|Santa Monica|Beverly Hills|Manhattan Beach|El Segundo|Culver City|Irvine|Newport Beach|Orange County|Pasadena)\b/i.test(text)) return "LA";
   if (/\b(SF|San Francisco|Menlo|Palo Alto|Bay Area|Silicon Valley|Burlingame|San Mateo|Redwood City|Mountain View|San Jose|California)\b/i.test(text))
     return "SF";
   return "Other";

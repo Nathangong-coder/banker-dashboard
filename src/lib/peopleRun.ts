@@ -163,6 +163,8 @@ interface BankRun {
   bad: number;
   /** Rewording rounds used (at most MAX_ROUNDS). */
   rounds: number;
+  /** Per search (keywords): pages in a row with nobody in your offices (or of unknown office) at this bank. */
+  dry: Record<string, number>;
   /** Who rewrote them last ("AI" / "fixed"), for the status line. */
   lastBy?: string;
   /** Every search planned for it (reworded ones included): the ones not yet run are the top-up round's. */
@@ -170,6 +172,8 @@ interface BankRun {
 }
 const banks = new Map<string, BankRun>();
 const MAX_ROUNDS = 2;
+/** Pages in a row with nobody in your offices before a search is dropped. */
+const DRY_PAGES = 2;
 /**
  * People left out only because their office looked full while others were still being checked (owner, 2026-12-04):
  * when a profile check rejects someone, the next in line is checked instead of the office staying short.
@@ -201,7 +205,7 @@ export async function startSearch(targets: RunTarget[], opts: RunOptions): Promi
     if (!offices.length) return [];
     for (const o of offices) need[keyOf(t.bank, o.office)] = o.need;
     const plan = bankSearchPlan(t.bank, offices, hooks, opts.levels);
-    banks.set(canonBank(t.bank), { bank: t.bank, offices: offices.map(({ office, team }) => ({ office, team })), left: plan.length, tried: [], bad: 0, rounds: 0, plan: [...plan] });
+    banks.set(canonBank(t.bank), { bank: t.bank, offices: offices.map(({ office, team }) => ({ office, team })), left: plan.length, tried: [], bad: 0, rounds: 0, plan: [...plan], dry: {} });
     return plan.map((q) => toSearch(t.bank, q));
   });
   if (!searches.length) throw new Error("Pick at least one bank and office that still needs people.");
@@ -348,6 +352,7 @@ async function peopleFound(payload: unknown) {
   const added: string[] = [];
   const known = [...st.contacts, ...[...pending.values()]];
   let atBank = 0;
+  let useful = 0;
   const cards = raw.map(parsePeopleCard).filter((c) => c.slug && c.name);
   for (const card of cards) {
     const cand = cardToCandidate(card, bank);
@@ -361,6 +366,15 @@ async function peopleFound(payload: unknown) {
       note("skipped", cand.reasons ?? "Not at this bank now");
       continue;
     }
+    // Where they work comes first (owner, 2026-12-04: São Paulo / UK / Dubai bankers with a vague title were left
+    // "to check"): someone in an office you're not after is out whatever their title says.
+    const away = locationSkip(where, card.location);
+    if (away) {
+      note("skipped", away);
+      continue;
+    }
+    // In one of your offices, or office not known yet: this page still has people worth reading on for.
+    useful++;
     const level = seniorityOf(card.headline);
     if (!level) {
       note("check", "Title doesn't say their level");
@@ -373,12 +387,6 @@ async function peopleFound(payload: unknown) {
     const senior = seniorSkipReason({ position: cand.position || cand.title, headline: cand.title, school: cand.school, comment: cand.snippet, location: cand.location ?? "", profile: undefined }, rules);
     if (senior) {
       note("skipped", senior);
-      continue;
-    }
-    // The office comes last: their card's location, else (with Verify on) their profile's current job.
-    const away = locationSkip(where, card.location);
-    if (away) {
-      note("skipped", away);
       continue;
     }
     if (where.office && (need[keyOf(bank, where.office)] ?? 0) <= 0) {
@@ -414,9 +422,23 @@ async function peopleFound(payload: unknown) {
   const taken = results.filter((r) => r.state === "added" || r.state === "verifying").length - run.results.filter((r) => r.state === "added" || r.state === "verifying").length;
   run.set({ added: [...run.added, ...added], results, need, pages: run.pages + 1 });
   const left = needLeft(bank);
-  // Read on while the page still had people at this bank (a full page: LinkedIn shows 10), up to 10 pages a search.
-  const nextPage = left > 0 && atBank > 0 && cards.length >= 5;
-  const next = left <= 0 ? "enough people for this bank, its other searches are skipped" : !cards.length ? "no results on this page" : !atBank ? "nobody here works there now, next search" : cards.length < 5 ? "last page" : "next page";
+  // Read on while pages have people at this bank in one of your offices (or office not known yet), up to 10 pages a
+  // search; 2 pages in a row with nobody there = next search (owner, 2026-12-04: 36 pages of Houlihan Lokey's NY /
+  // London / Chicago bankers for 2 in SF, because any page with someone at the bank used to count).
+  const dry = b ? (b.dry[keywords] = useful > 0 ? 0 : (b.dry[keywords] ?? 0) + 1) : 0;
+  const nextPage = left > 0 && atBank > 0 && cards.length >= 5 && dry < DRY_PAGES;
+  const next =
+    left <= 0
+      ? "enough people for this bank, its other searches are skipped"
+      : !cards.length
+        ? "no results on this page"
+        : !atBank
+          ? "nobody here works there now, next search"
+          : dry >= DRY_PAGES
+            ? `${DRY_PAGES} pages with nobody in your offices, next search`
+            : cards.length < 5
+              ? "last page"
+              : "next page";
   usePeopleRun.getState().set({ log: [{ at: new Date().toISOString(), bank, keywords, label, page, cards: cards.length, atBank, taken, next }, ...usePeopleRun.getState().log].slice(0, 300) });
   if (b && left > 0 && page === 1 && (b.bad >= 2 || b.left === 0)) {
     const extra = await reword(b);
