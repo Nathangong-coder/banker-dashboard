@@ -1,3 +1,11 @@
+## Tailored first emails from their LinkedIn (owner, 2026-12-04: "a gpt feature where you can custom-tailor emails a bit more … looks at their linkedin, pulls out some interesting things, and asks them about it")
+
+Today the AI writes only the career-path hook ("your path from X to Y"), and only when `contact.profile` holds their
+LinkedIn text (Find people with Verify on, or the extension capture); E3 keeps ~20% on template wording. Next: read the
+profile for 1-2 specific, checkable things (a deal, a career switch, a club, a startup, a cause) and write one question
+about them as an `[[AI: ...]]` slot, with the facts quoted back so nothing is invented (outreach rules: never invent
+experience); show what it picked on the draft so the owner can swap it. Fetch the profile when missing (extension).
+
 ## UI polish, second pass (owner, 2026-12-02: "remind me to have us polish the UI again… second-pass")
 
 The CRM redesign (docs/DESIGN.md) is in, and the 12-01 accessibility tour fixed labels / hidden pages. Next pass:
