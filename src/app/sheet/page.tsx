@@ -4,14 +4,14 @@ import { Suspense, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Columns2, Download, Eraser, FileSpreadsheet, Link2, Plus, Save, Sparkles, Upload } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { bankTabsSkipped, describeTabChanges, enrichContacts, ensureBankTabs, restorableTabLinks, restoreTabLinks, splitLocationTeamColumns, undoBankTabs } from "@/lib/actions";
+import { bankTabsSkipped, describeTabChanges, ensureBankTabs, restorableTabLinks, restoreTabLinks, splitLocationTeamColumns, undoBankTabs } from "@/lib/actions";
 import { contactPatches, mergePatches, splitLocationTeamPatches } from "@/lib/workbook";
 import { jobPatches, tierLookup } from "@/lib/jobSheet";
-import { Button, Card, Menu, PageHeader, Progress, Segmented, toast } from "@/components/ui";
+import { Button, Card, Menu, PageHeader, Segmented, toast } from "@/components/ui";
+import { openEmailFinder } from "@/components/FindEmail";
 import { ResetTrackerModal, WorkbookEmpty, useImportWorkbook, useSaveWorkbook } from "@/components/WorkbookControls";
 import { SheetGrid } from "@/components/SheetGrid";
 import { ContactsTable } from "@/components/ContactsTable";
-import { hasKey } from "@/lib/keys";
 import { askSignIn } from "@/lib/session";
 
 export default function SheetPage() {
@@ -29,10 +29,8 @@ function SheetInner() {
   const meta = useStore((s) => s.workbook);
   const contacts = useStore((s) => s.contacts);
   const snapshots = useStore((s) => s.snapshots);
-  const settings = useStore((s) => s.settings);
   const [sheet, setSheet] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const importer = useImportWorkbook();
   const saver = useSaveWorkbook();
@@ -93,24 +91,11 @@ function SheetInner() {
   }, [view, selected, contacts, activeSheet]);
   const missing = scope.filter((c) => !c.email && (c.linkedin || c.lastName));
 
-  const runEnrich = async () => {
+  // The "Find emails" box (components/FindEmail.tsx), pre-filled with everyone in scope who has no email: what Apollo /
+  // Hunter said per person, credits before the run, Use anyway / Verify with Hunter, refine a line and run again.
+  const runEnrich = () => {
     if (askSignIn("find emails")) return;
-    if (!hasKey(settings, "apollo") && !hasKey(settings, "hunter")) {
-      toast.err("Add an Apollo or Hunter API key in Settings first.");
-      return;
-    }
-    if (!missing.length) {
-      toast.info("Everyone in scope already has an email (or has no name/LinkedIn to match on).");
-      return;
-    }
-    setProgress({ done: 0, total: missing.length });
-    const r = await enrichContacts(
-      missing.map((c) => c.id),
-      (done, total) => setProgress({ done, total }),
-    );
-    setProgress(null);
-    if (r.errors.length) toast.err(r.errors[0]);
-    toast.ok(`Found ${r.found} of ${r.attempted} emails. Save or download to write them into your spreadsheet.`);
+    openEmailFinder({ ids: missing.map((c) => c.id) });
   };
 
   if (!meta && contacts.length === 0) {
@@ -127,10 +112,10 @@ function SheetInner() {
   const canAddTabs = isGrid && !tabChangeText && skippedBanks.some((b) => !/private equity|hidden/.test(b.why));
   const skippedWhy = skippedBanks.map((b) => `${b.bank}: ${b.why}`).join("\n");
   const enrichScope = isGrid
-    ? `Looks up emails for everyone on the "${activeSheet}" tab who's missing one.`
+    ? `Opens Find emails with everyone on the "${activeSheet}" tab who's missing one.`
     : selected.size
-      ? `Looks up emails for the ${selected.size} selected contacts.`
-      : "Looks up emails for everyone missing one. Select rows to narrow it down.";
+      ? `Opens Find emails with the ${selected.size} selected contacts.`
+      : "Opens Find emails with everyone missing one. Select rows to narrow it down.";
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2.5">
@@ -155,15 +140,9 @@ function SheetInner() {
         ]}
       />
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        {progress ? (
-          <div className="w-56 max-w-full">
-            <Progress value={progress.done} max={progress.total} label={`${progress.done}/${progress.total} looked up`} />
-          </div>
-        ) : (
-          <Button variant="brass" icon={<Sparkles className="size-3.5" />} onClick={runEnrich} title={enrichScope}>
-            Find <span className="num">{missing.length}</span> email{missing.length === 1 ? "" : "s"}
-          </Button>
-        )}
+        <Button variant="brass" icon={<Sparkles className="size-3.5" />} onClick={runEnrich} title={enrichScope}>
+          Find <span className="num">{missing.length}</span> email{missing.length === 1 ? "" : "s"}
+        </Button>
         {meta && (
           <Button
             variant="primary"

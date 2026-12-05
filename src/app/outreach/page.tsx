@@ -19,7 +19,7 @@ import { BatchSchedule } from "@/components/BatchSchedule";
 import { readProfilesFor, startPeopleSearch, stopPeopleSearch, usePeopleRun } from "@/lib/peopleRun";
 import { enrichContacts } from "@/lib/actions";
 import { useExtension } from "@/lib/applyBridge";
-import { emailVerified, rulesOf } from "@/lib/outreach";
+import { emailUsable, rulesOf } from "@/lib/outreach";
 import { isVpPlus } from "@/lib/seniority";
 import { teamOf } from "@/lib/locationTeam";
 import { hasKey } from "@/lib/keys";
@@ -432,7 +432,7 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
   // The connection each first email will use; strongest first (lib/plannedConnection.ts).
   const plans = useConnectionPlans(r.found);
   const found = useMemo(() => byConnection(r.found, (c) => plans.get(c.id)), [r.found, plans]);
-  const pickable = r.found.filter((c) => emailVerified(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)));
+  const pickable = r.found.filter((c) => emailUsable(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)));
   const allOn = pickable.length > 0 && pickable.every((c) => sel.has(c.id));
   const flip = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const emailSelected = async (allowSmall = false) => {
@@ -483,7 +483,7 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
             </div>
           )}
           {found.map((c) => {
-            const state = !emailVerified(c) ? "Needs email" : c.draft ? (c.draft.gmailDraftId ? "In Gmail" : "Drafted") : r.held.includes(c) ? "VP+: skipped (your rule)" : "Ready to draft";
+            const state = !emailUsable(c) ? "Needs email" : c.draft ? (c.draft.gmailDraftId ? "In Gmail" : "Drafted") : r.held.includes(c) ? "VP+: skipped (your rule)" : "Ready to draft";
             return (
               <div key={c.id} className="px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

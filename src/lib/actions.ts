@@ -16,7 +16,7 @@ import { planBankTabs } from "./bankTabs";
 import { EMPTY_OPS, opsOf } from "./sheetOps";
 import { buildCoverage } from "./coverage";
 import { isBankFirm } from "./processTracker";
-import type { EnrichResult } from "@/app/api/enrich/route";
+import { enrichPatch, type EnrichResult } from "./emailFind";
 import type { CellRef, Contact, Prospect, Region, SheetSnapshot } from "./types";
 
 export async function importFile(file: File, handle?: FileSystemFileHandle, opts: { keepManualEdits?: boolean; buffer?: ArrayBuffer } = {}) {
@@ -323,12 +323,7 @@ export async function enrichContacts(ids: string[], onProgress?: (done: number, 
           if (r.email) found++;
           return {
             id: r.id,
-            patch: {
-              ...(r.email ? { email: r.email, emailSource: r.source ?? undefined, emailStatus: r.emailStatus } : {}),
-              linkedin: c.linkedin || r.linkedin || "",
-              position: c.position || r.title || "",
-              headline: r.headline ?? c.headline,
-            },
+            patch: enrichPatch(c, r),
             event: { at: now, type: "enriched" as const, note: r.email ? `Email found via ${r.source}` : r.note },
           };
         }),

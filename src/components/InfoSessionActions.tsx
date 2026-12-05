@@ -18,7 +18,7 @@ import { addManualContact, enrichContacts } from "@/lib/actions";
 import { canonBank, STARTER_TARGETS } from "@/lib/banks";
 import { BANK_DOMAINS, DAY, linkedinSlug, uid } from "@/lib/util";
 import { detectRegion } from "@/lib/region";
-import { emailVerified, rulesOf } from "@/lib/outreach";
+import { emailUsable, rulesOf } from "@/lib/outreach";
 import { vpPlusWarning } from "@/lib/seniority";
 import { planSends, windowOf } from "@/lib/sendWindow";
 import { fillPlaceholders, hasAiSlots, missingPlaceholders, AI_SLOT } from "@/lib/template";
@@ -653,7 +653,7 @@ export async function draftThankYous(sessionId: string, when: ThankYouWhen, onPr
   const errors: string[] = [];
   const list = thankYouList(s, st0.contacts).filter((c) => {
     if (!c.email) return skipped.push(`${c.name} (no email yet)`), false;
-    if (!emailVerified(c)) return skipped.push(`${c.name} (email not verified)`), false;
+    if (!emailUsable(c)) return skipped.push(`${c.name} (email not verified)`), false;
     const w = vpPlusWarning(c, rulesOf(settings));
     if (w && !w.tie) return skipped.push(`${c.name} (VP or above: ${w.title})`), false;
     return true;

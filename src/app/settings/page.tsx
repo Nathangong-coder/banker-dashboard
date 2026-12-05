@@ -52,9 +52,9 @@ function Secret({ value, onChange, placeholder }: { value: string; onChange: (v:
   );
 }
 
-function KeyRow({ title, used, how, children, ok }: { title: string; used: string; how: ReactNode; children: ReactNode; ok: boolean }) {
+function KeyRow({ id, title, used, how, children, ok }: { id?: string; title: string; used: string; how: ReactNode; children: ReactNode; ok: boolean }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 border-b border-line px-4 py-4 last:border-0 md:grid-cols-[1fr_1.1fr]">
+    <div id={id} className="grid scroll-mt-28 grid-cols-[minmax(0,1fr)] gap-3 border-b border-line px-4 py-4 last:border-0 md:grid-cols-[1fr_1.1fr]">
       <div>
         <div className="flex items-center gap-2 font-medium">
           {title} {ok ? <Badge tone="green">connected</Badge> : <Badge>not set</Badge>}
@@ -407,9 +407,10 @@ function SettingsBody() {
             sub="Every key is tested live before it's saved. Add several per service and they'll be used in order, falling through when one is rejected or out of credits."
           />
           <KeyRow
+            id="apollo"
             title="Apollo"
             ok={hasKey(settings, "apollo")}
-            used="Enrich contact info (finds emails from LinkedIn + name). Optional second source for Find people."
+            used="Finds emails from a LinkedIn link or name (Find email on a person, the Find emails box). Add several keys: when one runs out of credits the next is used. Optional second source for Find people."
             how={<>Apollo → Settings → Integrations → API → create a <b>master</b> key (search needs master; email lookups work with any). <A href="https://app.apollo.io/#/settings/integrations/api">Open Apollo</A></>}
           >
             <KeyVault service="apollo" placeholder="Apollo API key" />
@@ -422,9 +423,10 @@ function SettingsBody() {
             </label>
           </KeyRow>
           <KeyRow
+            id="hunter"
             title="Hunter.io (optional)"
             ok={hasKey(settings, "hunter")}
-            used="Backup email finder for anyone Apollo can’t match."
+            used="Backup email finder for anyone Apollo can’t verify, and “Check it with Hunter” on an unverified address (1 credit each)."
             how={<><A href="https://hunter.io/api-keys">hunter.io/api-keys</A> · 25 free searches/month. Testing is free.</>}
           >
             <KeyVault service="hunter" placeholder="Hunter API key" />

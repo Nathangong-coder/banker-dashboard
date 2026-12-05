@@ -29,6 +29,7 @@ import { HelpButton, SetupNudge } from "./HelpMenu";
 import { ExtensionUpdateBar } from "./ExtensionUpdateBar";
 import { useBoot } from "./useBoot";
 import { ContactEditorHost } from "./EditContact";
+import { EmailFinderHost } from "./FindEmail";
 import { useSession } from "@/lib/session";
 import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadge, linkServerAccount } from "./Account";
 
@@ -410,6 +411,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Tour />
       {ready && !isPublic && <SetupNudge />}
       {ready && !isPublic && <ContactEditorHost />}
+      {ready && !isPublic && <EmailFinderHost />}
       <SignInNeededModal />
       <ConsentBanner />
     </div>

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellPlus, CalendarPlus, Check, ChevronDown, ChevronRight, Loader2, MessageSquareText, NotebookPen, Plus, RefreshCw, Search, UserPlus } from "lucide-react";
+import { BellPlus, CalendarPlus, Check, ChevronDown, ChevronRight, Loader2, MailSearch, MessageSquareText, NotebookPen, Plus, RefreshCw, Search, UserPlus } from "lucide-react";
 import Link from "./Link";
 import { cn } from "@/lib/util";
 import { useStore } from "@/lib/store";
@@ -10,6 +10,7 @@ import { SYNC_EVERY, lastRun, runBackgroundJobs, useBackground } from "@/lib/bac
 import { NAV, categoryOf, isActive, type NavCategory } from "./navData";
 import { Input, Menu, Modal, toast } from "./ui";
 import { AddContactModal } from "./AddContact";
+import { openEmailFinder } from "./FindEmail";
 import { CallInvite } from "./Scheduling";
 
 /**
@@ -132,6 +133,7 @@ function NewMenu() {
           { label: "Reminder", hint: "\"Reach out in January\"", icon: <BellPlus />, onClick: () => router.push("/todo?new=reminder") },
           "divider",
           { label: "Find people", hint: "Search for bankers at a firm", icon: <Search />, onClick: () => router.push("/find") },
+          { label: "Find emails", hint: "Paste LinkedIn links or names", icon: <MailSearch />, onClick: () => openEmailFinder() },
         ]}
       />
       <AddContactModal open={adding} onClose={() => setAdding(false)} />

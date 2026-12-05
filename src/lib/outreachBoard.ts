@@ -5,7 +5,7 @@ import { buildCoverage, type CoverageSettings } from "./coverage";
 import { DESK_PRESETS, locationMatches } from "./desks";
 import { PRESTIGE, officeSlots, officesFor } from "./bankWork";
 import { isPrivateEquity } from "./bankTabs";
-import { emailVerified } from "./outreach";
+import { emailUsable } from "./outreach";
 import { pendingSend } from "./followups";
 import { tierIndex } from "./segments";
 
@@ -91,10 +91,10 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
       missing,
       shade: shadeFor(missing, total),
       found,
-      needEmail: found.filter((c) => !emailVerified(c)),
+      needEmail: found.filter((c) => !emailUsable(c)),
       // A draft you deleted in Gmail = no (lib/deletedDraft.ts): not "ready" again until you bring it back.
-      ready: found.filter((c) => emailVerified(c) && !c.draft && !c.deletedDraft && !isHeld(c) && !queued(c, opts.now)),
-      held: found.filter((c) => emailVerified(c) && !c.draft && isHeld(c)),
+      ready: found.filter((c) => emailUsable(c) && !c.draft && !c.deletedDraft && !isHeld(c) && !queued(c, opts.now)),
+      held: found.filter((c) => emailUsable(c) && !c.draft && isHeld(c)),
       drafted: found.filter((c) => !!c.draft && !queued(c, opts.now)),
       // Prestige first, then how much is missing (a share, so a 1-office bank isn't buried).
       score: prestige * 0.7 + (missing / total) * 0.3,

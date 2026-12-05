@@ -16,7 +16,7 @@ import { chunk, cn } from "@/lib/util";
 import { teamOf } from "@/lib/locationTeam";
 import { overCapDesks } from "@/lib/desks";
 import { assignTrial, trialTally } from "@/lib/experiments";
-import { emailVerified, leftFirm, rulesOf } from "@/lib/outreach";
+import { emailAcceptedOnly, emailUsable, emailVerified, leftFirm, rulesOf } from "@/lib/outreach";
 import { vpPlusWarning } from "@/lib/seniority";
 import { windowLabel, windowOf } from "@/lib/sendWindow";
 import { autoHook, hookFor, hooksOf } from "@/lib/hooks";
@@ -111,10 +111,12 @@ function DraftsInner() {
   const generate = async (skip: Set<string> = new Set()) => {
     if (!chosen.length) return toast.err("Select contacts first.");
     // The cap is per desk (bank + office + team): SF Tech and NY Generalist at the same bank don't crowd each other.
-    const over = overCapDesks(contacts, chosen.filter((c) => emailVerified(c) && !skip.has(c.id)), settings.followUp.livePerBank);
+    const over = overCapDesks(contacts, chosen.filter((c) => emailUsable(c) && !skip.has(c.id)), settings.followUp.livePerBank);
     if (over.length) toast.info(`Heads up: this puts ${over.map((d) => `${d.bank} ${d.label} at ${d.live}`).join(", ")} live contacts (your cap is ${settings.followUp.livePerBank} per team).`);
     if (profileMissing) toast.info("Tip: fill in your name and school in Settings so {{my_*}} placeholders work.");
-    const senior = chosen.filter((c) => emailVerified(c) && !seniorBlocked(c) && vpPlusWarning(c, rulesOf(settings)));
+    const anyway = chosen.filter((c) => !skip.has(c.id) && emailAcceptedOnly(c));
+    if (anyway.length) toast.info(`Heads up: ${anyway.map((c) => `${c.name} (${c.email})`).join(", ")} ${anyway.length > 1 ? "have addresses" : "has an address"} you chose to use without a verification. A bounce means it was a wrong guess.`);
+    const senior = chosen.filter((c) => emailUsable(c) && !seniorBlocked(c) && vpPlusWarning(c, rulesOf(settings)));
     if (senior.length) toast.info(`Heads up: ${senior.map((c) => `${c.name} (${c.position})`).join(", ")} ${senior.length > 1 ? "are" : "is"} VP or above. Double-check before sending.`);
     setPhase({ label: "Writing drafts", done: 0, total: chosen.length });
     // lib/outreachRun.ts: the same steps as the Outreach home's "Draft" button.
@@ -411,11 +413,15 @@ function RowChecks({ c, onLeft }: { c: Contact; onLeft: (employer: string) => vo
           </button>
         </div>
       )}
-      {c.email && !verified && (
-        <div className="text-red" title={c.emailStatus}>
-          Email not verified ({c.emailSource}: {c.emailStatus || "unknown"}). No draft until it is.
+      {c.email && !verified && (emailAcceptedOnly(c) ? (
+        <div className="text-amber" title={c.emailStatus}>
+          Email not verified ({c.emailSource}: {c.emailStatus || "unknown"}). You chose to use it anyway.
         </div>
-      )}
+      ) : (
+        <div className="text-red" title={c.emailStatus}>
+          Email not verified ({c.emailSource}: {c.emailStatus || "unknown"}). No draft until it is: check it or use it anyway on their page.
+        </div>
+      ))}
       {!c.profile && <div className="text-muted">Check their LinkedIn: title, team and office come from the current profile.</div>}
       <div className="text-muted">Send at {send.label}</div>
     </div>

@@ -85,6 +85,11 @@ export interface Contact {
   email: string;
   emailSource?: "sheet" | "apollo" | "hunter" | "manual" | "gmail";
   emailStatus?: string;
+  /**
+   * An unverified address you chose to use anyway (lib/emailFind.ts, "Use it anyway"). Counts only while it is still
+   * `email`: drafting goes ahead with a warning (outreach.ts#emailUsable); it never makes the address "verified".
+   */
+  emailAccepted?: string;
   linkedin: string;
   comment: string;
   school?: string;

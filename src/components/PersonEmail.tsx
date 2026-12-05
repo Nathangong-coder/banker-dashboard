@@ -7,7 +7,7 @@ import { useStore } from "@/lib/store";
 import { restoreDeletedDraft } from "@/lib/deletedDraft";
 import { useExtension } from "@/lib/applyBridge";
 import { pendingFollowUpDraft } from "@/lib/followups";
-import { emailVerified } from "@/lib/outreach";
+import { emailUsable } from "@/lib/outreach";
 import { normalizeBody } from "@/lib/emailFormat";
 import type { Contact } from "@/lib/types";
 import { Button, Card, Input, Textarea, toast } from "@/components/ui";
@@ -157,8 +157,8 @@ export function PersonEmail({ c }: { c: Contact }) {
               </button>
             </span>
           ) : null}
-          {emailVerified(c) ? "No draft yet." : "No verified email yet: find or add their email first."}
-          <Button size="sm" variant="primary" icon={<Wand2 className="size-3.5" />} loading={busy === "write"} disabled={!emailVerified(c) || !!busy} onClick={() => void write()}>
+          {emailUsable(c) ? "No draft yet." : "No verified email yet: find or add their email first."}
+          <Button size="sm" variant="primary" icon={<Wand2 className="size-3.5" />} loading={busy === "write"} disabled={!emailUsable(c) || !!busy} onClick={() => void write()}>
             Write it
           </Button>
         </div>

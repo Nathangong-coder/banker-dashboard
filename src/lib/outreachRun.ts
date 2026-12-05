@@ -9,7 +9,7 @@ import { EMAIL_FONTS, type Contact, type RequiredFact, type Settings, type Templ
 import { pool } from "./util";
 import { pendingFollowUpDraft, pendingSend } from "./followups";
 import { assignTrial, pickBase, pickVariant, trialTally, usageTally } from "./experiments";
-import { assignOutreachArms, composeOutreach, emailVerified, rulesOf, settleOutreachArms } from "./outreach";
+import { assignOutreachArms, composeOutreach, emailUsable, rulesOf, settleOutreachArms } from "./outreach";
 import { vpPlusWarning } from "./seniority";
 import { hookFor } from "./hooks";
 import { normalizeBody, normalizeSubject, withSignature } from "./emailFormat";
@@ -73,8 +73,8 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
   const initial = templates.filter((t) => t.kind === "initial");
   const chosen = s.contacts.filter((c) => ids.includes(c.id) && !opts.skip?.has(c.id) && (c.templateId || initial[0]));
   const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [], checks: [] };
-  out.unverified = chosen.filter((c) => !emailVerified(c));
-  const verified = chosen.filter((c) => emailVerified(c));
+  out.unverified = chosen.filter((c) => !emailUsable(c));
+  const verified = chosen.filter((c) => emailUsable(c));
   out.senior = verified.filter((c) => seniorBlocked(c, settings, opts.allowSenior));
   const list = verified.filter((c) => !seniorBlocked(c, settings, opts.allowSenior));
   out.needs = list
@@ -149,8 +149,8 @@ export async function gmailDrafts(ids: string[], opts: { allowSenior?: boolean; 
   const s = useStore.getState();
   const { settings, templates } = s;
   const chosen = s.contacts.filter((c) => ids.includes(c.id));
-  const held = chosen.filter((c) => c.draft && c.email && emailVerified(c) && seniorBlocked(c, settings, opts.allowSenior));
-  const list = chosen.filter((c) => c.draft && c.email && emailVerified(c) && !seniorBlocked(c, settings, opts.allowSenior));
+  const held = chosen.filter((c) => c.draft && c.email && emailUsable(c) && seniorBlocked(c, settings, opts.allowSenior));
+  const list = chosen.filter((c) => c.draft && c.email && emailUsable(c) && !seniorBlocked(c, settings, opts.allowSenior));
   const out: GmailResult = { ok: [], held, skipped: chosen.length - list.length - held.length, failed: [] };
   if (!list.length) return out;
   await connectGmail(googleClientId(settings));
@@ -463,7 +463,7 @@ export function whyNotSchedulable(c: Contact, s: Settings, allowSenior = false):
   if (pendingSend(c)) return "already scheduled (see Outgoing)";
   if (c.sentAt && !pendingFollowUpDraft(c)) return `already emailed${c.sentAt ? ` on ${new Date(c.sentAt).toLocaleDateString("en-US", { month: "numeric", day: "numeric" })}` : ""}: their next email is a follow-up (Cold outreach)`;
   if (!c.email) return "no email address";
-  if (!emailVerified(c)) return `email not verified (${c.emailSource ?? "unknown source"}): confirm it on their page`;
+  if (!emailUsable(c)) return `email not verified (${c.emailSource ?? "unknown source"}): check it with Hunter or use it anyway on their page`;
   if (seniorBlocked(c, s, allowSenior)) return "VP or above without a shared tie (your rule; press Email them anyway on their page, or change it in Settings → Outreach rules)";
   return undefined;
 }

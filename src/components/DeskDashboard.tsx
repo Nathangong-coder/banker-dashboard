@@ -12,6 +12,7 @@ import { pendingSend, sendLabel } from "@/lib/followups";
 import type { Contact } from "@/lib/types";
 import { BatchSchedule } from "./BatchSchedule";
 import { BulkAddPeople } from "./BulkAddPeople";
+import { openEmailFinder } from "./FindEmail";
 import { DeskFocusPicker } from "./DeskFocus";
 import { EditContactButton } from "./EditContact";
 import { OfficeGmailLink } from "./GmailLabelLinks";
@@ -92,12 +93,9 @@ export function DeskDashboard({ v }: { v: BankView }) {
       if (failed.length) toast.err(`Not drafted: ${failed.slice(0, 3).join("; ")}`);
       setBatch(fresh(list.map((c) => c.id)));
     });
-  const findEmails = (list: Contact[]) =>
-    run("emails", async () => {
-      const { enrichContacts } = await import("@/lib/actions");
-      const r = await enrichContacts(list.map((c) => c.id));
-      toast.ok(`Found ${r.found} of ${r.attempted} emails.`);
-    });
+  // The "Find emails" box (components/FindEmail.tsx), pre-filled with this desk's people: see what Apollo / Hunter
+  // said for each, use or check an unverified address, refine a line and run it again.
+  const findEmails = (list: Contact[]) => openEmailFinder({ ids: list.map((c) => c.id), bank: v.r.name });
 
   const focused = focusOn(focus);
   return (
@@ -216,8 +214,8 @@ function DeskColumn({
         </div>
       )}
       <Group title="Need an email" list={d.noEmail} plans={plans}>
-        <Button size="sm" variant="ghost" loading={busy === "emails"} disabled={!!busy} onClick={() => onEmails(d.noEmail)}>
-          Find emails
+        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => onEmails(d.noEmail)} title="Look them up with Apollo / Hunter and see what each found">
+          Find emails…
         </Button>
       </Group>
       <Group title="Waiting on a reply" list={d.outstanding.filter((c) => !d.scheduled.includes(c))} />

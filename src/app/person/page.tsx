@@ -22,6 +22,7 @@ import { InlineEdit } from "@/components/InlineEdit";
 import { openContactEditor } from "@/components/EditContact";
 import { useLocationTeamOptions } from "@/components/LocationTeam";
 import { PlannedConnectionField } from "@/components/ConnectionChip";
+import { FindEmailInline } from "@/components/FindEmail";
 
 /**
  * A person (docs/DESIGN.md L-2, HubSpot's record layout): About on the left, activity in the middle, related records
@@ -185,7 +186,16 @@ function Person() {
         <RelatedCard title="About" icon={<UserRound />}>
           <dl className="grid gap-2 text-[13px]">
             <Field label="Name" value={<InlineEdit label="Name" value={c.name} onSave={(v) => save({ name: v })} />} />
-            <Field label="Email" value={<InlineEdit label="Email" kind="email" value={c.email} display={c.email ? <span className="break-all">{c.email}</span> : undefined} onSave={(v) => save({ email: v })} />} />
+            <Field
+              label="Email"
+              value={
+                <>
+                  <InlineEdit label="Email" kind="email" value={c.email} display={c.email ? <span className="break-all">{c.email}</span> : undefined} onSave={(v) => save({ email: v })} />
+                  {/* No address, or one that isn't verified: look it up here (lib/emailFind.ts). */}
+                  <FindEmailInline c={c} />
+                </>
+              }
+            />
             {(c.aliases?.length ?? 0) > 0 && <Field label="Also writes from" value={c.aliases!.join(", ")} />}
             <ContactOpens c={c} />
             <Field

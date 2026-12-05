@@ -568,6 +568,16 @@ export function emailVerified(c: Pick<Contact, "email" | "emailSource" | "emailS
   return true;
 }
 
+/** An unverified address you chose to use anyway (lib/emailFind.ts): drafts go ahead, with a warning. */
+export function emailAcceptedOnly(c: Pick<Contact, "email" | "emailSource" | "emailStatus" | "emailAccepted">): boolean {
+  return !!c.email && !emailVerified(c) && !!c.emailAccepted && c.emailAccepted.toLowerCase() === c.email.toLowerCase();
+}
+
+/** Can Coverage draft / schedule to this address: verified, or your "use it anyway". */
+export function emailUsable(c: Pick<Contact, "email" | "emailSource" | "emailStatus" | "emailAccepted">): boolean {
+  return emailVerified(c) || emailAcceptedOnly(c);
+}
+
 /** Their LinkedIn headline names a different current employer (e.g. they left banking for a startup). */
 export function leftFirm(c: Pick<Contact, "bank" | "headline">): string | undefined {
   const current = (c.headline ?? "").split(/\s[|•·]\s/)[0];

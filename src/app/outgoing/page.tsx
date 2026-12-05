@@ -12,7 +12,7 @@ import { SendModeSwitch } from "@/components/AutoSend";
 import { useStore } from "@/lib/store";
 import { useExtension } from "@/lib/applyBridge";
 import { pendingFollowUpDraft } from "@/lib/followups";
-import { emailVerified } from "@/lib/outreach";
+import { emailUsable } from "@/lib/outreach";
 import { sendModeOf } from "@/lib/outreachRun";
 import type { Contact } from "@/lib/types";
 import { EditContactButton } from "@/components/EditContact";
@@ -54,7 +54,7 @@ export default function OutgoingPage() {
         .sort((a, b) => b.at.localeCompare(a.at)),
     [contacts, now],
   );
-  const pickable = drafts.filter((c) => emailVerified(c));
+  const pickable = drafts.filter((c) => emailUsable(c));
   const allOn = pickable.length > 0 && pickable.every((c) => sel.has(c.id));
 
   const run = async (label: string, fn: () => Promise<void>) => {
@@ -149,7 +149,7 @@ export default function OutgoingPage() {
                   </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                   <span className="text-[12px] text-muted">{c.bank}</span>
                   <span className="min-w-0 flex-1 truncate text-ink-2">{subject}</span>
-                  <span className="text-[12px] text-muted">{fu ? `Follow-up #${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailVerified(c) ? "Only in Coverage" : "Needs a verified email"}</span>
+                  <span className="text-[12px] text-muted">{fu ? `Follow-up #${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailUsable(c) ? "Only in Coverage" : "Needs a verified email"}</span>
                   <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="text-[12px] font-medium text-brass-ink hover:underline">
                     Edit
                   </Link>

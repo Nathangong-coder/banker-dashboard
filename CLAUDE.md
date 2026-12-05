@@ -27,6 +27,7 @@ npm run check:jobs                            # job finder: career boards from l
 npm run check:sync                            # account sync docs: round trip, one edit = one doc, tombstones, two tabs adding, push batches
 npm run check:outreachhome                    # Outreach home: board ranking, LinkedIn queries / cards, word-for-word follow-ups
 npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
+npm run check:emailfind                       # email lookup: Apollo / Hunter answers (mocked) → steps, candidates, actions, the Find emails box's lines
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
 ```
@@ -754,6 +755,39 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   err line) unless `allowSmall`; person page, PersonEmail, Outgoing and Outreach show it with "Schedule anyway".
 - Not run against real Gmail: whether a label on a draft's message survives the extension's Schedule send and
   `drafts.send` (if not, the batch's "Label again" finds each email in its thread: SCHEDULED, or SENT since the batch), and Gmail's `#label/` URL for names with `&` / `.`.
+
+## Finding emails: visible, refinable (owner, 2026-12-04; `check:emailfind`)
+
+- **Why:** "hard for me to go from name / LinkedIn to the email". The Apollo / Hunter path (key rotation, `mismatch`,
+  verified-only) already worked; the lookup was a black box (one toast, reasons buried in history).
+- **Rules** `lib/emailFind.ts` (pure): `readApollo` / `readHunter` turn each answer into a `FindStep` (verified /
+  unverified / no_email / no_match / mismatch / skipped / nothing; `stepText` = the words: "Apollo matched a different
+  person (MD, London): … Discarded", "Apollo has x but marks it "extrapolated…", not verified") and `candidates` (the
+  unused addresses, never a discarded match's, never invalid / disposable). `/api/enrich` returns `steps`, `candidates`,
+  `firm`, `name` (+ `note` for old callers); `bank` may be "" for a LinkedIn-only lookup. `outcomeOf` = found /
+  unverified / discarded / none; `rowActions`: unverified → Use anyway + Verify with Hunter (needs a Hunter key);
+  discarded = a different person, never "use anyway". `api/enrich/verify` = Hunter email-verifier (1 credit, stateless,
+  202 = "pending").
+- **"Use it anyway"** = `contact.emailAccepted` (the address; counts only while it's still `email`) with
+  `emailSource` apollo / hunter + its status. `outreach.ts#emailUsable` (verified or accepted) replaced
+  `emailVerified` in every DRAFT / SCHEDULE gate (outreachRun, drafts, outgoing, outreach, bankDesks, outreachBoard,
+  PersonEmail, info sessions); `emailAcceptedOnly` warns (Drafts row amber + a toast on Draft; person page). Gmail
+  labels' CHECK still uses `emailVerified`. A Hunter-verified address = `emailSource: "hunter"`, `valid (hunter
+  verifier, score N)`, `emailAccepted` cleared.
+- **Person page** (`components/FindEmail.tsx#FindEmailInline`, under Email, when none / unverified): Find email → a
+  verified match is saved at once (`lib/emailFindRun.ts#saveResult`, same patch as `enrichContacts` = `enrichPatch`),
+  else the outcome + steps, Use it anyway, Check it with Hunter, "Try again with…" (LinkedIn link, first / last name,
+  firm domain → `personFor(c, refine)`).
+- **"Find emails" box** (`openEmailFinder({ids, text, bank})`, `EmailFinderHost` in Shell): Spreadsheet's "Find N
+  emails" (pre-filled with the people missing one; it used to run straight away), a desk's "Need an email", + New →
+  Find emails. Lines (`parseLookup`): a LinkedIn link (name from the slug only when it spells two names), "Name, Bank",
+  tabs, "@gs.com" = domain; a title piece isn't the bank. `trackedMatch` = LinkedIn slug, then name + bank (a name alone
+  only when one person fits); the line's own name / link / domain win (that's the refine: edit a line, run again; only
+  lines without a result run). Before a run: `creditNote` ("Uses about N Apollo credits") + `KeysNote` (N Apollo / Hunter
+  keys, link to `/settings?tab=data#apollo`, new `KeyRow id`). Verified matches on tracked people save without a click
+  (as before); new people: Add / "Add N found" (`addManualContact` + the right source / status), "Add without email".
+- **Not run:** real Apollo / Hunter calls (the check mocks their JSON), Hunter's verifier response shape, a browser
+  click-through of the person page and the box.
 
 ## Cold outreach: same-day scheduling, bulk draft / redraft (owner, 2026-12-03; `check:outreach`)
 

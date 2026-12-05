@@ -1,7 +1,7 @@
 import { liveKind, wasEmailed, type LiveKind } from "./bankWork";
 import { locationMatches, teamMatches } from "./desks";
 import { teamOf } from "./locationTeam";
-import { emailVerified } from "./outreach";
+import { emailUsable } from "./outreach";
 import { pendingSend, type NextAction } from "./followups";
 import type { Contact } from "./types";
 
@@ -115,8 +115,8 @@ export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: numb
     emailed: here.filter(wasEmailed),
     outstanding,
     live,
-    ready: fresh.filter((c) => !!c.email && emailVerified(c)),
-    noEmail: fresh.filter((c) => !c.email || !emailVerified(c)),
+    ready: fresh.filter((c) => !!c.email && emailUsable(c)),
+    noEmail: fresh.filter((c) => !c.email || !emailUsable(c)),
     // Scheduled from anywhere (the person page, Outreach, Cold outreach) = not offered again here (owner, 2026-12-04).
     drafted: here.filter((c) => c.status === "drafted" && !!c.draft && !c.sentAt && !pendingSend(c, now)),
     scheduled: here

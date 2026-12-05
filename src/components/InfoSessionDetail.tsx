@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "@/components/Link";
 import { Check, ChevronDown, ClipboardPaste, Coffee, ExternalLink, ImagePlus, List, MapPin, MessageSquareText, Search, Send, Star, Trash2, UserPlus, X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { emailVerified } from "@/lib/outreach";
+import { emailUsable, emailVerified } from "@/lib/outreach";
 import { cn, fmtDate } from "@/lib/util";
 import type { Contact, InfoSession, SessionPerson } from "@/lib/types";
 import { Badge, Button, Input, Menu, Segmented, Textarea, toast } from "@/components/ui";
@@ -300,7 +300,7 @@ function PersonRow({ c, session, onUnlink }: { c: Contact; session: InfoSession;
           )}
         </button>
         <span className="shrink-0 group-hover:hidden">
-          {c.repliedAt ? <Badge tone="green">Replied</Badge> : sent ? <Badge tone="blue">Thanked</Badge> : queued ? <Badge tone="blue">Queued</Badge> : c.email && emailVerified(c) ? <Badge tone="green">Ready</Badge> : null}
+          {c.repliedAt ? <Badge tone="green">Replied</Badge> : sent ? <Badge tone="blue">Thanked</Badge> : queued ? <Badge tone="blue">Queued</Badge> : c.email && emailUsable(c) ? <Badge tone="green">Ready</Badge> : null}
         </span>
         <span className="hidden shrink-0 items-center gap-1 group-hover:flex">
           <Link href={`/prep?id=${encodeURIComponent(c.id)}`} title="Coffee chat prep" className="grid size-7 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink">
@@ -691,7 +691,7 @@ function ThankYous({ session, people }: { session: InfoSession; people: Contact[
   const [busy, setBusy] = useState<ThankYouWhen | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const todo = useMemo(() => thankYouList(session, contacts), [session, contacts]);
-  const ready = todo.filter((c) => emailVerified(c));
+  const ready = todo.filter((c) => emailUsable(c));
   const auto = serverOn({ settings }) && settings.sendMode === "coverage";
   const choose = auto && timingOf(session) === "choose";
   const queued = people.filter((c) => c.serverSend && c.serverSend.step === 0).length;
