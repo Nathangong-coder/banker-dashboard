@@ -24,7 +24,8 @@ import { columnFor, columnsOf, isBankFirm } from "./processTracker";
 import { targetSummer } from "./programs";
 import type { RawHit } from "./opens";
 import { OPEN_DAYS } from "./pixel";
-import { matchTrackedSends, refreshMx } from "./trackingActions";
+import { matchTrackedSends, refreshMx, registerSwept } from "./trackingActions";
+import type { SweptWire } from "./trackingView";
 
 /**
  * The browser half of automatic sending (server half: app/api/server). The browser keeps the source of truth and
@@ -184,6 +185,8 @@ const queuedSends = (contacts: Contact[]) =>
   contacts.filter((c) => c.serverSend).map((c) => ({ draftId: c.serverSend!.draftId, contactId: c.id, name: c.name, step: c.serverSend!.step, sendAt: c.serverSend!.sendAt }));
 /** Reply texts read by the AI since the last sync: the server deletes them on the next one. */
 let pendingAck: { contactId: string; ids: string[] }[] = [];
+/** Draft-sweep images registered here since the last sync: the server forgets them on the next one. */
+let pendingSweepAck: string[] = [];
 
 /** Push the queue + digest plan, pull results. No-op until Gmail has been connected for the server. */
 /** Every text night also lists the offices that aren't maxed out (lib/officeGaps.ts), after the people. */
@@ -261,10 +264,13 @@ export function syncServer(): Promise<ServerStatus | null> {
       handoff: handoffItems(st.contacts),
       ack: [] as string[],
       opens,
+      tracking: st.settings.tracking?.on ? { on: true, sweep: st.settings.tracking.sweep !== false } : { on: false, sweep: false },
+      sweepAck: pendingSweepAck,
     };
     try {
-      let r = await callWithOpens<ServerStatus & OpensWire & { sends: Finished[]; tracking?: Record<string, TrackStateWire> }>(body);
+      let r = await callWithOpens<ServerStatus & OpensWire & { sends: Finished[]; tracking?: Record<string, TrackStateWire>; swept?: SweptWire[] }>(body);
       pendingAck = [];
+      pendingSweepAck = registerSwept(r.swept ?? []);
       if (r.tracking) {
         applyTracking(r.tracking);
         // Not awaited by the status: the AI read can take a few seconds.
@@ -273,7 +279,8 @@ export function syncServer(): Promise<ServerStatus | null> {
       const { ack, problems } = applyFinished(r.sends);
       if (ack.length) {
         const after = useStore.getState().contacts.filter((c) => c.serverSend);
-        r = await callWithOpens({ ...body, trackAck: [], sends: queuedSends(after), ack });
+        r = await callWithOpens({ ...body, trackAck: [], sweepAck: pendingSweepAck, sends: queuedSends(after), ack });
+        pendingSweepAck = [];
       }
       if (opens) {
         await drainOpens(r);

@@ -703,6 +703,7 @@ function SmartMentionsField() {
 /** Settings → Email → Sending: the open-tracking switch. Turning it on makes sure the server account + pixel key exist. */
 function TrackOpensSetting() {
   const on = useStore((s) => !!s.settings.tracking?.on);
+  const sweep = useStore((s) => s.settings.tracking?.sweep !== false);
   const setSettings = useStore((s) => s.setSettings);
   const [busy, setBusy] = useState(false);
   const set = async (v: boolean) => {
@@ -727,6 +728,13 @@ function TrackOpensSetting() {
         </label>
         <p className="mt-1 mb-3 text-[12px] text-muted">
           Adds an invisible image to emails Coverage puts in Gmail from now on, so you can see when they&apos;re opened (Email tracking page, each person&apos;s page, Cold outreach).
+        </p>
+        <label className={cn("mb-1 flex items-center gap-2 text-[13px] text-ink", !on && "opacity-60")}>
+          <Checkbox checked={on && sweep} onChange={(v) => on && setSettings((s) => ({ ...s, tracking: { ...s.tracking, sweep: v } }))} label="Also add it to drafts you write in Gmail" />
+          Also add it to drafts you write in Gmail
+        </label>
+        <p className="mb-3 ml-6 text-[12px] text-muted">
+          Drafts to bankers (people you track, or an address at a bank) get the image once they&apos;ve sat 10 minutes untouched, from any device. Nothing else in the draft changes. An email you schedule right after writing it needs the Chrome extension&apos;s Gmail tracking instead: Gmail can&apos;t change an email once it&apos;s scheduled.
         </p>
         <TrackingStatus />
       </div>

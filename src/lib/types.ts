@@ -596,6 +596,8 @@ export interface Settings {
     since?: string;
     /** "Send yourself a test": the test email's tracked id and when it was made. */
     test?: { id: string; at: string };
+    /** Also add the image to drafts you write in Gmail (the server's draft sweep). undefined = on (owner, 2026-12-13). */
+    sweep?: boolean;
   };
   /**
    * How often Coverage checks Gmail, your calendar and the server in the background (owner, 2026-11-23: "run on a

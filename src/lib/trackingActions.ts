@@ -5,6 +5,7 @@ import { serverCall } from "./serverSync";
 import { mintPixelId, pixelUrl, PIXEL_PATH_RE } from "./pixel";
 import type { TrackedKind, TrackedMessage } from "./opens";
 import type { Contact, Template } from "./types";
+import { sweptToTracked, type SweptWire } from "./trackingView";
 
 /**
  * Open tracking, browser side: pixels for emails Coverage builds (pixelFor), the Gmail draft each one went into
@@ -98,7 +99,7 @@ export function sentMatches(messages: TrackedMessage[], contacts: Contact[]): { 
       return after(c.followUpLog?.find((x) => x.step === n)?.at) ?? (c.followUps === n ? after(c.lastTouchAt) : undefined);
     }
     if (m.kind === "thank-you") return after(c.sentAt) ?? after(c.lastEmailedAt);
-    if (m.kind === "reply") return after(c.lastEmailedAt) ?? after(c.lastTouchAt);
+    if (m.kind === "reply" || m.kind === "check-in") return after(c.lastEmailedAt) ?? after(c.lastTouchAt);
     return undefined;
   };
   // One send = one tracked email. Several unsent entries for the same email (a draft re-made after Gmail dropped it)
@@ -136,6 +137,15 @@ export function matchTrackedSends() {
     ...t,
     messages: t.messages.filter((m) => !gone.has(m.id)).map((m) => (by.has(m.id) ? { ...m, sentAt: by.get(m.id)!.sentAt, threadId: by.get(m.id)!.threadId } : m)),
   }));
+}
+
+/** Images the server's draft sweep added to drafts you wrote in Gmail: registered as tracked emails (acked next sync). */
+export function registerSwept(list: SweptWire[]): string[] {
+  if (!list.length) return [];
+  const st = useStore.getState();
+  const have = new Set(st.tracking.messages.map((m) => m.id));
+  for (const s of list) if (!have.has(s.id)) st.registerTracked(sweptToTracked(s, st.contacts));
+  return list.map((s) => s.id);
 }
 
 /** Ask the server which new recipient domains are on Google mail (≤ 50 per call), cached in tracking.mx. */

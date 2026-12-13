@@ -8,6 +8,7 @@ import { aiReady, googleClientId } from "./keys";
 import { aiFill } from "./draftFill";
 import { connectGmail, upsertDraft } from "./gmail";
 import { listDrafts, type ListDraft } from "./handoffActions";
+import { notePixelDraft, pixelFor } from "./trackingActions";
 import { EMAIL_FONTS, type Contact, type Template } from "./types";
 
 /**
@@ -65,6 +66,7 @@ export async function draftCheckIns(people: Contact[]): Promise<string> {
         body = r.body;
       } else body = body.replace(new RegExp(AI_SLOT.source, "g"), "");
       body = withSignature(body, st.settings.profile);
+      const pixel = await pixelFor({ to: c.email, subject: subject || "Check-in", kind: "check-in", contactId: c.id });
       const d = await upsertDraft(clientId, undefined, {
         to: c.email,
         subject,
@@ -72,7 +74,9 @@ export async function draftCheckIns(people: Contact[]): Promise<string> {
         threadId,
         inReplyTo: threadId ? c.lastMessageId : undefined,
         font: EMAIL_FONTS[c.trial?.font ?? st.settings.emailStyle.font]?.css,
+        pixel,
       });
+      notePixelDraft(pixel, d);
       useStore.getState().updateContact(c.id, {}, { at: new Date().toISOString(), type: "note", note: `${holiday} check-in drafted in Gmail` });
       made.push({ c, draftId: d.id, messageId: d.message.id, subject: threadId ? "" : subject, step: -1 });
     } catch (e) {

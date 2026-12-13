@@ -363,6 +363,25 @@ check("opensAck: a 64-char account's id|at fits", longAck.length > 80 && SyncBod
   check("mime: base64url round trip is binary-safe", decodeB64url(encodeB64url("éÿ\u0000ab")) === "éÿ\u0000ab");
 }
 
+/* ---------------- draft sweep → the dashboard's tracked emails ---------------- */
+{
+  const { sweptToTracked } = await import("../src/lib/trackingView");
+  const s = (to: string[]) => ({ id: "acct.abc.abcdefghijkl.abcdefghijk", to, subject: "Hi", draftId: "r-1", threadId: "t-1", at: "2026-12-13T20:00:00Z" });
+  const people = [
+    { id: "c1", email: "new@gs.com", status: "new", followUps: 0 },
+    { id: "c2", email: "fu@gs.com", aliases: ["fu.alt@gs.com"], status: "sent", sentAt: "2026-12-01T00:00:00Z", followUps: 1 },
+    { id: "c3", email: "rep@gs.com", status: "replied", sentAt: "2026-12-01T00:00:00Z", repliedAt: "2026-12-02T00:00:00Z", followUps: 0 },
+  ] as unknown as import("../src/lib/types").Contact[];
+  const a = sweptToTracked(s(["Ann <NEW@gs.com>"]), people);
+  check("swept: a new contact's draft = first email", a.contactId === "c1" && a.kind === "first" && a.step === 0 && a.source === "sweep" && a.gmailDraftId === "r-1", a);
+  const b = sweptToTracked(s(["fu.alt@gs.com"]), people);
+  check("swept: after one follow-up = follow-up #2 (alias matched)", b.contactId === "c2" && b.kind === "follow-up" && b.step === 2, b);
+  const c = sweptToTracked(s(["rep@gs.com"]), people);
+  check("swept: someone who replied = a reply", c.kind === "reply", c);
+  const d = sweptToTracked(s(["x@jefferies.com"]), people);
+  check("swept: nobody tracked = sent from Gmail, no contact", d.kind === "gmail" && !d.contactId && d.to.join() === "x@jefferies.com", d);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall open-tracking checks passed");
 process.exit(failed ? 1 : 0);
 

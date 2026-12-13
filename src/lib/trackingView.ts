@@ -42,6 +42,7 @@ export function kindLabel(m: Pick<TrackedMessage, "kind" | "step">): string {
   if (m.kind === "thank-you") return "Thank-you";
   if (m.kind === "reply") return "Reply";
   if (m.kind === "test") return "Test to yourself";
+  if (m.kind === "check-in") return "Check-in";
   return "Sent from Gmail";
 }
 
@@ -56,6 +57,35 @@ export function repliedAfter(m: Pick<TrackedMessage, "sentAt">, c: Pick<Contact,
 export function firmOf(m: Pick<TrackedMessage, "to">, c: Pick<Contact, "bank"> | undefined): string {
   if (c?.bank) return c.bank;
   return m.to[0]?.split("@")[1]?.toLowerCase() ?? "";
+}
+
+/* ---------------- the draft sweep's images ---------------- */
+
+/** What the server's draft sweep reports for one image it added (lib/server/draftSweep.ts#SweptPixel). */
+export interface SweptWire {
+  id: string;
+  to: string[];
+  subject: string;
+  draftId: string;
+  threadId: string;
+  at: string;
+}
+
+const ADDR = /[^\s<>,;"]+@[^\s<>,;"]+\.[^\s<>,;"]+/g;
+
+/**
+ * A draft you wrote in Gmail that the server added the image to, as a tracked email: the contact whose address (or
+ * alias) it's to, and which email it is by where they stand (not emailed yet = first, replied = a reply, else the
+ * next follow-up). Nobody tracked = "sent from Gmail".
+ */
+export function sweptToTracked(s: SweptWire, contacts: Contact[]): TrackedMessage {
+  const to = [...new Set(s.to.flatMap((x) => x.match(ADDR) ?? []).map((e) => e.toLowerCase()))];
+  const c = contacts.find((x) => [x.email, ...(x.aliases ?? [])].some((e) => !!e && to.includes(e.toLowerCase())));
+  const base = { id: s.id, to, subject: s.subject, createdAt: s.at, gmailDraftId: s.draftId, threadId: s.threadId, source: "sweep" as const, hits: [], seen: [] };
+  if (!c) return { ...base, kind: "gmail" };
+  if (!c.sentAt) return { ...base, contactId: c.id, kind: "first", step: 0 };
+  if (c.repliedAt || c.status === "replied" || c.status === "call_scheduled") return { ...base, contactId: c.id, kind: "reply" };
+  return { ...base, contactId: c.id, kind: "follow-up", step: (c.followUps ?? 0) + 1 };
 }
 
 /* ---------------- per-contact index (badges) ---------------- */
