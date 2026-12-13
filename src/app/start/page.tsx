@@ -37,6 +37,8 @@ import {
   profileFrom,
   rulesFrom,
   sponsorshipOf,
+  tasteFromSetup,
+  withTopFirms,
   workAuthAnswers,
   type RecruitingCycle,
   type RecruitingProfile,
@@ -46,6 +48,9 @@ import {
 } from "@/lib/onboarding";
 import { Button, Card, Field, Input, Select, Textarea, toast } from "@/components/ui";
 import { UploadButton } from "@/components/WorkbookControls";
+import { TopBanksEditor } from "@/components/TopBanks";
+import { TASTE_MAX } from "@/lib/taste";
+import { saveTaste, tasteOf } from "@/lib/tasteActions";
 import { ResumeCard } from "@/components/ResumeCard";
 import { useSession } from "@/lib/session";
 import { checkLinkedIn } from "@/lib/validate";
@@ -79,6 +84,7 @@ function initialAnswers(): SetupAnswers {
     pitch: p.pitch,
     club: p.club,
     recruiting: s.recruiting ?? { year, gradYear, cycles: [], focus: 0, workAuth: "citizen", alsoWork: [] },
+    top: tasteOf(useStore.getState())?.firms.map((f) => ({ name: f.name, teams: f.teams })) ?? [],
   };
 }
 
@@ -151,7 +157,7 @@ export default function StartPage() {
     }
     if (step <= S.auth) ensureCycles();
     if (step === S.cycles && !rp.cycles.length) return toast.err("Pick at least one thing you're recruiting for.");
-    if (step === S.firms && rp.cycles.some((c) => !c.firms.length)) return toast.err("Pick at least one firm for each cycle.");
+    if (step === S.firms && !a.top?.length) return toast.err("Pick at least one bank for your top 10.");
     setTab(0);
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
     window.scrollTo({ top: 0 });
@@ -223,7 +229,23 @@ export default function StartPage() {
         {step === S.resume && <ResumeStep a={a} setA={setA} />}
         {step === S.auth && <WorkAuthStep rp={rp} setRp={setRp} />}
         {step === S.cycles && <CyclesStep rp={rp} setRp={setRp} options={options} />}
-        {step === S.firms && <FirmsStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} setRp={setRp} />}
+        {step === S.firms && (
+          <>
+            <p className="mb-3 text-[13px] text-muted">Your top {TASTE_MAX} banks, most wanted first, and the teams you&apos;re after at each. They lead every list and your notifications; every other bank stays on your lists too.</p>
+            <TopBanksEditor
+              value={a.top ?? []}
+              onChange={(top) => setA((x) => ({ ...x, top }))}
+              defaultTeams={rp.cycles.find((c) => c.summer === rp.focus)?.teams ?? rp.cycles[0]?.teams ?? []}
+              suggestions={firmGroups(rp).flatMap((g) => g.firms.map((f) => f.name))}
+            />
+            <details className="mt-5 border-t border-line pt-3">
+              <summary className="cursor-pointer text-[13px] font-semibold text-ink">Also keep an eye on… (by cycle, optional)</summary>
+              <div className="mt-3">
+                <FirmsStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} setRp={setRp} />
+              </div>
+            </details>
+          </>
+        )}
         {step === S.offices && <OfficesStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} />}
         {step === S.story && <StoryStep a={a} setA={setA} fresh={fresh} />}
         {step === S.connect && <ToolsStep save={() => saveNow(a, reached)} />}
@@ -254,8 +276,10 @@ export default function StartPage() {
 /** Writes the answers: profile, cycles, email rules (new accounts only), firms + boards + desks, My info's work authorization. */
 function applySetup(a: SetupAnswers, fresh: boolean) {
   const st = useStore.getState();
-  const rp = a.recruiting;
+  // Your top banks are in every cycle (boards, desks, firm lists) and become your recruiting taste.
+  const rp = { ...a.recruiting, cycles: withTopFirms(a.recruiting.cycles, a.top) };
   const at = new Date().toISOString();
+  if (a.top?.length) saveTaste(tasteFromSetup(a.top, rp.cycles));
   st.setSettings((s) => ({
     ...s,
     profile: profileFrom(a, s.profile),

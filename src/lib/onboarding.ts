@@ -2,6 +2,7 @@ import { STARTER_TARGETS, canonBank, type TargetBank } from "./banks";
 import type { DeskTarget } from "./desks";
 import type { OutreachRules } from "./outreach";
 import type { EmailHook, Settings } from "./types";
+import { TASTE_MAX, type Taste } from "./taste";
 
 /**
  * Guided setup (owner, 2026-11-30: "I want to send this to a friend & he will need hella onboarding"): your year,
@@ -12,7 +13,7 @@ import type { EmailHook, Settings } from "./types";
  */
 
 /** The guided setup's steps (app/start). Most of the setup is bundled here; each section's tour does the rest. */
-export const SETUP_STEPS = ["You", "Resume & LinkedIn", "Work authorization", "What you're recruiting for", "Firms", "Offices & timeline", "Your story", "Connect"] as const;
+export const SETUP_STEPS = ["You", "Resume & LinkedIn", "Work authorization", "What you're recruiting for", "Top 10 banks", "Offices & timeline", "Your story", "Connect"] as const;
 
 export type SchoolYear = "freshman" | "sophomore" | "junior" | "senior" | "masters";
 export type CycleKind = "freshman" | "sophomore" | "junior" | "fulltime";
@@ -231,7 +232,24 @@ export interface SetupAnswers {
   pitch: string;
   club: string;
   recruiting: RecruitingProfile;
+  /** Your top 10 banks, in order, with the teams you're after at each (owner, 2026-12-13) → `taste`. */
+  top?: { name: string; teams: string[] }[];
 }
+
+/** The setup's top 10 as your recruiting taste (confirmed: you picked it). Offices = your cycles' offices. */
+export function tasteFromSetup(top: { name: string; teams: string[] }[], cycles: RecruitingCycle[]): Taste {
+  const seen = new Set<string>();
+  const firms = top
+    .map((f) => ({ key: canonBank(f.name), name: f.name.trim(), teams: [...new Set(f.teams)] }))
+    .filter((f) => f.key && !seen.has(f.key) && seen.add(f.key))
+    .slice(0, TASTE_MAX);
+  const at = new Date().toISOString();
+  return { version: 1, updatedAt: at, confirmedAt: at, firms, offices: [...new Set(cycles.flatMap((c) => c.offices))] };
+}
+
+/** Your top banks are in every cycle you set up (boards, desks and firm lists then include them). */
+export const withTopFirms = (cycles: RecruitingCycle[], top: { name: string }[] = []): RecruitingCycle[] =>
+  cycles.map((c) => ({ ...c, firms: [...c.firms, ...top.map((f) => f.name).filter((n) => !c.firms.some((x) => canonBank(x) === canonBank(n)))] }));
 
 /** Your email rules from your own school / hometown (a new account must not inherit the owner's UCLA / Seattle hooks). */
 export function rulesFrom(a: SetupAnswers): OutreachRules {

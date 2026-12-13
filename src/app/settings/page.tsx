@@ -1,5 +1,6 @@
 "use client";
 
+import { TopBanksCard } from "@/components/TopBanks";
 import { AgentSettings } from "@/components/AgentSettings";
 import { TrackingStatus } from "@/components/TrackingStatus";
 import { AccountSettings, restoreBackupHere } from "@/components/Account";
@@ -307,6 +308,7 @@ function SettingsBody() {
             <Field label="Club"><Input value={p.club} placeholder="e.g. Bruin Finance Society" onChange={(e) => setP({ club: e.target.value })} /></Field>
           </div>
         </Card>
+        <TopBanksCard />
         <Card>
           <CardHeader
             title="Sector interests"

@@ -16,7 +16,7 @@ import { isPrivateEquity } from "@/lib/bankTabs";
 import type { ProgressBank } from "@/lib/digestFormat";
 import type { BankDetailView } from "./BankDetail";
 import { toggleTasteFirm, useTaste } from "@/lib/tasteActions";
-import { inTaste } from "@/lib/taste";
+import { inTaste, tasteOffices, tasteTeams } from "@/lib/taste";
 
 /**
  * Every bank you're tracking with what the Process tracker and Bank coverage show for it (owner, 2026-11-21):
@@ -111,7 +111,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
       const u = bankUrgency({ tier: r.tier, applied }, w, { stars: ratings[r.key]?.stars, timeline: deadline ? { deadline } : undefined, now });
       const offices = officesFor(r.name, r.desks, DESK_PRESETS, r.specialty?.teams);
       const deskBase = offices.map((o) => ({ office: o.office, team: o.team }));
-      const desks = targetDesks(deskBase, coverage.deskPick?.[r.key], coverage.deskFocus);
+      const desks = targetDesks(deskBase, coverage.deskPick?.[r.key], coverage.deskFocus, inTaste(taste, r.key) ? { teams: tasteTeams(taste, r.key), offices: tasteOffices(taste, r.key) } : undefined);
       const tally = bankTally(r.allContacts, desks, cap, (c) => nextAction(c, followUp, banks[bankKey(c.bank, c.region)]), now);
       const slots = officeSlots(r.allContacts, offices, cap, now);
       const set = coverage.processTargets?.[r.key];

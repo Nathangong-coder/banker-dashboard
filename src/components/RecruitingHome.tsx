@@ -7,7 +7,9 @@ import { useExtension } from "@/lib/applyBridge";
 import { SITE } from "@/lib/site";
 import { PHASE_LABEL, SETUP_STEPS, cycleName, monthLabel, phaseOf, sponsorWarning, type RecruitingCycle } from "@/lib/onboarding";
 import { cn } from "@/lib/util";
-import { Card, CardHeader } from "./ui";
+import { Button, Card, CardHeader } from "./ui";
+import { saveTaste, useTaste } from "@/lib/tasteActions";
+import { TASTE_MAX } from "@/lib/taste";
 import { SECTION_TOURS, TOURS, startTour, type TourDef, type TourId } from "./Tour";
 
 /**
@@ -167,6 +169,44 @@ export function GetStarted() {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/**
+ * "Confirm your top 10" (owner, 2026-12-13): an account that had stars before recruiting taste existed starts from
+ * them (bulge brackets first); this asks you to check the list once. No stars and no list = "Pick your top 10".
+ */
+export function ConfirmTopBanks() {
+  const taste = useTaste();
+  if (taste?.confirmedAt) return null;
+  const names = taste?.firms.map((f) => f.name) ?? [];
+  return (
+    <Card className="mb-3">
+      <CardHeader
+        title={names.length ? `Confirm your top ${TASTE_MAX} banks` : `Pick your top ${TASTE_MAX} banks`}
+        right={
+          <span className="flex items-center gap-2">
+            <Link href="/settings?tab=profile#top-banks" className="text-[12.5px] text-brass-ink hover:underline">
+              {names.length ? "Edit" : "Pick them"}
+            </Link>
+            {names.length > 0 && taste && (
+              <Button size="sm" variant="primary" icon={<Check className="size-3.5" />} onClick={() => saveTaste({ ...taste, confirmedAt: new Date().toISOString(), seeded: false })}>
+                Looks right
+              </Button>
+            )}
+          </span>
+        }
+      />
+      <p className="px-4 pb-3 text-[13px] text-ink-2">
+        {names.length ? (
+          <>
+            From your stars: <span className="text-ink">{names.join(", ")}</span>. They lead every list and your notifications; set the teams you want at each under Edit.
+          </>
+        ) : (
+          "The banks you want most lead every list and your notifications; every other bank stays on your lists."
+        )}
+      </p>
     </Card>
   );
 }

@@ -20,6 +20,8 @@ import { ConnectionChip, useConnectionPlans } from "./ConnectionChip";
 import { byConnection, type PlannedConnection } from "@/lib/plannedConnection";
 import type { BankView } from "./useBankViews";
 import { Button, Checkbox, Input, Modal, Select, toast } from "./ui";
+import { setFirmTeams, tasteOffices, tasteTeams } from "@/lib/taste";
+import { saveTaste, useTaste } from "@/lib/tasteActions";
 
 const OFFICES = ["SF", "LA", "NY", "Texas", "CHI"];
 const TEAMS = ["Tech", "Generalist", "Energy", "Healthcare", "Consumer", "Industrials", "FIG", "TMT", "RX", "Sponsors", "Real Estate", "LevFin", "M&A"];
@@ -306,6 +308,32 @@ function Group({ title, list, tone, plans, children }: { title: string; list: Co
   );
 }
 
+/** A top-10 bank's teams (recruiting taste): its desks are these teams in your offices unless you pick desks below. */
+function TasteTeams({ v }: { v: BankView }) {
+  const taste = useTaste();
+  const teams = tasteTeams(taste, v.r.key);
+  const offices = tasteOffices(taste, v.r.key);
+  const set = (next: string[]) => {
+    if (taste) saveTaste({ ...setFirmTeams(taste, v.r.key, next), confirmedAt: taste.confirmedAt ?? new Date().toISOString(), seeded: false });
+  };
+  return (
+    <div className="rounded-lg border border-line bg-subtle p-3">
+      <div className="mb-1.5 text-[12.5px] font-semibold text-ink">Teams you want here (one of your top 10)</div>
+      <div className="flex flex-wrap gap-1.5">
+        {[...new Set([...TEAMS, ...teams])].map((t) => (
+          <label key={t} className="flex items-center gap-1 rounded border border-line bg-panel px-1.5 py-0.5 text-[12.5px] text-ink-2">
+            <Checkbox checked={teams.includes(t)} onChange={(on) => set(on ? [...teams, t] : teams.filter((x) => x !== t))} label={t} />
+            {t}
+          </label>
+        ))}
+      </div>
+      <p className="mt-1.5 text-[12px] text-muted">
+        {teams.length ? `Desks: ${teams.join(", ")} in ${offices.length ? offices.join(", ") : "your usual offices"}, unless you pick desks below.` : "None picked: your usual desks."}
+      </p>
+    </div>
+  );
+}
+
 /** Pick which desks count at this bank (saved per bank; "Use my usual desks" clears it). */
 function DeskEditor({ v, onDone }: { v: BankView; onDone: () => void }) {
   const setCoverage = useStore((s) => s.setCoverage);
@@ -335,6 +363,7 @@ function DeskEditor({ v, onDone }: { v: BankView; onDone: () => void }) {
   const base = new Set(v.deskBase.map(deskId));
   return (
     <div className="space-y-3 text-[13px]">
+      {v.starred && <TasteTeams v={v} />}
       <p className="text-muted">Which office / team pairs you&apos;re going for at {v.r.name}. The numbers here and on the Process board count only these.</p>
       <ul className="space-y-1">
         {all.map((d) => {

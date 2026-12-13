@@ -234,5 +234,16 @@ check("profile: the top card's location is read", profileLocation(andy) === "Uni
 const ldn = ["Sam P", "· 3rd", "Associate at Houlihan Lokey", "London, England, United Kingdom", "Contact info", "Experience", "Associate", "Houlihan Lokey", "Jan 2024 - Present · 2 yrs", "London, England, United Kingdom · On-site"].join("\n");
 check("profile: a London job (with '· On-site') is read and left out", currentJobLocation(ldn) === "London, England, United Kingdom" && !!officeForLocation(currentJobLocation(ldn), hlOffices).abroad, currentJobLocation(ldn));
 
+/* ---------------- desks of a top-10 bank: its teams × your offices (owner, 2026-12-13) ---------------- */
+{
+  const base = [{ office: "SF", team: "Generalist" }];
+  const ids = (ds: { office: string; team: string }[]) => ds.map((d) => `${d.office}|${d.team}`).join(",");
+  check("taste teams × taste offices replace the usual desks", ids(targetDesks(base, undefined, undefined, { teams: ["Tech"], offices: ["SF", "NY"] })) === "SF|Tech,NY|Tech", ids(targetDesks(base, undefined, undefined, { teams: ["Tech"], offices: ["SF", "NY"] })));
+  check("no taste offices = the usual desks' offices", ids(targetDesks(base, undefined, undefined, { teams: ["Tech", "RX"], offices: [] })) === "SF|Tech,SF|RX");
+  check("a bank's own desk pick still wins", ids(targetDesks(base, ["LA|Tech"], undefined, { teams: ["Tech"], offices: ["SF"] })) === "LA|Tech");
+  check("no teams picked there = the usual desks", ids(targetDesks(base, undefined, undefined, { teams: [], offices: ["NY"] })) === "SF|Generalist");
+  check("focus still narrows", ids(targetDesks(base, undefined, { offices: ["NY"] }, { teams: ["Tech"], offices: ["SF", "NY"] })) === "NY|Tech");
+}
+
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll flow checks passed.");
 process.exit(failed ? 1 : 0);

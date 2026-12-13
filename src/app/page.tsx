@@ -14,7 +14,7 @@ import { DAY, cn, fmtDate, relDays } from "@/lib/util";
 import { Badge, Card, CardHeader, Kpi, PageHeader } from "@/components/ui";
 import { WorkbookEmpty } from "@/components/WorkbookControls";
 import { STARTED_KEY } from "@/components/landing/StartLink";
-import { GetStarted, RecruitingCycles } from "@/components/RecruitingHome";
+import { ConfirmTopBanks, GetStarted, RecruitingCycles } from "@/components/RecruitingHome";
 import { useSession } from "@/lib/session";
 
 function greeting(name: string) {
@@ -211,6 +211,7 @@ export default function Overview() {
         />
       </div>
 
+      <ConfirmTopBanks />
       {setUp && (
         <div className="mb-3 grid grid-cols-[minmax(0,1fr)] gap-3 empty:hidden lg:grid-cols-2">
           <RecruitingCycles />

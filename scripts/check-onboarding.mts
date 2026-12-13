@@ -59,5 +59,25 @@ check("no Seattle / Chinese / volunteer hooks inherited", !rules.hometown.match.
 const hooks = hooksFrom(ans);
 check("no pitch = no hook (never the owner's tech-deal sentence)", hooks.length === 1 && hooks[0].text === "" && hooks[0].fallback === true, hooks);
 
+/* ---------------- Top 10 banks (recruiting taste, owner 2026-12-13) ---------------- */
+{
+  const { tasteFromSetup, withTopFirms } = await import("../src/lib/onboarding");
+  const sophCycles = cyclesFor("sophomore", 2029, new Date("2026-12-13")).map((c) => ({ ...newCycle(c.summer, c.kind), offices: ["NY", "SF"], teams: ["Tech"], firms: ["Evercore"] }));
+  const top = [
+    { name: "Goldman Sachs", teams: ["Tech", "Generalist"] },
+    { name: "Evercore", teams: ["Tech"] },
+    { name: "Houlihan Lokey", teams: [] },
+  ];
+  const t = tasteFromSetup(top, sophCycles);
+  check("setup's top banks become the taste, in order", JSON.stringify(t.firms.map((f) => f.name)) === JSON.stringify(["Goldman Sachs", "Evercore", "Houlihan Lokey"]), t.firms);
+  check("each with its teams", JSON.stringify(t.firms[0].teams) === '["Tech","Generalist"]' && t.firms[2].teams.length === 0, t.firms);
+  check("keys are canonBank", t.firms[0].key === canonBank("Goldman Sachs"));
+  check("offices = your cycles' offices", JSON.stringify(t.offices) === '["NY","SF"]', t.offices);
+  check("confirmed (you picked it)", !!t.confirmedAt && !t.seeded);
+  const cyc = withTopFirms(sophCycles, top);
+  check("top banks join every cycle's firms (no duplicates)", cyc.every((c) => c.firms.filter((f) => canonBank(f) === canonBank("Evercore")).length === 1 && c.firms.includes("Goldman Sachs") && c.firms.includes("Houlihan Lokey")), cyc.map((c) => c.firms));
+  check("more than 10 are cut to 10", tasteFromSetup(Array.from({ length: 12 }, (_, i) => ({ name: `Bank ${i}`, teams: [] })), sophCycles).firms.length === 10);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall onboarding checks passed");
 process.exit(failed ? 1 : 0);

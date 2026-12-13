@@ -36,10 +36,16 @@ const inFocus = (d: Desk, f?: DeskFocus) =>
 /**
  * The desks you target at a bank: the plan's / your usual desks there (`base`, from bankWork#officesFor), narrowed by
  * your pick for this bank (`coverage.deskPick`, desk ids; may add a desk the plan doesn't have) and then the page's
- * focus. A pick that no longer matches anything falls back to the base.
+ * focus. A pick that no longer matches anything falls back to the base. A top-10 bank with teams (recruiting taste)
+ * uses those teams × your offices as its base.
  */
-export function targetDesks(base: Desk[], pick?: string[], focus?: DeskFocus): Desk[] {
+export function targetDesks(base: Desk[], pick?: string[], focus?: DeskFocus, taste?: { teams: string[]; offices: string[] }): Desk[] {
   let list = base;
+  // One of your top 10 with teams picked (owner, 2026-12-13): those teams in your offices (else the usual offices).
+  if (taste?.teams.length) {
+    const offices = taste.offices.length ? taste.offices : [...new Set(base.map((d) => d.office))];
+    if (offices.length) list = offices.flatMap((office) => taste.teams.map((team) => ({ office, team })));
+  }
   if (pick?.length) {
     const picked = pick.map((id) => {
       const [office, team] = id.split("|");
