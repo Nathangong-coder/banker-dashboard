@@ -167,6 +167,9 @@ interface State {
   aiCooldowns: Record<string, string>;
   /** AI tokens per day × feature × model (lib/aiUsage.ts), from each response's x-ai-usage. Synced like settings. */
   aiUsage: import("./aiUsage").AiUsageLog;
+  /** Your top 10 banks + teams (lib/taste.ts; owner, 2026-12-13). Syncs as its own `s:taste` doc. null = not set. */
+  taste: import("./taste").Taste | null;
+  setTaste: (t: import("./taste").Taste | null) => void;
   noteAiUsage: (route: string, rows: import("./aiUsage").UsageRow[]) => void;
   /** Grid undo history (this session only, not persisted). */
   gridUndo: GridState[];
@@ -398,6 +401,7 @@ export const useStore = create<State>()(
       sheetOps: EMPTY_OPS,
       aiCooldowns: {},
       aiUsage: {},
+      taste: null,
       infoSessions: [],
       findRuns: [],
       saveFindRun: (r) => set({ findRuns: [r, ...(get().findRuns ?? []).filter((x) => x.id !== r.id)].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12) }),
@@ -685,6 +689,7 @@ export const useStore = create<State>()(
       setCoverage: (fn) => set({ coverage: fn(get().coverage) }),
       setLastGmailSync: (lastGmailSync) => set({ lastGmailSync }),
       noteAiUsage: (route, rows) => set({ aiUsage: addUsage(get().aiUsage ?? {}, route, rows) }),
+      setTaste: (taste) => set({ taste }),
       noteAiCooldowns: (list) => {
         const now = Date.now();
         // Drop expired entries while we're here so the map doesn't grow forever.

@@ -30,6 +30,7 @@ import { ExtensionUpdateBar } from "./ExtensionUpdateBar";
 import { useBoot } from "./useBoot";
 import { ContactEditorHost } from "./EditContact";
 import { EmailFinderHost } from "./FindEmail";
+import { TasteFullHost } from "./TasteFull";
 import { useSession } from "@/lib/session";
 import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadge, linkServerAccount } from "./Account";
 
@@ -412,6 +413,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {ready && !isPublic && <SetupNudge />}
       {ready && !isPublic && <ContactEditorHost />}
       {ready && !isPublic && <EmailFinderHost />}
+      {ready && !isPublic && <TasteFullHost />}
       <SignInNeededModal />
       <ConsentBanner />
     </div>

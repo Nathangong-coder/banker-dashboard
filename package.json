@@ -13,6 +13,7 @@
     "check:coverage": "tsx scripts/check-coverage.mts",
     "check:opens": "tsx scripts/check-opens.mts",
     "check:aiusage": "tsx scripts/check-aiusage.mts",
+    "check:taste": "tsx scripts/check-taste.mts",
     "check:apply": "tsx scripts/check-apply.mts",
     "check:outreach": "tsx scripts/check-outreach.mts",
     "fix:workbook": "tsx scripts/fix-workbook.mts",

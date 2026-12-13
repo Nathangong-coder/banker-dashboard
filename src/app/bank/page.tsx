@@ -95,7 +95,7 @@ function Bank() {
             <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>
               Edit
             </Button>
-            <Button icon={<Star className={cn("size-4", v.starred && "fill-current")} />} onClick={() => toggleStar(v.r.key)} aria-pressed={v.starred}>
+            <Button icon={<Star className={cn("size-4", v.starred && "fill-current")} />} onClick={() => toggleStar(v.r.key, v.r.name)} aria-pressed={v.starred}>
               {v.starred ? "Starred" : "Star"}
             </Button>
             <Link href={`/drafts?bank=${enc(v.r.name)}`} className="inline-flex h-8 items-center gap-1.5 rounded border border-line-2 bg-panel px-3 text-[13px] font-medium text-brass-ink hover:bg-hover">

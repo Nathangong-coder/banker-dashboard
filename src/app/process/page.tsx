@@ -173,7 +173,7 @@ export default function ProcessPage() {
           onChange={setShow}
           options={[
             ["active", "Active"],
-            ["starred", `Starred ${starredCount}`],
+            ["starred", `Top 10 ${starredCount}`],
             ["all", `All ${views.length}`],
           ]}
         />
@@ -352,7 +352,7 @@ function Legend() {
         </span>
       </span>
       <span className="flex items-center gap-1">
-        <Star className="size-3.5 fill-brass text-brass" /> most tracked
+        <Star className="size-3.5 fill-brass text-brass" /> your top 10
       </span>
     </div>
   );
@@ -408,11 +408,11 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
       <div className="flex items-start gap-1 px-2.5 pt-2">
         <button
           type="button"
-          onClick={() => toggleStar(v.r.key)}
+          onClick={() => toggleStar(v.r.key, v.r.name)}
           className="mt-px shrink-0 rounded p-0.5 hover:bg-black/10"
           aria-pressed={v.starred}
           aria-label={v.starred ? `Unstar ${v.r.name}` : `Star ${v.r.name}`}
-          title={v.starred ? "Starred: tracked most (listed first, and in the 9 PM text)" : "Star: track this bank most"}
+          title={v.starred ? "One of your top 10 (first in every list, and in the 9 PM text). Click to take it off" : "Add to your top 10"}
         >
           <Star className={cn("size-3.5", v.starred ? "fill-brass text-brass" : "opacity-50")} />
         </button>

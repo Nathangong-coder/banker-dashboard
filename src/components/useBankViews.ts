@@ -15,6 +15,8 @@ import { canonBank } from "@/lib/banks";
 import { isPrivateEquity } from "@/lib/bankTabs";
 import type { ProgressBank } from "@/lib/digestFormat";
 import type { BankDetailView } from "./BankDetail";
+import { toggleTasteFirm, useTaste } from "@/lib/tasteActions";
+import { inTaste } from "@/lib/taste";
 
 /**
  * Every bank you're tracking with what the Process tracker and Bank coverage show for it (owner, 2026-11-21):
@@ -86,6 +88,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
   const jobs = useStore((s) => s.apply.jobs);
   const gradDate = useStore((s) => s.apply.profile.gradDate);
   const classYear = useStore((s) => s.settings.profile.year);
+  const taste = useTaste();
   // "Now" for deadlines and live / awaiting: fixed per mount (the page re-reads it when you come back).
   const [now] = useState(() => Date.now());
   return useMemo(() => {
@@ -129,7 +132,8 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
         target: set ?? cap * Math.max(1, offices.length),
         targetSet: set !== undefined,
         emailed: r.allContacts.filter(wasEmailed).length,
-        starred: !!coverage.processStars?.[r.key],
+        // Starred = one of your top 10 (recruiting taste, owner 2026-12-13).
+        starred: inTaste(taste, r.key),
         deadline,
         pe: isPrivateEquity(r.tier),
         other: !isBankFirm(r, coverage),
@@ -144,17 +148,12 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
       });
     }
     return { views, rows, cycle: cyc };
-  }, [contacts, tables, targets, coverage, banks, followUp, jobs, gradDate, classYear, scoped, cycleYear, now]);
+  }, [contacts, tables, targets, coverage, banks, followUp, jobs, gradDate, classYear, scoped, cycleYear, now, taste]);
 }
 
-/** Star / unstar a bank ("most tracked": listed first, and in the 9 PM text's Big banks). */
-export function toggleStar(key: string) {
-  useStore.getState().setCoverage((c) => {
-    const stars = { ...(c.processStars ?? {}) };
-    if (stars[key]) delete stars[key];
-    else stars[key] = true;
-    return { ...c, processStars: stars };
-  });
+/** Star / unstar a bank = add it to / take it off your top 10 (lib/tasteActions.ts; an 11th asks which to replace). */
+export function toggleStar(key: string, name?: string) {
+  toggleTasteFirm(key, name);
 }
 
 /** Move a bank to a Process tracker column (null = back to the automatic guess), on one cycle's board. */
