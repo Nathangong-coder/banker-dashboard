@@ -160,10 +160,24 @@ scans again without the aria check (size / position / clipping checks still keep
 what it saw. No new permissions;
 review answers same as 1.3.1. `npm run pack:extension` → `dist/coverage-extension-1.3.2.zip`.
 
-### Gmail open tracking (test build only; version bumped at merge)
+### 1.24.0: Gmail open tracking in the store build (owner, 2026-12-13)
 
-`sites/gmail.js` + `tracking.js` + `pixel.js`: Options section "Gmail open tracking" (between `<!-- gmail:start/end -->`,
-optional `https://mail.google.com/*`, all stripped from the store build; `pack:extension` fails if any remain). Turn on:
+Gmail open tracking now ships in the store build (Gmail scheduling, `sites/gmailSchedule.js`, stays test-only and is still
+stripped). New optional host permission `https://mail.google.com/*`, asked only when the user turns the option on.
+A compose that already carries a Coverage image (a Coverage-made draft, or one the server's draft sweep tracked) is left
+alone on Send. Paste-ready answers:
+
+- **Permission justification, `mail.google.com` (optional):** "Adds an invisible tracking image to emails the user sends
+  from Gmail and shows open marks in the user's Sent folder. It reads the compose window and Sent list pages only (never
+  the inbox or other messages), and sends the recipient, subject and tracking ID only to the user's own Coverage
+  dashboard. Asked only when the user turns on 'Track opens of emails I send from Gmail'."
+- **Data usage:** tick Personal communications (recipients + subject of tracked emails) and Website content.
+- **Privacy policy:** `/extension/privacy` §5a (updated).
+
+### Gmail open tracking
+
+`sites/gmail.js` + `tracking.js` + `pixel.js`: Options section "Gmail open tracking" (optional `https://mail.google.com/*`).
+`pack:extension` checks the switch, the script and the permission are all in the store build. Turn on:
 Options -> "Track opens of emails I send from Gmail" (needs the Coverage tab to have Settings -> Email -> Sending -> Track opens
 on). It adds the tracking image to the compose window you send from (new, reply, forward, Schedule send), reports the send
 to the dashboard, and marks your Sent list (check = tracked, double check = opened). Your own views are recognized, not counted.

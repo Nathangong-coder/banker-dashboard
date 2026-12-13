@@ -162,10 +162,24 @@
     }
   }
 
+  /**
+   * The draft already carries its own Coverage image (Coverage made the draft, or the server's draft sweep added it):
+   * an image outside any quoted copy (.gmail_quote / blockquote) that this page didn't mint. The dashboard already
+   * tracks that email, so the extension leaves it alone (owner, 2026-12-13).
+   */
+  function trackedElsewhere(body, mine) {
+    for (const img of body.querySelectorAll("img")) {
+      const id = pixelIdOf(img);
+      if (id && id !== mine && !reported.has(id) && !img.closest(".gmail_quote, blockquote")) return true;
+    }
+    return false;
+  }
+
   /** Runs synchronously inside Gmail's own Send press and never stops or delays it: it only adds the image. */
   function onSend(body, scheduledFor) {
     const st = composes.get(body);
     if (!st || !enabled) return;
+    if (trackedElsewhere(body, st.id)) return;
     // A body that came back with an already-sent id (Undo send) keeps that id even if a fresh one was minted.
     const again = ownPixelIn(body);
     if (again) Object.assign(st, { id: again[0], url: again[1] });

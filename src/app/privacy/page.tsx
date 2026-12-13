@@ -269,8 +269,15 @@ export default function PrivacyPage() {
         own {SITE.name} data like everything else you save (and are deleted with it). The image address is a random ID signed with a key tied to your
         account (your dashboard and, if you use it, the extension hold that key to make new IDs) plus the day it was made; it contains no name or email address. Emails you view inside {SITE.name} are shown without loading remote images, and your own views
         are not counted. <b>Turning Track opens off</b> stops new tracking images being added; emails already sent keep the image they carry, and
-        late opens on them (within those 60 days) are still collected for your dashboard. In the extension&apos;s test build you can also track
-        emails sent from Gmail itself (see the{" "}
+        late opens on them (within those 60 days) are still collected for your dashboard.
+      </p>
+      <p className="mt-3">
+        <b>Drafts you write in Gmail.</b> While Track opens is on (and &ldquo;Also add it to drafts you write in Gmail&rdquo; is left on), our server,
+        through the Gmail access you gave for automatic sending, looks at your Gmail drafts about once an hour and when your dashboard syncs. A draft
+        addressed to a banker (someone in your tracker, or an address at a bank&apos;s domain) that hasn&apos;t been edited for 10 minutes gets the same
+        tracking image added at its end; nothing else in it changes, and drafts to anyone else are never changed. We keep each draft&apos;s recipients,
+        subject and tracking ID only until your dashboard has picked them up (at most 14 days). Emails already in Gmail&apos;s Scheduled folder can&apos;t be
+        changed. With the Chrome extension you can also track emails you send from Gmail itself (see the{" "}
         <a className="text-navy underline" href="/extension/privacy">
           extension privacy policy
         </a>

@@ -146,9 +146,9 @@ export default function ExtensionPrivacyPage() {
           </li>
         </ul>
 
-        <H2>5a. Gmail open tracking (test build only, off by default)</H2>
+        <H2>5a. Gmail open tracking (optional, off by default)</H2>
         <p>
-          Not in the store version. If you turn on <b>Track opens of emails I send from Gmail</b> in the extension&apos;s settings (this asks for access to{" "}
+          If you turn on <b>Track opens of emails I send from Gmail</b> in the extension&apos;s settings (this asks for access to{" "}
           <code>mail.google.com</code>), the extension reads Gmail&apos;s <b>compose window and your Sent list</b>, to add {SITE.name}&apos;s tracking
           image to the email you are sending and to show a check mark next to tracked and opened emails. In emails you open in Gmail it
           also checks the <b>addresses of images</b> for {SITE.name} tracking images, so your own views of your tracked emails aren&apos;t counted

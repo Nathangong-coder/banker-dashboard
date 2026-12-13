@@ -28,7 +28,8 @@ for (const size of [16, 32, 48, 128]) {
 const withAgent = process.argv.includes("--with-agent");
 const LINKEDIN = "https://www.linkedin.com/*";
 const HANDSHAKE = "https://*.joinhandshake.com/*";
-// Gmail open tracking (sites/gmail.js, registered at run time by tracking.js): test build only (owner, 2026-10-28).
+// Gmail open tracking (sites/gmail.js, registered at run time by tracking.js): in the store build too since 1.24.0
+// (owner, 2026-12-13), asked for only when you turn it on. Gmail scheduling (sites/gmailSchedule.js) stays test-only.
 const GMAIL = "https://mail.google.com/*";
 const manifest = JSON.parse(fs.readFileSync(path.join(src, "manifest.json"), "utf8"));
 // The application sites autofill may be allowed on, one at a time (extension/sites/apply.js is the source).
@@ -40,7 +41,7 @@ if (!withAgent) {
   // The agent's all-sites access stays out; the per-site application permissions stay in.
   // So does LinkedIn: the opt-in LinkedIn job search is for the test build only (owner, 2026-10-24).
   // Handshake too (owner, 2026-10-26: same opt-in reader, same test-build-only rule).
-  manifest.optional_host_permissions = (manifest.optional_host_permissions ?? []).filter((p) => p !== "<all_urls>" && p !== LINKEDIN && p !== HANDSHAKE && p !== GMAIL);
+  manifest.optional_host_permissions = (manifest.optional_host_permissions ?? []).filter((p) => p !== "<all_urls>" && p !== LINKEDIN && p !== HANDSHAKE);
   // Local development addresses only matter for an unpacked copy.
   for (const cs of manifest.content_scripts ?? []) cs.matches = cs.matches.filter((m) => !/^http:\/\/(localhost|127\.0\.0\.1)\//.test(m));
 }
@@ -57,7 +58,7 @@ for (const cs of manifest.content_scripts ?? []) {
 }
 if (!withAgent && (manifest.permissions.includes("sidePanel") || manifest.permissions.includes("debugger"))) problems.push("the store build must not ask for the agent's permissions");
 for (const p of manifest.optional_host_permissions ?? [])
-  if (!APPLICATION_SITES.includes(p) && !(withAgent && (p === "<all_urls>" || p === LINKEDIN || p === HANDSHAKE || p === GMAIL))) problems.push(`optional host permission ${p} isn't one of APPLICATION_SITES (extension/sites/apply.js)`);
+  if (!APPLICATION_SITES.includes(p) && p !== GMAIL && !(withAgent && (p === "<all_urls>" || p === LINKEDIN || p === HANDSHAKE))) problems.push(`optional host permission ${p} isn't one of APPLICATION_SITES (extension/sites/apply.js)`);
 for (const p of APPLICATION_SITES) if (!manifest.optional_host_permissions?.includes(p)) problems.push(`APPLICATION_SITES has ${p} but the manifest doesn't ask for it`);
 // sites/gmail.js is a classic content script (no imports): its copy of the pixel regex must match pixel.js's.
 const pixelRe = fs.readFileSync(path.join(src, "pixel.js"), "utf8").match(/export const PIXEL_PATH_RE = (\/.*\/);/)?.[1];
@@ -72,7 +73,7 @@ const add = (dir) => {
   for (const name of fs.readdirSync(dir)) {
     const full = path.join(dir, name);
     const rel = path.relative(src, full).split(path.sep).join("/");
-    if (name.startsWith(".") || name === "README.md" || (!withAgent && (rel === "agent" || rel === "sites/gmail.js" || rel === "sites/gmailSchedule.js"))) continue;
+    if (name.startsWith(".") || name === "README.md" || (!withAgent && (rel === "agent" || rel === "sites/gmailSchedule.js"))) continue;
     if (fs.statSync(full).isDirectory()) add(full);
     else if (rel === "manifest.json") zip.file(rel, JSON.stringify(manifest, null, 2) + "\n");
     else if ((rel === "popup.html" || rel === "options.html") && !withAgent) zip.file(rel, fs.readFileSync(full, "utf8").replace(/[ \t]*<!-- agent:start[\s\S]*?<!-- agent:end -->\r?\n?/, "").replace(/[ \t]*<!-- gmail:start[\s\S]*?<!-- gmail:end -->\r?\n?/, ""));
@@ -96,8 +97,12 @@ if (!withAgent && (popup.includes('id="agent"') || options.includes('id="liOn"')
   console.error("The store build still contains the agent.");
   process.exit(1);
 }
-if (!withAgent && (options.includes('id="gmOn"') || options.includes('id="gsOn"') || options.includes("gmail:start") || manifest.optional_host_permissions.includes(GMAIL) || zip.file("sites/gmail.js") || (await zip.file("sites/gmailSchedule.js").async("string")) !== GMAIL_SCHEDULE_STUB)) {
-  console.error("The store build still contains Gmail tracking.");
+if (!withAgent && (options.includes('id="gsOn"') || options.includes("gmail:start") || (await zip.file("sites/gmailSchedule.js").async("string")) !== GMAIL_SCHEDULE_STUB)) {
+  console.error("The store build still contains Gmail scheduling.");
+  process.exit(1);
+}
+if (!options.includes('id="gmOn"') || !zip.file("sites/gmail.js") || !manifest.optional_host_permissions.includes(GMAIL)) {
+  console.error("Gmail open tracking is missing (options switch, sites/gmail.js or the optional mail.google.com permission).");
   process.exit(1);
 }
 console.log(`Packed ${Object.keys(zip.files).length} files → ${path.relative(root, out)}${withAgent ? " (with the agent test bench)" : " (store build: no agent test bench)"}`);
