@@ -299,6 +299,70 @@ check("opensAck: a 64-char account's id|at fits", longAck.length > 80 && SyncBod
   check("addSeen before registerTracked: one entry with the seen time and recipients", t.messages.length === 1 && t.messages[0].seen.join() === SEEN && t.messages[0].to.join() === "a@gs.com", t.messages);
 }
 
+/* ---------------- mimePixel: the tracking image added to a raw Gmail draft (draft sweep) ---------------- */
+{
+  const { addPixelToRaw, hasPixel, encodeB64url, decodeB64url } = await import("../src/lib/mimePixel");
+  const URL_ = "https://x.app/api/o/acct_A.abc.abcdefghijkl.abcdefghijk.gif";
+  const imgCount = (s: string) => s.split(URL_).length - 1;
+  const b64body = (raw: string, marker: string) => {
+    // the base64 body of the part whose headers contain `marker`
+    const i = raw.indexOf(marker);
+    const start = raw.indexOf("\r\n\r\n", i) + 4;
+    const end = raw.indexOf("\r\n--", start);
+    return Buffer.from(raw.slice(start, end).replace(/\r\n/g, ""), "base64").toString("latin1");
+  };
+  const HEAD = "From: me@ucla.edu\r\nTo: a@gs.com\r\nCc: b@gs.com\r\nSubject: Fellow Bruin Seeking to Connect\r\nIn-Reply-To: <x@mail.gmail.com>\r\nReferences: <x@mail.gmail.com>\r\nMIME-Version: 1.0\r\n";
+  const alt = (html: string, cte = "quoted-printable", charset = "UTF-8") =>
+    `Content-Type: multipart/alternative; boundary="ALT"\r\n\r\n--ALT\r\nContent-Type: text/plain; charset="UTF-8"\r\n\r\nHi Ann,\r\nplain text\r\n\r\n--ALT\r\nContent-Type: text/html; charset="${charset}"\r\nContent-Transfer-Encoding: ${cte}\r\n\r\n${html}\r\n--ALT--\r\n`;
+
+  // (a) quoted-printable html
+  const qp = HEAD + alt(`<div dir=3D"ltr">Hi Ann,<div><br></div><div>I hope this =\r\nemail finds you well!</div></div>`);
+  const a = addPixelToRaw(qp, URL_);
+  check("mime: QP html gets the image exactly once", !!a && imgCount(b64body(a, "text/html")) === 1, a);
+  check("mime: image sits before the last </div>", !!a && /<img [^>]*><\/div>$/.test(b64body(a, "text/html").trimEnd()), a && b64body(a, "text/html"));
+  check("mime: html part re-encoded as base64", !!a && /text\/html[^\r]*\r\nContent-Transfer-Encoding: base64/.test(a), a);
+  check("mime: QP soft line break decoded", !!a && b64body(a, "text/html").includes("I hope this email finds you well!"), a && b64body(a, "text/html"));
+  check("mime: text/plain part byte-identical", !!a && a.includes("Content-Type: text/plain; charset=\"UTF-8\"\r\n\r\nHi Ann,\r\nplain text\r\n\r\n--ALT"), a);
+  // (g) headers
+  check("mime: headers byte-identical", !!a && a.startsWith(HEAD), a?.slice(0, 300));
+
+  // (b) attachment kept
+  const pdf = "JVBERi0xLjQKJcfsj6IKNSAwIG9iago8PC9MZW5ndGggNiAwIFIvRmlsdGVyIC9GbGF0ZURlY29kZT4+\r\nc3RyZWFtCnicK+QK5AIAAkMAmAplbmRzdHJlYW0KZW5kb2JqCg==";
+  const attach = `--MIX\r\nContent-Type: application/pdf; name="GongNathan.pdf"\r\nContent-Disposition: attachment; filename="GongNathan.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n${pdf}\r\n--MIX--\r\n`;
+  const mixed = HEAD + `Content-Type: multipart/mixed; boundary="MIX"\r\n\r\n--MIX\r\n` + alt(`<div>Hi</div>`, "7bit") + `\r\n` + attach;
+  const b = addPixelToRaw(mixed, URL_);
+  check("mime: mixed with a PDF: image added", !!b && imgCount(b64body(b, "text/html")) === 1, b);
+  check("mime: the attachment block is byte-identical", !!b && b.endsWith(attach), b?.slice(-400));
+
+  // (c) related (logo) inside mixed
+  const related = HEAD + `Content-Type: multipart/mixed; boundary="MIX"\r\n\r\n--MIX\r\nContent-Type: multipart/related; boundary="REL"\r\n\r\n--REL\r\n` + alt(`<div>Hi<img src=3D"cid:signature-logo@coverage"></div>`) + `\r\n--REL\r\nContent-Type: image/png\r\nContent-ID: <signature-logo@coverage>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--REL--\r\n\r\n` + attach;
+  const c = addPixelToRaw(related, URL_);
+  check("mime: related + mixed: image in the html part", !!c && imgCount(b64body(c, "text/html")) === 1 && b64body(c, "text/html").includes("cid:signature-logo@coverage"), c);
+  check("mime: related + mixed: logo part untouched", !!c && c.includes("Content-ID: <signature-logo@coverage>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--REL--"), c);
+
+  // (d) plain only
+  const plain = HEAD + `Content-Type: text/plain; charset="UTF-8"\r\n\r\nHi Ann\r\n`;
+  check("mime: plain-only message is skipped", addPixelToRaw(plain, URL_) === null);
+  // (e) already tracked
+  const tracked = HEAD + alt(`<div>Hi<img src=3D"https://y.app/api/o/acct_B.abc.abcdefghijkl.abcdefghijk.gif"></div>`);
+  check("mime: hasPixel sees an existing pixel (QP-encoded)", hasPixel(tracked));
+  check("mime: an already-tracked draft is skipped", addPixelToRaw(tracked, URL_) === null);
+  check("mime: hasPixel is false on a clean draft", !hasPixel(qp));
+  // (f) latin-1 html
+  const latin = HEAD + alt(`<div>Caf=E9 chat</div>`, "quoted-printable", "iso-8859-1");
+  const f = addPixelToRaw(latin, URL_);
+  check("mime: iso-8859-1 bytes survive", !!f && b64body(f, "text/html").startsWith("<div>Café chat"), f && b64body(f, "text/html"));
+  // single-part html, LF line endings
+  const lf = "To: a@gs.com\nSubject: Hi\nContent-Type: text/html; charset=UTF-8\n\n<div>Hi</div>\n";
+  const g = addPixelToRaw(lf, URL_);
+  check("mime: single-part html with LF endings", !!g && g.startsWith("To: a@gs.com\nSubject: Hi\nContent-Type: text/html; charset=UTF-8\nContent-Transfer-Encoding: base64\n\n") && Buffer.from(g.split("\n\n")[1].replace(/\n/g, ""), "base64").toString("latin1").includes(URL_), g);
+  const folded = HEAD + `Content-Type: multipart/alternative;\r\n boundary="000000000000a1b2"\r\n\r\n--000000000000a1b2\r\nContent-Type: text/plain; charset="UTF-8"\r\n\r\nHi\r\n\r\n--000000000000a1b2\r\nContent-Type: text/html; charset="UTF-8"\r\n\r\n<div dir="ltr">Hi</div>\r\n\r\n--000000000000a1b2--`;
+  const h = addPixelToRaw(folded, URL_);
+  check("mime: Gmail's folded boundary header is read", !!h && imgCount(b64body(h, "text/html")) === 1, h);
+  check("mime: hasPixel sees a pixel inside a base64 html part", !!h && !h.includes(URL_) && hasPixel(h));
+  check("mime: base64url round trip is binary-safe", decodeB64url(encodeB64url("éÿ\u0000ab")) === "éÿ\u0000ab");
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall open-tracking checks passed");
 process.exit(failed ? 1 : 0);
 
