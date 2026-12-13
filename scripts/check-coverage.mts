@@ -13,10 +13,41 @@ import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { readOfficeMap, setOfficeMap } from "../src/lib/offices";
 import { BANK_STAGES, bankStage, bankUrgency, bankWork } from "../src/lib/bankWork";
 
+/* ---------------- bank types (owner, 2026-12-13: Process lanes, Bank coverage groups); no workbook needed ---------------- */
+{
+  const { BANK_TYPES, bankTypeOf, groupByType, laneSummary } = await import("../src/lib/bankTypes");
+  const { STARTER_TARGETS, canonBank } = await import("../src/lib/banks");
+  const gs = canonBank("Goldman Sachs");
+  let bad = 0;
+  const ok = (what: string, cond: boolean, got: unknown = "") => {
+    if (!cond) bad++;
+    console.log(`${cond ? "ok  " : "FAIL"} bank types: ${what}${cond ? "" : ` (got ${JSON.stringify(got)})`}`);
+  };
+  const none = {};
+  const solomon = STARTER_TARGETS.find((t) => t.name === "Solomon Partners")?.tier;
+  ok("Goldman Sachs = Bulge Bracket (no tier on the row)", bankTypeOf({ key: gs, tier: undefined }, none) === "Bulge Bracket", bankTypeOf({ key: gs, tier: undefined }, none));
+  ok(`Solomon Partners = the built-in list's "${solomon}"`, bankTypeOf({ key: canonBank("Solomon Partners"), tier: undefined }, none) === solomon, bankTypeOf({ key: canonBank("Solomon Partners"), tier: undefined }, none));
+  ok("the row's own tier (BB abbreviation)", bankTypeOf({ key: "x bank", tier: "BB" }, none) === "Bulge Bracket");
+  ok("an unknown firm = Other firms", bankTypeOf({ key: "rclco", tier: undefined }, none) === "Other firms");
+  ok("an unknown firm you marked a bank = Investment Bank", bankTypeOf({ key: "rclco", tier: undefined }, { firmKind: { rclco: "bank" } }) === "Investment Bank");
+  ok("your tier (Corrections) wins", bankTypeOf({ key: gs, tier: "Bulge Bracket" }, { tierOf: { [gs]: "Elite Boutique" } }) === "Elite Boutique");
+  ok("marked not a bank = Other firms", bankTypeOf({ key: gs, tier: "Bulge Bracket" }, { firmKind: { [gs]: "other" } }) === "Other firms");
+  ok("PE tier", bankTypeOf({ key: "kkr", tier: "Private Equity" }, none) === "Private Equity");
+  const g = groupByType(["o", "b", "e", "b2"], (x) => ({ o: "Other firms", b: "Bulge Bracket", e: "Elite Boutique", b2: "Bulge Bracket" })[x] as (typeof BANK_TYPES)[number]);
+  ok("groups in the fixed order, empty ones dropped", JSON.stringify(g.map((x) => [x.type, x.items])) === JSON.stringify([["Bulge Bracket", ["b", "b2"]], ["Elite Boutique", ["e"]], ["Other firms", ["o"]]]), g);
+  const s = laneSummary([
+    { color: "a", step: "Networking" },
+    { color: "a", step: "Applied" },
+    { color: "b", step: "Networking" },
+  ]);
+  ok("lane summary counts colors and steps", JSON.stringify(s) === JSON.stringify({ byColor: [{ color: "a", n: 2 }, { color: "b", n: 1 }], byStep: [{ step: "Networking", n: 2 }, { step: "Applied", n: 1 }] }), s);
+  if (bad) process.exit(1);
+}
+
 const file = process.argv[2];
 if (!file) {
-  console.error('Usage: npm run check:coverage -- "file.xlsx"');
-  process.exit(1);
+  console.log('(no workbook given: bank types only. Full check: npm run check:coverage -- "file.xlsx")');
+  process.exit(0);
 }
 const b = fs.readFileSync(file);
 const p = await parseWorkbook(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);

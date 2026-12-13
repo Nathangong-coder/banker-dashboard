@@ -9,6 +9,7 @@ import { DEFAULT_TEAMS } from "@/lib/locationTeam";
 import { STATUS_LABEL, type Contact } from "@/lib/types";
 import { ALL_VIEW, GRID_OFFICES, LEVEL_LABEL, gridCell, teamSourceLabel, viewOffices, viewSummary, viewsOf, type CoverageView, type GridCell } from "@/lib/coverageGrid";
 import { officeSourceLabel } from "@/lib/officeEvidence";
+import { bankTypeOf, groupByType, type BankType } from "@/lib/bankTypes";
 import { IconToggleGroup, MenuRow, NeutralButton, ObjectHeader, ViewSwitcher } from "./crm";
 import { toast } from "./ui";
 import type { BankView } from "./useBankViews";
@@ -37,6 +38,25 @@ function saveViews(fn: (m: Record<string, CoverageView>) => Record<string, Cover
 
 export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (shown: BankView[]) => ReactNode; menu: ReactNode }) {
   const mine = useStore((s) => s.coverage.views);
+  const tierOf = useStore((s) => s.coverage.tierOf);
+  const firmKind = useStore((s) => s.coverage.firmKind);
+  // Banks grouped by type (owner, 2026-12-13), each group collapsible; remembered in this browser.
+  const [closed, setClosed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("coverage:groups") ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggleGroup = (t: BankType) => {
+    const next = new Set(closed);
+    if (next.has(t)) next.delete(t);
+    else next.add(t);
+    setClosed(next);
+    try {
+      localStorage.setItem("coverage:groups", JSON.stringify([...next]));
+    } catch {}
+  };
   const { list: allViews, open } = useMemo(() => viewsOf(mine, readLast()), [mine]);
   const [viewId, setViewId] = useState(open.id);
   const saved = allViews.find((v) => v.id === viewId) ?? ALL_VIEW;
@@ -69,6 +89,8 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
     return onlyGuessed ? out.filter(({ cells }) => cells.some((c) => c.guessed.length)) : out;
   }, [views, view, offices, q, onlyGuessed]);
 
+  const groups = useMemo(() => groupByType(rows, ({ v }) => bankTypeOf(v.r, { tierOf, firmKind })), [rows, tierOf, firmKind]);
+  const rankOf = new Map(rows.map((r, i) => [r.v.r.key, i + 1]));
   const guessedCount = new Set(rows.flatMap(({ cells }) => cells.flatMap((c) => c.guessed.map((p) => p.id)))).size;
   const officeSum = offices.map((o, i) => {
     const plan = rows.filter(({ cells }) => cells[i].inPlan && cells[i].hires);
@@ -187,7 +209,33 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ v, cells }, i) => {
+              {groups.map((group) => {
+                const shut = !q.trim() && closed.has(group.type);
+                const best = group.items.map(({ cells }) => Math.max(0, ...cells.map((c) => c.level)));
+                const byLevel = LEVEL_LABEL.map((l, lv) => ({ l, lv, n: best.filter((b) => b === lv).length })).filter((x) => x.n);
+                return (
+                  <Fragment key={group.type}>
+                    <tr className="border-b border-line bg-subtle">
+                      <th scope="rowgroup" colSpan={offices.length + 1} className="px-3 py-1.5 text-left font-normal">
+                        <button type="button" onClick={() => toggleGroup(group.type)} aria-expanded={!shut} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left">
+                          {shut ? <ChevronRight className="size-4 text-muted" /> : <ChevronDown className="size-4 text-muted" />}
+                          <span className="text-[13px] font-semibold text-ink">{group.type}</span>
+                          <span className="num text-[12px] text-muted">{group.items.length}</span>
+                          <span className="flex flex-wrap items-center gap-x-3 text-[12px] text-muted">
+                            {byLevel.map((x) => (
+                              <span key={x.l} className="flex items-center gap-1">
+                                <span className={cn("inline-block size-2.5 rounded-[2px]", x.lv === 0 ? "border border-line-2" : FILL[x.lv])} aria-hidden="true" />
+                                {x.n} {x.l.toLowerCase()}
+                              </span>
+                            ))}
+                          </span>
+                        </button>
+                      </th>
+                    </tr>
+                    {!shut && (
+                      <>
+              {(groups.find((g) => g.type === group.type)?.items ?? []).map(({ v, cells }) => {
+                const i = (rankOf.get(v.r.key) ?? 1) - 1;
                 const isOpen = openKey === v.r.key;
                 return (
                   <Fragment key={v.r.key}>
@@ -217,6 +265,11 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
                           <BankRowDetail v={v} rank={i + 1} cells={cells} />
                         </td>
                       </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+                      </>
                     )}
                   </Fragment>
                 );

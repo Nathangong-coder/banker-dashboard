@@ -3,14 +3,25 @@
 import Link from "@/components/Link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ChevronRight, EyeOff, Plus, Search, Settings2, Star, Trash2, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronRight, EyeOff, Plus, Search, Settings2, Star, Trash2, Undo2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { tierRank } from "@/lib/coverage";
 import { canonBank } from "@/lib/banks";
 import { healthColor } from "@/lib/bankHealth";
+import { bankTypeOf, groupByType, laneSummary, type BankType } from "@/lib/bankTypes";
 import { PROCESS_COLUMNS, columnsOf, type ProcessColumn } from "@/lib/processTracker";
 import { cn, fmtDate } from "@/lib/util";
 import { Button, Card, Empty, Input, Menu, Modal, PageHeader, Segmented, Select, toast } from "@/components/ui";
+
+/** Collapsed bank-type lanes (owner, 2026-12-13), remembered in this browser. */
+const LANES_KEY = "process:lanes";
+function loadClosed(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(LANES_KEY) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
 import { BankDetail, NextStep } from "@/components/BankDetail";
 import { moveToColumn, setBoard, setColor, setFirmKind, toggleStar, useBankViews, type BankView } from "@/components/useBankViews";
 import type { Cycle } from "@/lib/processTracker";
@@ -67,7 +78,16 @@ export default function ProcessPage() {
       localStorage.setItem(SHOW_KEY, v);
     } catch {}
   };
-  const [tier, setTier] = useState("");
+  const [closed, setClosedState] = useState<Set<string>>(loadClosed);
+  const toggleLane = (t: BankType) => {
+    const next = new Set(closed);
+    if (next.has(t)) next.delete(t);
+    else next.add(t);
+    setClosedState(next);
+    try {
+      localStorage.setItem(LANES_KEY, JSON.stringify([...next]));
+    } catch {}
+  };
   const [kind, setKind] = useState<"ib" | "pe" | "">("");
   const [q, setQ] = useState("");
   const [over, setOver] = useState<string | null>(null);
@@ -77,7 +97,6 @@ export default function ProcessPage() {
   const [moreIn, setMoreIn] = useState<Set<string>>(new Set());
 
   const allTeams = useMemo(() => [...new Set(views.flatMap((v) => v.deskBase.map((d) => d.team)))], [views]);
-  const tiers = useMemo(() => [...new Set(views.map((v) => v.r.tier).filter(Boolean) as string[])].sort((a, b) => tierRank(a) - tierRank(b)), [views]);
   const ql = q.trim().toLowerCase();
   const shown = useMemo(
     () =>
@@ -88,17 +107,17 @@ export default function ProcessPage() {
         if (show === "starred" && !v.starred) return false;
         // "Active": something has happened (any column past the first), you starred it, or it's a top-tier bank.
         if (show === "active" && !v.starred && v.column.id === cols[0].id && tierRank(v.r.tier) > 1 && !v.health.emailed) return false;
-        if (tier && v.r.tier !== tier) return false;
         if (kind && (kind === "pe") !== v.pe) return false;
         return true;
       }),
-    [views, ql, show, tier, kind, cols],
+    [views, ql, show, kind, cols],
   );
   const sortIn = (list: BankView[]) =>
     [...list].sort(
       (a, b) => Number(b.starred) - Number(a.starred) || (b.health.score ?? -1) - (a.health.score ?? -1) || tierRank(a.r.tier) - tierRank(b.r.tier) || a.r.name.localeCompare(b.r.name),
     );
-  const byCol = (id: string) => sortIn(shown.filter((v) => v.column.id === id));
+  // One lane per bank type (Bulge Bracket, Elite Boutique…), each with the whole process inside it.
+  const lanes = useMemo(() => groupByType(shown, (v) => bankTypeOf(v.r, coverage)), [shown, coverage]);
   const starredCount = views.filter((v) => v.starred).length;
   const hiddenMatch = ql ? coverage.hidden.filter((k) => k.includes(canonBank(ql))) : [];
 
@@ -158,14 +177,6 @@ export default function ProcessPage() {
             ["all", `All ${views.length}`],
           ]}
         />
-        {tiers.length > 1 && (
-          <Select className="h-8" value={tier} onChange={(e) => setTier(e.target.value)} aria-label="Tier">
-            <option value="">All tiers</option>
-            {tiers.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </Select>
-        )}
         {views.some((v) => v.pe) && (
           <Select className="h-8" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} aria-label="Firm type">
             <option value="">Banks + PE</option>
@@ -218,21 +229,45 @@ export default function ProcessPage() {
         </Card>
       )}
 
-      {/* The process, left to right: each step a lane, an arrow to the next. */}
-      <div className="-mx-1 overflow-x-auto px-1 pb-2" style={{ scrollSnapType: "x proximity" }}>
+      {/* One lane per bank type; inside it the process, left to right: each step a column, an arrow to the next. */}
+      {lanes.map((lane) => {
+        const isOpen = !!ql || !closed.has(lane.type);
+        const sum = laneSummary(lane.items.map((v) => ({ color: healthColor(v.color).bg, step: v.column.id })));
+        const steps = cols.map((c) => ({ label: c.label, n: sum.byStep.find((x) => x.step === c.id)?.n ?? 0 })).filter((x) => x.n);
+        return (
+          <section key={lane.type} aria-label={lane.type} className="grid grid-cols-[minmax(0,1fr)] gap-2">
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => toggleLane(lane.type)}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-panel px-3 py-2 text-left hover:bg-hover"
+            >
+              {isOpen ? <ChevronDown className="size-4 text-muted" /> : <ChevronRight className="size-4 text-muted" />}
+              <span className="text-[14px] font-semibold text-ink">{lane.type}</span>
+              <span className="num text-[12px] text-muted">{lane.items.length}</span>
+              <span className="flex h-2.5 w-40 overflow-hidden rounded-[2px] border border-line max-sm:w-24" role="img" aria-label="How it's going at these banks">
+                {sum.byColor.map((c) => (
+                  <span key={c.color} style={{ flex: c.n, background: c.color }} />
+                ))}
+              </span>
+              <span className="min-w-0 truncate text-[12px] text-muted">{steps.map((x) => `${x.n} ${x.label.toLowerCase()}`).join(" · ")}</span>
+            </button>
+            {isOpen && (
+          <div className="-mx-1 overflow-x-auto px-1 pb-2" style={{ scrollSnapType: "x proximity" }}>
         <ol className="flex min-w-max items-stretch gap-0">
           {cols.map((col, i) => {
-            const list = byCol(col.id);
-            const limit = moreIn.has(col.id) ? list.length : 14;
+            const list = sortIn(lane.items.filter((v) => v.column.id === col.id));
+            const slot = `${lane.type}|${col.id}`;
+            const limit = moreIn.has(slot) ? list.length : 14;
             return (
               <li key={col.id} className="flex items-stretch" style={{ scrollSnapAlign: "start" }}>
                 <section
                   aria-label={col.label}
-                  className={cn("flex w-[248px] flex-col rounded-xl border bg-subtle/60 p-2 transition-colors", over === col.id ? "border-navy bg-blue-soft/40" : "border-line")}
+                  className={cn("flex w-[248px] flex-col rounded-xl border bg-subtle/60 p-2 transition-colors", over === slot ? "border-navy bg-blue-soft/40" : "border-line")}
                   onDragOver={(e) => {
                     if (!e.dataTransfer.types.includes("text/x-bank")) return;
                     e.preventDefault();
-                    setOver(col.id);
+                    setOver(slot);
                   }}
                   onDragLeave={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null);
@@ -266,7 +301,7 @@ export default function ProcessPage() {
                     ))}
                     {list.length > limit && (
                       <li>
-                        <button className="w-full rounded-lg border border-dashed border-line-2 px-2 py-1.5 text-[12px] text-navy hover:bg-panel" onClick={() => setMoreIn(new Set([...moreIn, col.id]))}>
+                        <button className="w-full rounded-lg border border-dashed border-line-2 px-2 py-1.5 text-[12px] text-navy hover:bg-panel" onClick={() => setMoreIn(new Set([...moreIn, slot]))}>
                           Show {list.length - limit} more
                         </button>
                       </li>
@@ -284,6 +319,10 @@ export default function ProcessPage() {
           })}
         </ol>
       </div>
+            )}
+          </section>
+        );
+      })}
       <p className="-mt-1 text-[12px] text-muted">
         A bank sits where you dragged it; until then it goes by what&apos;s known: an interview → First round, an application in → Applied, anyone emailed → Networking.
         Relationship = 30 once you&apos;ve emailed, more for replies and chats (your ratings count), 88+ with a referral, 100 from a VP or above.
