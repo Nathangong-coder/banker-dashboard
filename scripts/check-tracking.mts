@@ -154,5 +154,25 @@ check("query covers both directions and cc/bcc", personQuery(["a@x.com"], "2026-
   check("a known thread touches them", touchedPeople(people, [{ id: "5", threadId: "t1", addrs: [] }]).has("ie"));
 }
 
+/* ---------------- draft sweep: which Gmail drafts get the tracking image ---------------- */
+{
+  const { pickSweepDrafts, bankerAddresses, SWEEP_QUIET_MS, SWEEP_MAX } = await import("../src/lib/draftSweepRules");
+  const now = Date.parse("2026-12-13T20:00:00Z");
+  const who = bankerAddresses([{ email: "ann.lee@evercore.com" }, { email: "pal@gmail.com" }, { email: "kid@ucla.edu" }], [{ emails: ["jo@moelis.com", "JO.alt@Moelis.com"] }]);
+  check("sweep: bank domains from people / tracked / the built-in list", who.domains.has("evercore.com") && who.domains.has("moelis.com") && who.domains.has("gs.com"));
+  check("sweep: personal / school domains never count", !who.domains.has("gmail.com") && !who.domains.has("ucla.edu"));
+  check("sweep: addresses are lower-cased", who.emails.has("jo.alt@moelis.com"));
+  const d = (id: string, to: string[], minsAgo: number, cc: string[] = []) => ({ id, messageId: "m" + id, threadId: "t" + id, to, cc, subject: "Hi", internalDate: now - minsAgo * 60_000 });
+  const picked = pickSweepDrafts([d("a", ["a@gs.com"], 11), d("b", ["b@gs.com"], 9), d("c", ["friend@gmail.com"], 60), d("e", ["mom@gmail.com"], 60, ["ann.lee@evercore.com"]), d("f", ["Ann Lee <ANN.LEE@evercore.com>"], 30)], who, now).map((x) => x.id);
+  check("sweep: a draft to a banker quiet for 11 min is picked", picked.includes("a"), picked);
+  check("sweep: a draft edited 9 min ago is left alone", !picked.includes("b"), picked);
+  check("sweep: personal email is left alone", !picked.includes("c"), picked);
+  check("sweep: Cc'ing a tracked banker counts", picked.includes("e"), picked);
+  check("sweep: 'Name <ADDR>' recipients are read", picked.includes("f"), picked);
+  check("sweep: quiet time is 10 minutes", SWEEP_QUIET_MS === 600_000);
+  const many = Array.from({ length: 40 }, (_, i) => d(String(i), ["x@gs.com"], 30));
+  check("sweep: at most 25 per run", pickSweepDrafts(many, who, now).length === SWEEP_MAX && SWEEP_MAX === 25);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall tracking checks passed");
 process.exit(failed ? 1 : 0);

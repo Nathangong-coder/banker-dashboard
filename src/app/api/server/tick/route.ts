@@ -5,6 +5,7 @@ import { accessToken, infoSessionsBetween, listEvents } from "@/lib/server/googl
 import { verifyQstash } from "@/lib/server/jobs";
 import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
 import { ensureWatch } from "@/lib/server/gmailPush";
+import { sweepDrafts } from "@/lib/server/draftSweep";
 import { PgStore } from "@/lib/server/store";
 import { planItems } from "@/lib/server/tonight";
 import { sendWhatsApp } from "@/lib/server/whatsapp";
@@ -212,6 +213,8 @@ export async function POST(req: Request) {
       if (a.google?.read) tracked += await trackAccount(a, 60_000).catch(() => 0);
       // Gmail push (when set up): start or renew the 7-day watch.
       if (a.google?.read) await ensureWatch(a).catch((e: Error) => console.warn(`[gmail-push] watch ${a.id}: ${e.message.slice(0, 200)}`));
+      // Open tracking: the image on drafts written in Gmail that have sat 10 minutes.
+      if (a.tracking?.on) await sweepDrafts(a, req, { minGapMs: 5 * 60_000, budgetMs: 20_000 }).catch((e: Error) => console.warn(`[sweep] ${a.id}: ${e.message.slice(0, 200)}`));
       if (!a.whatsapp) continue;
       try {
         sessionTexts += await infoSessionReminders(a, req);

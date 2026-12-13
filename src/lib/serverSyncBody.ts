@@ -125,6 +125,10 @@ export const SyncBody = z.object({
   opensOnly: z.boolean().optional(),
   /** Pixel hits (`id|at`) the dashboard has stored; dropped from the server. An id can be ~90 chars + "|" + time. */
   opensAck: z.array(z.string().max(200)).max(2000).default([]),
+  /** Open tracking on, and whether the server may add the image to drafts you write in Gmail (lib/server/draftSweep.ts). */
+  tracking: z.object({ on: z.boolean(), sweep: z.boolean() }).optional(),
+  /** Draft-sweep images the dashboard has registered (removed from the server). */
+  sweepAck: z.array(z.string().max(200)).max(200).default([]),
   /** Finished sends the dashboard has applied (removed from the server). */
   ack: z.array(z.string().max(200)).max(400).default([]),
 }).refine((b) => b.opensOnly === true || b.sends !== undefined, { message: "sends is required unless opensOnly." });

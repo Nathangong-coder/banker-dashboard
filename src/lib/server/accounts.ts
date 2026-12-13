@@ -63,6 +63,8 @@ export interface Account {
   capture?: { hash: string; sealed: string };
   /** Your own Twilio number for texting photos / names in: sid + token sealed; only `myPhone` is accepted as sender. */
   twilio?: { sid: string; token: string; number: string; myPhone: string };
+  /** Open tracking (pushed by the dashboard): `sweep` = add the image to drafts written in Gmail (lib/server/draftSweep.ts). */
+  tracking?: { on: boolean; sweep: boolean };
 }
 
 export interface TrackedPerson {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { loadAccount } from "@/lib/server/accounts";
 import { trackAccount } from "@/lib/server/gmailTrack";
+import { sweepDrafts } from "@/lib/server/draftSweep";
 import { accountForMailbox, pushSecretOk } from "@/lib/server/gmailPush";
 
 export const maxDuration = 30;
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
     if (a?.google?.read && a.google.email.toLowerCase() === note.emailAddress.toLowerCase()) {
       // A burst of notes (a long thread arriving) reads once; the rest are covered by the next note or the tick.
       await trackAccount(a, 20_000, { minGapMs: 20_000 });
+      if (a.tracking?.on) await sweepDrafts(a, req, { minGapMs: 5 * 60_000, budgetMs: 15_000 });
     }
   } catch (e) {
     console.warn(`[gmail-push] ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`);

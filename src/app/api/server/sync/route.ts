@@ -5,6 +5,7 @@ import { DIGEST_DAY, DIGEST_ERR, authAccount, db, dropSends, getSends, putSend, 
 import { ensureTick, queueSendJob } from "@/lib/server/jobs";
 import { ackHits, readHits } from "@/lib/server/opens";
 import { ackTexts, pruneTracked, trackAccount, trackStates } from "@/lib/server/gmailTrack";
+import { ackSwept, sweepDrafts, sweptList } from "@/lib/server/draftSweep";
 
 /**
  * The dashboard's state for automatic sending: the queue of Gmail drafts to send and when, and what each night's 9 PM
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
       ...(b.people ? { people: b.people } : {}),
       ...(b.track ? { track: b.track } : {}),
       ...(b.handoff ? { handoff: b.handoff, handoffAt: new Date().toISOString() } : {}),
+      ...(b.tracking ? { tracking: b.tracking } : {}),
     };
     if (b.textLayout !== undefined) {
       const layout = cleanLayout(b.textLayout);
@@ -61,7 +63,7 @@ export async function POST(req: Request) {
       await putSend(a.id, q);
       await queueSendJob(req, a.id, s.draftId, s.sendAt);
     }
-    if (next.whatsapp || next.google?.read) await ensureTick(req);
+    if (next.whatsapp || next.google?.read || next.tracking?.on) await ensureTick(req);
 
     // Reply tracking: drop texts already read, then check whoever is due (short budget; the hourly tick does the rest).
     let tracking: Awaited<ReturnType<typeof trackStates>> | undefined;
@@ -71,6 +73,11 @@ export async function POST(req: Request) {
       await trackAccount(next, 20_000, { minGapMs: 5 * 60_000 }).catch(() => 0);
       tracking = await trackStates(a.id);
     }
+
+    // Drafts written in Gmail: the tracking image (≥ 5 min apart; the hourly tick does the rest).
+    await ackSwept(a.id, b.sweepAck);
+    await sweepDrafts(next, req, { minGapMs: 5 * 60_000, budgetMs: 15_000 }).catch((e: Error) => console.warn(`[sweep] ${a.id}: ${e.message.slice(0, 200)}`));
+    const swept = next.tracking?.on ? await sweptList(a.id) : [];
 
     await ackHits(a.id, b.opensAck);
     const { hits: opens, more: moreOpens } = b.opens ? await readHits(a.id, 500) : { hits: [], more: false };
@@ -89,6 +96,7 @@ export async function POST(req: Request) {
       sends: Object.values(after),
       opens,
       moreOpens,
+      swept,
     });
   } catch (e) {
     return errorResponse(e);
