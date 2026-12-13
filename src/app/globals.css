@@ -353,6 +353,15 @@
   --color-side-mark: var(--side-mark);
   --color-chart: var(--chart);
   --color-chart-soft: var(--chart-soft);
+  /* Chart categories (AI usage; dataviz reference palette, validated light + dark). */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
   /* Progress steps on the coverage grid (nobody → found → emailed → talked → referral; docs/DESIGN.md C-3). */
   --color-step-1: var(--step-1, var(--chart-soft));
   --color-step-2: var(--step-2, var(--chart));
@@ -457,6 +466,32 @@ body {
 }
 
 /* Dark mode: accent / navy as TEXT use the light tokens; chips filled with navy get dark text. */
+/*
+ * Chart categories (owner, 2026-12-13: AI usage by task). The dataviz reference palette, fixed order, checked with its
+ * validator: light passes every check (4 slots under 3:1 on white, so charts keep a legend + table), dark passes all on
+ * the dark panel. Same hues in every light theme.
+ */
+:root {
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
+}
+[data-theme=dark] { /* unquoted: check:contrast reads quoted blocks as whole themes */
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+}
+
 [data-theme="dark"] .text-brass-strong {
   color: var(--brass-ink);
 }

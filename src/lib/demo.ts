@@ -5,6 +5,7 @@ import type { JobApplication } from "./apply";
 import { EMPTY_APPLY } from "./apply";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
+import type { AiUsageLog } from "./aiUsage";
 
 /**
  * Signed out = the demo (owner, 2026-10-25): a made-up recruiting season so a visitor can click around before signing
@@ -65,6 +66,39 @@ const JOBS: Partial<JobApplication>[] = [
   { company: "J.P. Morgan", role: "2027 Investment Banking Summer Analyst Program", status: "interview", location: "San Francisco, CA" },
 ];
 
+/** Made-up AI usage (Analytics → AI usage): the last 30 days by day, the last 2 by hour, a few tasks and models. */
+function demoAiUsage(now = new Date()): AiUsageLog {
+  const log: AiUsageLog = {};
+  const mix: [string, string, number][] = [
+    ["draft.first", "deepseek/deepseek-v4.1-flash", 6],
+    ["draft.followup", "deepseek/deepseek-v4.1-flash", 4],
+    ["read.triage", "google/gemini-3-flash", 5],
+    ["read.replies", "google/gemini-3-flash", 2],
+    ["prep.chat", "anthropic/claude-sonnet-5-5", 1],
+    ["people.screen", "glm/glm-5.3-flash", 3],
+    ["jobs.review", "glm/glm-5.3-flash", 2],
+  ];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  for (let d = 0; d < 30; d++) {
+    const at = new Date(now.getTime() - d * 86_400_000);
+    for (const [task, model, base] of mix) {
+      const n = Math.round(base * (0.3 + rnd() * 1.4));
+      if (!n) continue;
+      if (d < 2)
+        for (let k = 0; k < n; k++) {
+          const h = new Date(at.getTime() - Math.floor(rnd() * 14) * 3_600_000);
+          if (h > now) continue;
+          const key = `${h.toISOString().slice(0, 13)}|${task}|${model}`;
+          const c = log[key] ?? { calls: 0, in: 0, out: 0, cached: 0 };
+          log[key] = { calls: c.calls + 1, in: c.in + 1400, out: c.out + 220, cached: c.cached + 300 };
+        }
+      else log[`${at.toISOString().slice(0, 10)}|${task}|${model}`] = { calls: n, in: n * 1400, out: n * 220, cached: n * 300 };
+    }
+  }
+  return log;
+}
+
 export function demoState() {
   const contacts = PEOPLE.map(contact);
   const jobs = JOBS.map((j, i) => ({ id: `demo_job_${i}`, url: "https://example.com/careers", createdAt: ago(20 - i * 3), ...j }) as JobApplication);
@@ -80,5 +114,5 @@ export function demoState() {
     recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
     onboarding: { doneAt: ago(1) },
   };
-  return { contacts, infoSessions, settings, apply: { ...EMPTY_APPLY, jobs } };
+  return { contacts, infoSessions, settings, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage() };
 }

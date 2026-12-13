@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BarChart3, Cpu, MailOpen } from "lucide-react";
+import { BarChart3, MailOpen } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader, Tabs } from "@/components/crm";
 import { Card, Empty, Kpi, Select } from "@/components/ui";
@@ -10,7 +10,7 @@ import { cn } from "@/lib/util";
 import { MIN_SAMPLE, funnel, rateBy, weekly, type RateRow } from "@/lib/analytics";
 import { SEGMENTS, dimensionOf, dimensions, segmentOf, tierIndex, type Dimension, type Segment } from "@/lib/segments";
 import { firstEmailOpens, trackedRows, trackingKpis } from "@/lib/trackingView";
-import { summarize, type UsageSummary } from "@/lib/aiUsage";
+import { AiUsagePanel } from "@/components/AiUsagePanel";
 
 /**
  * Analytics (owner, 2026-11-29): what's working in your outreach (the funnel, engaged-reply rate by send time, day,
@@ -19,8 +19,6 @@ import { summarize, type UsageSummary } from "@/lib/aiUsage";
  */
 type Tab = "outreach" | "opens" | "ai";
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
-const money = (x: number) => (x < 0.01 && x > 0 ? "<$0.01" : `$${x.toFixed(2)}`);
-const fmt = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 
 export default function AnalyticsPage() {
   const [tab, setTab] = useState<Tab>("outreach");
@@ -38,7 +36,7 @@ export default function AnalyticsPage() {
       />
       {tab === "outreach" && <Outreach />}
       {tab === "opens" && <Opens />}
-      {tab === "ai" && <AiUsage />}
+      {tab === "ai" && <AiUsagePanel />}
     </div>
   );
 }
@@ -212,84 +210,5 @@ function Opens() {
         </Card>
       )}
     </>
-  );
-}
-
-/* ---------------- AI usage ---------------- */
-
-function AiUsage() {
-  const log = useStore((s) => s.aiUsage);
-  const [days, setDays] = useState(30);
-  const byFeature = useMemo(() => summarize(log ?? {}, "feature", days), [log, days]);
-  const byModel = useMemo(() => summarize(log ?? {}, "model", days), [log, days]);
-  const byDay = useMemo(() => summarize(log ?? {}, "day", days), [log, days]);
-  const total = byDay.reduce((t, d) => ({ calls: t.calls + d.calls, in: t.in + d.in, out: t.out + d.out, cost: t.cost + d.cost }), { calls: 0, in: 0, out: 0, cost: 0 });
-  const unpriced = byModel.some((m) => m.unpriced);
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={String(days)} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period" className="h-8 w-auto">
-          <option value="7">Last 7 days</option>
-          <option value="30">Last 30 days</option>
-          <option value="90">Last 90 days</option>
-        </Select>
-        <span className="text-[12px] text-muted">Counted since Nov 29, 2026, when usage tracking started. Costs are estimates at list prices; free tiers cost $0.</span>
-      </div>
-      {total.calls ? (
-        <>
-          <div className="kpi-strip">
-            <Kpi label="AI calls" value={total.calls} />
-            <Kpi label="Tokens in" value={fmt(total.in)} />
-            <Kpi label="Tokens out" value={fmt(total.out)} />
-            <Kpi label="Estimated cost" value={money(total.cost)} sub={unpriced ? "some models unpriced" : undefined} />
-          </div>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
-            <UsageTable title="By feature" rows={byFeature} />
-            <UsageTable title="By model" rows={byModel} />
-          </div>
-          <UsageTable title="By day" rows={byDay} />
-        </>
-      ) : (
-        <Card>
-          <Empty icon={<Cpu className="size-5" />} title="No AI calls recorded yet">
-            Every AI call (writing emails, prep, grading, reading replies…) is counted from now on, by feature and model.
-          </Empty>
-        </Card>
-      )}
-    </>
-  );
-}
-
-function UsageTable({ title, rows }: { title: string; rows: UsageSummary[] }) {
-  return (
-    <Card>
-      <div className="border-b border-line px-4 py-2.5">
-        <h3 className="text-[14px] font-semibold">{title}</h3>
-      </div>
-      <table className="w-full text-[13px]">
-        <thead className="bg-subtle text-[12px] text-muted">
-          <tr className="text-left">
-            <th className="px-4 py-2 font-semibold" />
-            <th className="px-2 py-2 text-right font-semibold">Calls</th>
-            <th className="px-2 py-2 text-right font-semibold">Tokens in / out</th>
-            <th className="px-4 py-2 text-right font-semibold">Est. cost</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {rows.map((r) => (
-            <tr key={r.key}>
-              <td className="max-w-0 truncate px-4 py-2" title={r.label}>
-                {r.label}
-              </td>
-              <td className="num px-2 py-2 text-right">{r.calls}</td>
-              <td className="num px-2 py-2 text-right">
-                {fmt(r.in)} / {fmt(r.out)}
-              </td>
-              <td className="num px-4 py-2 text-right">{r.unpriced && !r.cost ? "—" : money(r.cost)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
   );
 }
