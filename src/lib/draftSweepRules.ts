@@ -52,10 +52,14 @@ const isBanker = (addr: string, who: Bankers) => {
   return false;
 };
 
-/** Drafts to add the image to now: quiet ≥ 10 min, a banker in To or Cc, newest first, ≤ 25. */
-export function pickSweepDrafts(drafts: DraftMeta[], who: Bankers, now: number): DraftMeta[] {
+/**
+ * Drafts to add the image to now: quiet ≥ 10 min, a banker in To or Cc, nobody in `skip` (E5's no-tracking group),
+ * newest first, ≤ 25.
+ */
+export function pickSweepDrafts(drafts: DraftMeta[], who: Bankers, now: number, skip: Set<string> = new Set()): DraftMeta[] {
   return drafts
     .filter((d) => now - d.internalDate >= SWEEP_QUIET_MS)
+    .filter((d) => ![...d.to, ...d.cc].flatMap(addressesIn).some((a) => skip.has(a)))
     .filter((d) => [...d.to, ...d.cc].flatMap(addressesIn).some((a) => isBanker(a, who)))
     .sort((a, b) => b.internalDate - a.internalDate)
     .slice(0, SWEEP_MAX);

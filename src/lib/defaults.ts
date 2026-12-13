@@ -1,6 +1,6 @@
 import type { EmailBase, PrepInterest, Settings, Template } from "./types";
 import { DEFAULT_HOOKS } from "./hooks";
-import { DEFAULT_OUTREACH_RULES, OUTREACH_EXPERIMENTS } from "./outreach";
+import { DEFAULT_OUTREACH_RULES, OUTREACH_EXPERIMENTS, TRACKING_EXPERIMENT } from "./outreach";
 
 const CRITERIA_GROUPS = `1) ROLE: Works in investment banking at the target bank, in a Technology coverage group (Tech / TMT / Technology, Media & Telecom) anywhere, OR is a Generalist banker based in New York. EXCLUDE anyone in a Healthcare group.
 
@@ -173,7 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   prep: { generalQuestions: DEFAULT_GENERAL_QUESTIONS, interests: DEFAULT_INTERESTS, gradingRules: undefined },
   emailBases: DEFAULT_BASES,
   hooks: DEFAULT_HOOKS,
-  experiments: OUTREACH_EXPERIMENTS,
+  experiments: [...OUTREACH_EXPERIMENTS, TRACKING_EXPERIMENT],
   outreach: DEFAULT_OUTREACH_RULES,
 };
 

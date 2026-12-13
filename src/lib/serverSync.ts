@@ -26,6 +26,7 @@ import type { RawHit } from "./opens";
 import { OPEN_DAYS } from "./pixel";
 import { matchTrackedSends, refreshMx, registerSwept } from "./trackingActions";
 import type { SweptWire } from "./trackingView";
+import { trackingArmOf } from "./outreach";
 
 /**
  * The browser half of automatic sending (server half: app/api/server). The browser keeps the source of truth and
@@ -264,7 +265,14 @@ export function syncServer(): Promise<ServerStatus | null> {
       handoff: handoffItems(st.contacts),
       ack: [] as string[],
       opens,
-      tracking: st.settings.tracking?.on ? { on: true, sweep: st.settings.tracking.sweep !== false } : { on: false, sweep: false },
+      tracking: st.settings.tracking?.on
+        ? {
+            on: true,
+            sweep: st.settings.tracking.sweep !== false,
+            // E5's no-tracking group: their first email must stay without the image.
+            skip: st.contacts.filter((c) => !c.sentAt && c.email && trackingArmOf(c) === "untracked").map((c) => c.email!.toLowerCase()).slice(0, 500),
+          }
+        : { on: false, sweep: false },
       sweepAck: pendingSweepAck,
     };
     try {

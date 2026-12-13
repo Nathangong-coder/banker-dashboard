@@ -454,6 +454,36 @@ ${ENDING}`) && !HOLIDAY_TEMPLATE.attachResume && !signOffIssues(b, settings.prof
   }
 }
 
+// E5: open tracking on vs off (owner, 2026-12-13: 90% tracked / 10% untracked, first emails only, off by default).
+{
+  const { TRACKING_EXPERIMENT, TRACKING_EXPERIMENT_ID, trackingArmOf } = await import("../src/lib/outreach");
+  const e5 = (status: "running" | "ended") => ({ ...TRACKING_EXPERIMENT, status });
+  const fail = (what: string, ok: boolean, got: unknown = "") => {
+    if (!ok) failed++;
+    console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : ` (got ${JSON.stringify(got)})`}`);
+  };
+  fail("E5 ships off (ended) with arms 90 / 10", TRACKING_EXPERIMENT.status === "ended" && TRACKING_EXPERIMENT.arms.map((a) => `${a.id}:${a.weight}`).join() === "tracked:90,untracked:10");
+  const on = { ...settings, tracking: { on: true }, experiments: [...settings.experiments, e5("running")] } as Settings;
+  const t5 = new Map<string, Map<string, number>>();
+  let untracked = 0;
+  for (let i = 0; i < 1000; i++) {
+    const c = person({ id: `e5-${i}` });
+    const a = assignOutreachArms(c, on, t5);
+    settleOutreachArms(a, {}, t5);
+    if (a[TRACKING_EXPERIMENT_ID] === "untracked") untracked++;
+  }
+  fail("E5 running: about 10% of first emails untracked", untracked >= 70 && untracked <= 130, untracked);
+  const fu = assignOutreachArms(person({ id: "e5-fu", sentAt: "2026-12-01T00:00:00Z", status: "sent" }), on, new Map());
+  fail("E5 never on a follow-up", !fu[TRACKING_EXPERIMENT_ID], fu);
+  const off = assignOutreachArms(person({ id: "e5-off" }), { ...settings, tracking: { on: true }, experiments: [...settings.experiments, e5("ended")] } as Settings, new Map());
+  fail("E5 off: no arm", !off[TRACKING_EXPERIMENT_ID], off);
+  const noTrack = assignOutreachArms(person({ id: "e5-nt" }), { ...settings, tracking: { on: false }, experiments: [...settings.experiments, e5("running")] } as Settings, new Map());
+  fail("E5 with tracking off: no arm", !noTrack[TRACKING_EXPERIMENT_ID], noTrack);
+  const kept = settleOutreachArms({ [TRACKING_EXPERIMENT_ID]: "untracked" }, {}, new Map());
+  fail("E5 arm survives settling", kept[TRACKING_EXPERIMENT_ID] === "untracked", kept);
+  fail("trackingArmOf reads the contact's arm", trackingArmOf({ trial: { at: "", arms: { [TRACKING_EXPERIMENT_ID]: "untracked" } } }) === "untracked" && trackingArmOf({}) === undefined);
+}
+
 if (failed) {
   console.error(`\n${failed} outreach check(s) failed`);
   process.exit(1);

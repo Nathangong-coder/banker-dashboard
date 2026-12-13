@@ -82,7 +82,7 @@ export async function sweepDrafts(a: Account, req: Request | null, opts: { minGa
   const key = await pixelKeyFor(secret, a.id);
   const base = pixelBase(req);
   let added = 0;
-  for (const m of pickSweepDrafts(metas, who, start)) {
+  for (const m of pickSweepDrafts(metas, who, start, new Set((a.tracking.skip ?? []).map((e) => e.toLowerCase())))) {
     if (Date.now() - start > opts.budgetMs) break;
     try {
       const full = await gmail<RawDraft>(access, `/drafts/${m.id}?format=raw`);

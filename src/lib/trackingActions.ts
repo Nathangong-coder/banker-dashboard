@@ -6,6 +6,7 @@ import { mintPixelId, pixelUrl, PIXEL_PATH_RE } from "./pixel";
 import type { TrackedKind, TrackedMessage } from "./opens";
 import type { Contact, Template } from "./types";
 import { sweptToTracked, type SweptWire } from "./trackingView";
+import { trackingArmOf } from "./outreach";
 
 /**
  * Open tracking, browser side: pixels for emails Coverage builds (pixelFor), the Gmail draft each one went into
@@ -47,6 +48,9 @@ const pending = new Map<string, TrackedMessage>();
 export async function pixelFor(input: { to: string; subject: string; kind: TrackedKind; step?: number; contactId?: string; gmailDraftId?: string }): Promise<string | undefined> {
   try {
     if (!useStore.getState().settings.tracking?.on) return undefined;
+    // E5: this person's first email is in the no-tracking 10%.
+    const who = input.contactId ? useStore.getState().contacts.find((c) => c.id === input.contactId) : undefined;
+    if (who && input.kind === "first" && trackingArmOf(who) === "untracked") return undefined;
     const { key, base, account } = await pixelKey();
     const st = useStore.getState();
     const fields = { to: recipients(input.to), subject: input.subject, kind: input.kind, step: input.step, contactId: input.contactId };

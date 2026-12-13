@@ -301,6 +301,26 @@ export function seniorSkipReason(c: Pick<Contact, "position" | "headline" | "sch
 
 export const OUTREACH_EXPERIMENT_IDS = { ask: "exp_e1_ask", close: "exp_e2_close", tailored: "exp_e3_tailored", journey: "exp_e4_journey" } as const;
 
+/**
+ * E5 (owner, 2026-12-13): does the tracking image cost replies or get emails blocked? 90% of first emails carry it,
+ * 10% don't; compare reply and bounce rates in the lab. Ships off: turn it on in Settings → Email → Experiments.
+ */
+export const TRACKING_EXPERIMENT_ID = "exp_e5_tracked";
+export const TRACKING_EXPERIMENT: Experiment = {
+  id: TRACKING_EXPERIMENT_ID,
+  name: "E5 · Open tracking on vs off",
+  kind: "custom",
+  mode: "alternate",
+  status: "ended",
+  startedAt: "2026-12-13T00:00:00.000Z",
+  arms: [
+    { id: "tracked", label: "Tracking image", weight: 90 },
+    { id: "untracked", label: "No tracking image", weight: 10 },
+  ],
+};
+/** The contact's E5 arm, if their first email was part of it. */
+export const trackingArmOf = (c: Pick<Contact, "trial">): "tracked" | "untracked" | undefined => c.trial?.arms?.[TRACKING_EXPERIMENT_ID] as "tracked" | "untracked" | undefined;
+
 /** E1–E4 from the owner's outreach (tagged on every first email, read from replies). Weights are target shares. */
 export const OUTREACH_EXPERIMENTS: Experiment[] = [
   {
@@ -531,6 +551,8 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
  */
 export function assignOutreachArms(c: Contact, s: Settings, tally: Map<string, Map<string, number>>): Record<string, string> {
   const ids = new Set<string>(Object.values(OUTREACH_EXPERIMENT_IDS));
+  // E5 (open tracking on / off): first emails only, and only while tracking is on.
+  if (s.tracking?.on && !c.sentAt) ids.add(TRACKING_EXPERIMENT_ID);
   const arms = { ...(c.trial?.arms ?? {}) };
   for (const e of s.experiments ?? []) {
     if (!ids.has(e.id) || e.status !== "running" || !e.arms.length || arms[e.id]) continue;
@@ -545,7 +567,16 @@ export function assignOutreachArms(c: Contact, s: Settings, tally: Map<string, M
 export function settleOutreachArms(assigned: Record<string, string>, used: Record<string, string>, tally: Map<string, Map<string, number>>) {
   const ids = new Set<string>(Object.values(OUTREACH_EXPERIMENT_IDS));
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(assigned)) if (!ids.has(k)) out[k] = v;
+  for (const [k, v] of Object.entries(assigned)) {
+    if (ids.has(k)) continue;
+    out[k] = v;
+    // E5 isn't part of the email's wording, so it's counted here (the 90 / 10 split needs the tally).
+    if (k === TRACKING_EXPERIMENT_ID) {
+      const m = tally.get(k) ?? new Map<string, number>();
+      m.set(v, (m.get(v) ?? 0) + 1);
+      tally.set(k, m);
+    }
+  }
   for (const [k, v] of Object.entries(used)) {
     out[k] = v;
     const m = tally.get(k) ?? new Map<string, number>();

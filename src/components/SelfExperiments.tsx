@@ -85,7 +85,7 @@ export function ExperimentsSetup() {
           <li key={e.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-[12.5px]">
             <span className="text-[13px] font-medium">{e.name}</span>
             <Badge>{KIND_LABEL[e.kind]}</Badge>
-            <Badge tone={e.status === "running" ? "green" : "neutral"}>{e.status === "running" ? "running" : `ended ${fmtDate(e.endedAt)}`}</Badge>
+            <Badge tone={e.status === "running" ? "green" : "neutral"}>{e.status === "running" ? "running" : e.endedAt ? `ended ${fmtDate(e.endedAt)}` : "not started"}</Badge>
             <span className="text-muted">{e.arms.map((a) => a.label).join(" · ")}</span>
             <div className="flex-1" />
             {e.status === "running" && e.mode === "wave" && e.kind !== "time" && (
@@ -103,6 +103,10 @@ export function ExperimentsSetup() {
             {e.status === "running" ? (
               <Button size="sm" variant="ghost" icon={<Square className="size-3" />} onClick={() => setExps((list) => list.map((x) => (x.id === e.id ? { ...x, status: "ended", endedAt: new Date().toISOString() } : x)))}>
                 End
+              </Button>
+            ) : !e.endedAt ? (
+              <Button size="sm" variant="ghost" icon={<Play className="size-3" />} onClick={() => setExps((list) => list.map((x) => (x.id === e.id ? { ...x, status: "running", startedAt: new Date().toISOString() } : x)))}>
+                Start
               </Button>
             ) : (
               <button className="rounded p-1 text-muted hover:text-red" aria-label={`Delete ${e.name}`} onClick={() => setExps((list) => list.filter((x) => x.id !== e.id))}>

@@ -170,6 +170,8 @@ check("query covers both directions and cc/bcc", personQuery(["a@x.com"], "2026-
   check("sweep: Cc'ing a tracked banker counts", picked.includes("e"), picked);
   check("sweep: 'Name <ADDR>' recipients are read", picked.includes("f"), picked);
   check("sweep: quiet time is 10 minutes", SWEEP_QUIET_MS === 600_000);
+  const skipped = pickSweepDrafts([d("g", ["a@gs.com"], 30)], who, now, new Set(["a@gs.com"])).map((x) => x.id);
+  check("sweep: a draft to someone in E5's no-tracking group is left alone", skipped.length === 0, skipped);
   const many = Array.from({ length: 40 }, (_, i) => d(String(i), ["x@gs.com"], 30));
   check("sweep: at most 25 per run", pickSweepDrafts(many, who, now).length === SWEEP_MAX && SWEEP_MAX === 25);
 }

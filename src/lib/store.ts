@@ -29,7 +29,7 @@ import { applyPatches, blankTablesPatches, contactPatches, followUpsFromSheet, s
 import { contactId, latestIso, personName } from "./util";
 import { isPlace, splitLocationTeam } from "./locationTeam";
 import { DEFAULT_HOOKS, LEGACY_TECH_HOOK_TEXT, TECH_HOOK_TEXT } from "./hooks";
-import { OUTREACH_EXPERIMENTS } from "./outreach";
+import { OUTREACH_EXPERIMENTS, TRACKING_EXPERIMENT } from "./outreach";
 import { reconcileTitle, sameLevel } from "./titles";
 import { detectRegion } from "./workbook";
 import { DEFAULT_CRITERIA, DEFAULT_QUERIES, DEFAULT_SETTINGS, DEFAULT_TEMPLATES, LEGACY_CRITERIA_V1, LEGACY_QUERIES_V1, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "./defaults";
@@ -723,7 +723,7 @@ export const useStore = create<State>()(
     },
     {
       name: LEGACY_STORE_KEY,
-      version: 11,
+      version: 12,
       // Nothing is read or written until Shell picks a namespace (useNamespace): writing before that could overwrite a
       // browser's only copy of its data with an empty store.
       storage: createJSONStorage(() => memoryStorage),
@@ -935,6 +935,11 @@ function migrateState(p: Record<string, unknown>, version: number) {
     });
   }
   if (version < 11 && p && !p.tracking) p.tracking = { messages: [], mx: {} };
+  // E5, open tracking on vs off (owner, 2026-12-13): added not started.
+  if (version < 12 && p?.settings) {
+    const settings = p.settings as Settings;
+    if (!(settings.experiments ?? []).some((e) => e.id === TRACKING_EXPERIMENT.id)) settings.experiments = [...(settings.experiments ?? []), TRACKING_EXPERIMENT];
+  }
   if (version < 10 && p?.settings) {
     const settings = p.settings as Settings;
     settings.emailBases = settings.emailBases?.map((b) => {
