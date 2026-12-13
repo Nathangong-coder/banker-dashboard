@@ -61,7 +61,7 @@ export async function draftCheckIns(people: Contact[]): Promise<string> {
             subject: "",
             body,
           },
-          st.settings,
+          st.settings, { task: "draft.checkin" },
         );
         body = r.body;
       } else body = body.replace(new RegExp(AI_SLOT.source, "g"), "");

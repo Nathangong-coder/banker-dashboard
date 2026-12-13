@@ -110,7 +110,7 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
       if (needsAi && aiReady(settings)) {
         try {
           // Your own tailored emails as style examples, only when we have their LinkedIn profile to tailor from.
-          const r = await aiFill({ contact: factsOf(c), sender: senderFacts(settings), subject, body, examples: c.profile?.text && examples.length ? examples : undefined }, settings);
+          const r = await aiFill({ contact: factsOf(c), sender: senderFacts(settings), subject, body, examples: c.profile?.text && examples.length ? examples : undefined }, settings, { task: "draft.first" });
           subject = r.subject;
           body = r.body;
           const names = r.issues.filter((i) => i.kind === "unknown_name").map((i) => i.text.replace(/ isn't.*/, ""));

@@ -405,6 +405,8 @@ function agentRun(payload: unknown) {
       outcome: str(p.outcome, 30),
     },
   }));
+  // Counted with the rest of your AI use (Analytics → AI usage) as the application agent.
+  if (num(p.inTokens)) useStore.getState().noteAiUsage("/agent", [{ provider: str(p.provider, 40), model: str(p.model, 120), in: num(p.inTokens), out: num(p.outTokens), cached: num(p.cachedTokens), task: "agent.apply" }]);
   return { ok: true };
 }
 

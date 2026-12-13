@@ -150,7 +150,7 @@ function finish(id: string) {
   saveHistory(history);
   useAgent.setState({ history: history.slice(0, 20) });
   // Counted with the rest of your AI use (Analytics → AI usage), as "agent".
-  if (r.totals?.inTokens) useStore.getState().noteAiUsage("/agent", [{ provider: r.model.provider, model: r.model.model, in: r.totals.inTokens, out: r.totals.outTokens, cached: 0 }]);
+  if (r.totals?.inTokens) useStore.getState().noteAiUsage("/agent", [{ provider: r.model.provider, model: r.model.model, in: r.totals.inTokens, out: r.totals.outTokens, cached: 0, task: "agent.gmail" }]);
 }
 
 // ---------------------------------------------------------------- what the extension sends back (applyBridge looks these up)

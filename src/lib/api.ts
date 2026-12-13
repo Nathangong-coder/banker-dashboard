@@ -8,9 +8,10 @@ import { parseUsageHeader } from "./aiUsage";
 
 /**
  * POST to one of our API routes. Every usable key for each service rides along as a JSON array
- * header; the server tries them in order and falls through on invalid / out-of-credit keys.
+ * header; the server tries them in order and falls through on invalid / out-of-credit keys. `task` = what the AI
+ * call is for (lib/aiTasks.ts), for Analytics → AI usage.
  */
-export async function callApi<T>(path: string, body: unknown, s: Settings): Promise<T> {
+export async function callApi<T>(path: string, body: unknown, s: Settings, opts: { task?: string } = {}): Promise<T> {
   requireAccount("use your own keys and data");
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   for (const svc of ["apollo", "hunter", "serper", "brave", "jev"] as const) {
@@ -29,7 +30,8 @@ export async function callApi<T>(path: string, body: unknown, s: Settings): Prom
   }
   if (fallback && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ai-fallback", { detail: { model: fallback, skipped: skippedModels } }));
   const usage = parseUsageHeader(res.headers.get("x-ai-usage"));
-  if (usage.length) useStore.getState().noteAiUsage(path, usage);
+  // AI usage by task (lib/aiTasks.ts): the caller's task, else the route's default.
+  if (usage.length) useStore.getState().noteAiUsage(path, opts.task ? usage.map((u) => ({ ...u, task: opts.task })) : usage);
   const spent = res.headers.get("x-ai-exhausted");
   if (spent) {
     try {

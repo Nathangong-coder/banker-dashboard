@@ -43,7 +43,7 @@ export async function draftFollowUp(c: Contact, opts: { mailtoFallback: boolean;
           subject: "",
           body,
         },
-        s.settings,
+        s.settings, { task: "draft.followup" },
       );
       body = r.body;
     } else body = body.replace(new RegExp(AI_SLOT.source, "g"), "").replace(/\n{3,}/g, "\n\n");

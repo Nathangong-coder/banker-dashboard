@@ -28,7 +28,7 @@ export function draftingSettings(s: Settings): Settings {
 export async function aiFill(
   input: { contact: FillContact; sender: Record<string, string | undefined>; subject: string; body: string; examples?: string[] },
   s: Settings,
-  opts: { exact?: boolean } = {},
+  opts: { exact?: boolean; task?: string } = {},
 ): Promise<{ subject: string; body: string; issues: FillIssue[]; usage: FillUsage; fills: Record<string, string> }> {
   const slots = extractSlots(input.subject, input.body);
   if (!slots.length) return { subject: input.subject, body: input.body, issues: [], usage: [], fills: {} };
@@ -38,6 +38,7 @@ export async function aiFill(
     { mode: "slots", contact: input.contact, sender, slots: slots.map(({ id, kind, ask, before, after }) => ({ id, kind, ask, before, after })), ...(input.examples?.length ? { examples: input.examples } : {}) },
     // `exact`: the benchmark asks one model only, so a failure isn't hidden by a backup answering.
     opts.exact ? s : draftingSettings(s),
+    { task: opts.task ?? "draft.first" },
   );
   return { ...spliceSlots(input.subject, input.body, r.fills), issues: r.issues ?? [], usage: r.usage ?? [], fills: r.fills };
 }

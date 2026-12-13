@@ -690,7 +690,7 @@ export async function draftThankYous(sessionId: string, when: ThankYouWhen, onPr
               subject,
               body,
             },
-            settings,
+            settings, { task: "draft.thanks" },
           );
           subject = r.subject;
           body = r.body;

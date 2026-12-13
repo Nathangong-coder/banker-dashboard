@@ -66,7 +66,7 @@ export function DraftModelBench() {
         for (const c of BENCH_CASES) {
           const t0 = performance.now();
           try {
-            const r = await aiFill({ contact: c.contact, sender: c.sender, subject: c.subject, body: c.body }, exact, { exact: true });
+            const r = await aiFill({ contact: c.contact, sender: c.sender, subject: c.subject, body: c.body }, exact, { exact: true, task: "other" });
             const tokens = r.usage.reduce((a, u) => ({ in: a.in + u.in, out: a.out + u.out }), { in: 0, out: 0 });
             cases.push(scoreCase(c, r.fills, performance.now() - t0, tokens));
           } catch (e) {
