@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, CircleAlert, CircleDashed, ExternalLink } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
-import { trackingHealth } from "@/lib/trackingView";
+import { trackingBreakdown, trackingHealth, type TrackingBreakdown } from "@/lib/trackingView";
 import { fmtDate } from "@/lib/util";
 import { Button, toast } from "./ui";
 
@@ -25,6 +25,38 @@ function Row({ ok, warn, children }: { ok: boolean; warn?: boolean; children: Re
   );
 }
 
+const BUCKETS: { k: keyof TrackingBreakdown["list"]; label: string; hint: string }[] = [
+  { k: "tracked", label: "Tracked", hint: "Sent with the image" },
+  { k: "waiting", label: "Waiting", hint: "Drafts / scheduled with the image" },
+  { k: "beforeOn", label: "Before it was on", hint: "Sent before you turned tracking on" },
+  { k: "outside", label: "Sent without it", hint: "Since then, without the image: written in Gmail and scheduled straight away, from your phone, or plain text" },
+  { k: "e5", label: "Test group", hint: "E5: left untracked on purpose to compare replies" },
+];
+
+/** The five numbers behind "why so few are tracked", each opening the people behind it. */
+function Breakdown({ b, contacts }: { b: TrackingBreakdown; contacts: { id: string; name: string }[] }) {
+  const [open, setOpen] = useState<keyof TrackingBreakdown["list"] | null>(null);
+  const names = useMemo(() => new Map(contacts.map((c) => [c.id, c.name])), [contacts]);
+  const shown = open ? [...new Set(b.list[open])].map((id) => names.get(id) ?? "Someone not in your tracker") : [];
+  return (
+    <div>
+      <div className="kpi-strip">
+        {BUCKETS.filter((x) => x.k !== "e5" || b.list.e5.length).map((x) => (
+          <button key={x.k} type="button" title={x.hint} aria-pressed={open === x.k} onClick={() => setOpen(open === x.k ? null : x.k)} className="min-w-0 flex-1 px-3 py-2 text-left hover:bg-hover aria-pressed:bg-brass-soft">
+            <span className="block text-[12px] text-muted">{x.label}</span>
+            <span className="num block text-[18px] font-semibold text-ink">{b.list[x.k].length}</span>
+          </button>
+        ))}
+      </div>
+      {open && (
+        <p className="mt-1.5 text-[12px] text-muted">
+          <b className="text-ink-2">{BUCKETS.find((x) => x.k === open)!.hint}:</b> {shown.length ? `${shown.slice(0, 30).join(", ")}${shown.length > 30 ? ` +${shown.length - 30} more` : ""}` : "nobody"}.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Is open tracking really on, and which emails does it cover? (owner, 2026-12-03: "how do I know it's fully turned
  * on? does it only work on future emails? it should be more clear"). A checklist with the real state, what's covered
@@ -35,6 +67,7 @@ export function TrackingStatus({ compact }: { compact?: boolean }) {
   const tracking = useStore((s) => s.tracking);
   const contacts = useStore((s) => s.contacts);
   const h = useMemo(() => trackingHealth(settings, tracking, contacts), [settings, tracking, contacts]);
+  const b = useMemo(() => trackingBreakdown(tracking.messages, contacts, h.since), [tracking.messages, contacts, h.since]);
   const [busy, setBusy] = useState<string | null>(null);
   const [testUrl, setTestUrl] = useState<string | null>(null);
 
@@ -88,8 +121,13 @@ export function TrackingStatus({ compact }: { compact?: boolean }) {
           {h.ready ? "Connected: Coverage can add the tracking image and the server records opens." : "Not connected yet: press Sync at the top (it sets up your server account), then check back here."}
         </Row>
         <Row ok={h.tracked > 0}>
-          {h.tracked ? `${h.tracked} email${h.tracked === 1 ? "" : "s"} carry the image: ${h.sent} sent, ${h.opened} opened.` : "No tracked emails yet. The next draft Coverage puts in Gmail will carry the image."}
+          {h.tracked ? `${h.sent} sent email${h.sent === 1 ? "" : "s"} carried the image, ${h.opened} opened.` : "No tracked emails yet. The next draft Coverage puts in Gmail will carry the image."}
           {h.lastHitAt && <span className="text-muted"> Last open recorded {when(h.lastHitAt)}.</span>}
+        </Row>
+        <Row ok={settings.tracking?.sweep !== false} warn={settings.tracking?.sweep === false}>
+          {settings.tracking?.sweep !== false
+            ? "Drafts you write in Gmail to bankers get the image too, once they've sat 10 minutes."
+            : "Drafts you write in Gmail aren't tracked: turn on \u201cAlso add it to drafts you write in Gmail\u201d."}
         </Row>
         <Row ok={!!h.test?.hits} warn={!!h.test && !h.test.hits}>
           {h.test ? (
@@ -122,18 +160,20 @@ export function TrackingStatus({ compact }: { compact?: boolean }) {
           </a>
         )}
       </div>
+      <Breakdown b={b} contacts={contacts} />
       <details className="text-[12px] text-muted" open={!compact}>
-        <summary className="cursor-pointer select-none text-ink-2">What it covers</summary>
+        <summary className="cursor-pointer select-none text-ink-2">What it covers, and what an open means</summary>
         <ul className="mt-1 list-disc space-y-0.5 pl-5">
           <li>
-            <b className="text-ink-2">Tracked:</b> every email Coverage puts in Gmail while this is on (first emails, follow-ups, check-ins, info-session thank-yous, replies with your times), however it&apos;s sent: you,
-            Gmail&apos;s Schedule send, or Coverage&apos;s queue.
+            <b className="text-ink-2">Tracked:</b> every email Coverage puts in Gmail while this is on, and drafts you write in Gmail to bankers once they&apos;ve sat 10 minutes (from any device), however they&apos;re
+            sent: you, Gmail&apos;s Schedule send, or Coverage&apos;s queue.
           </li>
           <li>
-            <b className="text-ink-2">Not tracked:</b> emails sent before you turned it on, drafts Coverage made before then (until you redraft them), emails already in Gmail&apos;s Scheduled folder, and emails you write
-            in Gmail yourself (unless the extension&apos;s &ldquo;Track opens of emails I send from Gmail&rdquo; is on).
+            <b className="text-ink-2">Not tracked:</b> emails sent before you turned it on, an email you write in Gmail and schedule right away (Gmail can&apos;t change a scheduled email; the Chrome extension&apos;s
+            Gmail tracking covers this on your computer), plain-text drafts, and personal email.
           </li>
-          <li>An open is &ldquo;at least&rdquo;: many banks block images or scan them on arrival, so no open means unknown, not unread. Your own views never count.</li>
+          <li>An open means their mail app loaded the image. It&apos;s &ldquo;at least&rdquo;: many bank Outlook setups block images, so no open means unknown, not unread.</li>
+          <li>Apple Mail and bank security scanners can load the image on delivery: those show apart (&ldquo;Apple privacy&rdquo;, &ldquo;scanner&rdquo;) and don&apos;t count as opens. Your own views never count.</li>
         </ul>
       </details>
       {h.untrackedDrafts.length > 0 && (

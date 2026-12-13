@@ -320,3 +320,45 @@ export function trackingHealth(
     test: s.tracking?.test ? { at: s.tracking.test.at, hits: testMsg?.hits.length ?? 0 } : undefined,
   };
 }
+
+/* ---------------- why so few emails are tracked (owner, 2026-12-13) ---------------- */
+
+export interface TrackingBreakdown {
+  /** Sent emails that carried the image. */
+  tracked: number;
+  /** Drafts / scheduled emails with the image, not sent yet. */
+  waiting: number;
+  /** Emails sent without it, by why. */
+  untracked: { beforeOn: number; outside: number; e5: number };
+  /** Contact ids (or tracked ids for no-contact emails) behind each number. */
+  list: Record<"tracked" | "waiting" | "beforeOn" | "outside" | "e5", string[]>;
+}
+
+/**
+ * Every email you've sent to a tracked person, sorted into: tracked (carried the image), sent before tracking was on,
+ * E5's no-tracking group, or sent since without it ("outside": written in Gmail and scheduled straight away, from a
+ * phone, or a plain-text draft). Sends = each contact's first email and each follow-up. Pure.
+ */
+export function trackingBreakdown(messages: TrackedMessage[], contacts: Contact[], since?: string): TrackingBreakdown {
+  const msgs = messages.filter((m) => m.kind !== "test");
+  const list: TrackingBreakdown["list"] = { tracked: [], waiting: [], beforeOn: [], outside: [], e5: [] };
+  const push = (k: keyof TrackingBreakdown["list"], id: string) => list[k].push(id);
+  const sent = msgs.filter((m) => m.sentAt);
+  for (const m of sent) push("tracked", m.contactId ?? m.id);
+  for (const m of msgs) if (!m.sentAt) push("waiting", m.contactId ?? m.id);
+  const covered = new Set(sent.filter((m) => m.contactId).map((m) => `${m.contactId}|${m.kind === "follow-up" ? (m.step ?? 1) : 0}`));
+  const sinceMs = since ? Date.parse(since) : Infinity;
+  for (const c of contacts) {
+    if (!c.sentAt) continue;
+    const sends: { step: number; at?: string }[] = [{ step: 0, at: c.sentAt }];
+    for (let n = 1; n <= (c.followUps ?? 0); n++) sends.push({ step: n, at: c.followUpLog?.find((x) => x.step === n)?.at ?? (n === c.followUps ? c.lastTouchAt : undefined) });
+    for (const s of sends) {
+      if (covered.has(`${c.id}|${s.step}`)) continue;
+      const at = Date.parse(s.at ?? c.sentAt);
+      if (!(at >= sinceMs)) push("beforeOn", c.id);
+      else if (s.step === 0 && c.trial?.arms?.exp_e5_tracked === "untracked") push("e5", c.id);
+      else push("outside", c.id);
+    }
+  }
+  return { tracked: list.tracked.length, waiting: list.waiting.length, untracked: { beforeOn: list.beforeOn.length, outside: list.outside.length, e5: list.e5.length }, list };
+}

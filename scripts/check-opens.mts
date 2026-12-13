@@ -382,6 +382,30 @@ check("opensAck: a 64-char account's id|at fits", longAck.length > 80 && SyncBod
   check("swept: nobody tracked = sent from Gmail, no contact", d.kind === "gmail" && !d.contactId && d.to.join() === "x@jefferies.com", d);
 }
 
+/* ---------------- the tracking card's breakdown (why so few emails are tracked) ---------------- */
+{
+  const { trackingBreakdown } = await import("../src/lib/trackingView");
+  const SINCE = "2026-12-05T00:00:00Z";
+  const cs = [
+    // first email before tracking was on, follow-up #1 after it, tracked
+    { id: "old", name: "Old", email: "old@gs.com", status: "followed_up", sentAt: "2026-11-20T00:00:00Z", followUps: 1, followUpLog: [{ step: 1, at: "2026-12-08T00:00:00Z" }] },
+    // first email after it, written in Gmail by hand (nothing tracked)
+    { id: "hand", name: "Hand", email: "hand@gs.com", status: "sent", sentAt: "2026-12-09T00:00:00Z", followUps: 0 },
+    // E5's no-tracking group
+    { id: "e5", name: "Five", email: "e5@gs.com", status: "sent", sentAt: "2026-12-10T00:00:00Z", followUps: 0, trial: { at: "", arms: { exp_e5_tracked: "untracked" } } },
+    // a tracked draft not sent yet
+    { id: "wait", name: "Wait", email: "wait@gs.com", status: "drafted", followUps: 0 },
+  ] as unknown as import("../src/lib/types").Contact[];
+  const m = (o: Partial<TrackedMessage>): TrackedMessage => ({ id: o.id!, to: [], subject: "s", kind: "first", createdAt: "2026-12-06T00:00:00Z", source: "coverage", hits: [], seen: [], ...o });
+  const msgs = [m({ id: "a", contactId: "old", kind: "follow-up", step: 1, sentAt: "2026-12-08T00:00:00Z" }), m({ id: "b", contactId: "wait" }), m({ id: "t", kind: "test", sentAt: "2026-12-07T00:00:00Z" })];
+  const b = trackingBreakdown(msgs, cs, SINCE);
+  check("breakdown: tracked = sent with the image (tests left out)", b.tracked === 1 && b.list.tracked.join() === "old", b);
+  check("breakdown: waiting = tracked drafts not sent yet", b.waiting === 1 && b.list.waiting.join() === "wait", b);
+  check("breakdown: sent before tracking was on", b.untracked.beforeOn === 1 && b.list.beforeOn.join() === "old", b);
+  check("breakdown: sent since, without the image = written outside Coverage", b.untracked.outside === 1 && b.list.outside.join() === "hand", b);
+  check("breakdown: E5's no-tracking group counted apart", b.untracked.e5 === 1 && b.list.e5.join() === "e5", b);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall open-tracking checks passed");
 process.exit(failed ? 1 : 0);
 
