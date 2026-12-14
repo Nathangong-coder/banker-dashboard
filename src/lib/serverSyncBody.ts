@@ -72,6 +72,16 @@ export const SyncBody = z.object({
     })
     .nullable()
     .optional(),
+  /** Your top 10 banks + teams (lib/taste.ts), kept as `account.taste` for notifications; null = none. */
+  taste: z
+    .object({
+      firms: z
+        .array(z.object({ key: z.string().max(200), name: z.string().max(200), teams: z.array(z.string().max(60)).max(20), offices: z.array(z.string().max(40)).max(12).optional() }))
+        .max(10),
+      offices: z.array(z.string().max(40)).max(12),
+    })
+    .nullable()
+    .optional(),
   /** Your own 9 PM text (lib/textLayout.ts); null = Standard. Checked with cleanLayout on the server. */
   textLayout: z.unknown().optional(),
   /** People whose replies / thank-yous / intros the server watches in Gmail (needs read access). */

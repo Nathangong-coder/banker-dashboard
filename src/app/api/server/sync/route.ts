@@ -42,6 +42,8 @@ export async function POST(req: Request) {
       if (layout) next.textLayout = layout;
       else delete next.textLayout;
     }
+    if (b.taste === null) delete next.taste;
+    else if (b.taste) next.taste = b.taste;
     if (b.progress === null) delete next.progress;
     else if (b.progress) next.progress = b.progress;
     if (b.jobRun === null) delete next.jobRun;

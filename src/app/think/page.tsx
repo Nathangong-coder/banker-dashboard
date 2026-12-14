@@ -1,5 +1,6 @@
 "use client";
 
+import { useTaste } from "@/lib/tasteActions";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, BellPlus, Check, ChevronDown, ChevronRight, ExternalLink, Flame, RefreshCw, Undo2, X } from "lucide-react";
 import { ObjectHeader } from "@/components/crm";
@@ -37,7 +38,8 @@ export default function ThinkPage() {
   const settings = useStore((s) => s.settings);
   const [now] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
-  const rows = useMemo(() => todoRows(contacts, now), [contacts, now]);
+  const taste = useTaste();
+  const rows = useMemo(() => todoRows(contacts, now, taste), [contacts, now, taste]);
   const resolved = useMemo(() => resolvedPeople(contacts), [contacts]);
   const wrong = useMemo(() => wrongAddress(contacts), [contacts]);
 

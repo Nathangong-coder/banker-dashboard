@@ -16,7 +16,7 @@ import { isPrivateEquity } from "@/lib/bankTabs";
 import type { ProgressBank } from "@/lib/digestFormat";
 import type { BankDetailView } from "./BankDetail";
 import { toggleTasteFirm, useTaste } from "@/lib/tasteActions";
-import { inTaste, tasteOffices, tasteTeams } from "@/lib/taste";
+import { inTaste, tasteOffices, tasteRank, tasteTeams } from "@/lib/taste";
 
 /**
  * Every bank you're tracking with what the Process tracker and Bank coverage show for it (owner, 2026-11-21):
@@ -33,6 +33,8 @@ export interface BankView extends BankDetailView {
   targetSet: boolean;
   emailed: number;
   starred: boolean;
+  /** Place in your top 10 (0 = first), 99 = not in it. Lists sort by this first. */
+  topRank: number;
   deadline?: string;
   pe: boolean;
   /** Not a bank (RCLCO): hidden behind "Other firms" unless you say it is one. */
@@ -134,6 +136,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
         emailed: r.allContacts.filter(wasEmailed).length,
         // Starred = one of your top 10 (recruiting taste, owner 2026-12-13).
         starred: inTaste(taste, r.key),
+        topRank: tasteRank(taste, r.key),
         deadline,
         pe: isPrivateEquity(r.tier),
         other: !isBankFirm(r, coverage),

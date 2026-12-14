@@ -7,6 +7,7 @@ import { bankUrgency, bankWork, gotReply, isLive, wasEmailed } from "./bankWork"
 import { bankHealth } from "./bankHealth";
 import type { NightProgress, ProgressBank } from "./digestFormat";
 import { DAY } from "./util";
+import { inTaste, tasteRank, type Taste } from "./taste";
 import { appRowForCycle, jobsForCycle, programKind } from "./programs";
 
 /** What appState / the tracker read from a tracked job. */
@@ -40,7 +41,12 @@ export function appState(row: Pick<CoverageRow, "key" | "applied">, jobsIn: AppJ
  * The banks to report on: the ones you starred on the Process tracker, else every bulge bracket / elite boutique
  * you're tracking. Ordered starred first, then tier, then how far along (so the strongest relationships lead).
  */
-export function bigBanks(rows: CoverageRow[], starred: Record<string, boolean> = {}) {
+export function bigBanks(rows: CoverageRow[], starred: Record<string, boolean> = {}, taste?: Taste | null) {
+  // Your top 10 (recruiting taste, owner 2026-12-13), in your order, whatever their tier.
+  if (taste?.firms.length) {
+    const top = rows.filter((r) => r.bucket !== "hidden" && inTaste(taste, r.key));
+    if (top.length) return top.sort((a, b) => tasteRank(taste, a.key) - tasteRank(taste, b.key));
+  }
   const visible = rows.filter((r) => r.bucket !== "hidden" && !r.notOffered);
   const stars = visible.filter((r) => starred[r.key]);
   const pool = stars.length ? stars : visible.filter((r) => tierRank(r.tier) <= TIER_ORDER.indexOf("Elite Boutique"));
@@ -56,6 +62,8 @@ export function nightProgress(args: {
   /** The summer you're recruiting for (lib/programs.ts#targetSummer). */
   target?: number;
   starred?: Record<string, boolean>;
+  /** Your top 10: the banks reported on, in your order. */
+  taste?: Taste | null;
   /** Process tracker column per bank key → its label. */
   columnOf?: (key: string) => string | undefined;
   max?: number;
@@ -64,7 +72,7 @@ export function nightProgress(args: {
   all?: boolean;
 }): NightProgress {
   const now = args.now ?? Date.now();
-  const big = bigBanks(args.rows, args.starred);
+  const big = bigBanks(args.rows, args.starred, args.taste);
   const line = (r: CoverageRow, extra: boolean): ProgressBank => {
     const h = bankHealth(r.allContacts);
     const w = bankWork({ name: r.name, contacts: r.allContacts, allContacts: args.contacts, banks: args.banks, followUp: args.followUp, now });

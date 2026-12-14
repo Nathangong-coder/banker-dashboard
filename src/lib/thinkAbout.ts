@@ -1,3 +1,5 @@
+import { tasteRank, type Taste } from "./taste";
+import { canonBank } from "./banks";
 import type { Contact } from "./types";
 import { DAY, latestIso } from "./util";
 import { chatDayKey, chatRecords } from "./chatEvidence";
@@ -376,12 +378,13 @@ function withHidden(row: TodoRow, c: Contact, text: string | undefined, rule?: T
 }
 
 /** Every open item (hidden ones included; filter on `hidden`). Newest first. */
-export function todoRows(contacts: Contact[], now = Date.now()): TodoRow[] {
+export function todoRows(contacts: Contact[], now = Date.now(), taste?: Taste | null): TodoRow[] {
   const isRef = referrers(contacts);
+  // Your top 10 first (recruiting taste), then newest.
   return contacts
     .map((c) => todoFor(c, now, isRef))
     .filter((r): r is TodoRow => !!r)
-    .sort((a, b) => b.at.localeCompare(a.at));
+    .sort((a, b) => tasteRank(taste, canonBank(a.c.bank)) - tasteRank(taste, canonBank(b.c.bank)) || b.at.localeCompare(a.at));
 }
 
 /** People you resolved who haven't written since. */

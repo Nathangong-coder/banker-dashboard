@@ -1,5 +1,7 @@
 "use client";
 
+import { useTaste } from "@/lib/tasteActions";
+import { tasteRank } from "@/lib/taste";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "@/components/Link";
 import { BriefcaseBusiness, ChevronDown, ChevronRight, ExternalLink, Eye, Mail, Plus, Puzzle, Sparkles, Trash2, Wand2 } from "lucide-react";
@@ -305,11 +307,13 @@ function JobsTab({ onTab }: { onTab: (t: Tab) => void }) {
     [targets, jobs],
   );
 
+  const taste = useTaste();
   // My list = jobs you added or kept; "Added by AI" = the AI's adds you haven't kept or removed yet.
   const mine = jobs.filter((j) => j.addedBy !== "ai");
   const aiJobs = jobs.filter((j) => j.addedBy === "ai");
   const shown = (view === "ai" ? aiJobs : mine.filter((j) => view === "all" || (view === "open" ? OPEN.includes(j.status) : !OPEN.includes(j.status))))
-    .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || b.createdAt.localeCompare(a.createdAt));
+    // Your top 10 first (recruiting taste), then the nearest deadline.
+    .sort((a, b) => tasteRank(taste, canonBank(a.company)) - tasteRank(taste, canonBank(b.company)) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || b.createdAt.localeCompare(a.createdAt));
   const counts = {
     open: mine.filter((j) => OPEN.includes(j.status)).length,
     submitted: jobs.filter((j) => j.status === "submitted" || j.status === "confirmed").length,

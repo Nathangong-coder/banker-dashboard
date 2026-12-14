@@ -7,6 +7,7 @@ import { dayLinks, gmailDraftUrl, gmailSearchUrl, gmailThreadUrl, personQuery } 
 import { scheduledRows } from "../src/lib/scheduledRows";
 import { calendarDays, coldBankPeople, coldByBank, coldDueCount, dayKey, warmByBank } from "../src/lib/followupsOverview";
 import { followUpKey, todoGroup, todoItems } from "../src/lib/todoList";
+import { canonBank } from "../src/lib/banks";
 import { todoFor } from "../src/lib/thinkAbout";
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { nextAction } from "../src/lib/followups";
@@ -159,12 +160,30 @@ check("…until they write again (a new email = a new key)", !!todoFor({ ...owe,
 const tItems = todoItems([owe, dueOne, mix[3]], {}, fu, undefined);
 check("to-do: a reply owed and a follow-up due, nothing for someone just emailed", tItems.some((i) => i.kind === "reply" && i.c?.id === "o") && tItems.some((i) => i.kind === "follow_up" && i.c?.id === "a") && !tItems.some((i) => i.c?.id === "d"), tItems.map((i) => `${i.kind}:${i.c?.id}`));
 check("to-do: a dismissed follow-up is left out", !todoItems([{ ...dueOne, dismissed: [key] }], {}, fu, undefined).length);
+{
+  // Your top 10 first inside each group (recruiting taste, owner 2026-12-13).
+  const atBank = (c: typeof owe, bank: string, id: string) => ({ ...c, id, bank });
+  const a1 = atBank(dueOne, "Piper Sandler", "p1"), a2 = atBank(dueOne, "Goldman Sachs", "g1");
+  const taste = { version: 1 as const, updatedAt: "", offices: [], firms: [{ key: "goldman sachs", name: "Goldman Sachs", teams: [] }] };
+  const ord = todoItems([a1, a2], {}, fu, undefined, Date.now(), taste).map((i) => i.c?.id);
+  check("to-do: a top-10 bank's item comes first in its group", ord[0] === "g1", ord);
+}
 check("to-do groups: yesterday → overdue, today → today, in 3 days → this week", todoGroup(ago(1)) === "overdue" && todoGroup(new Date().toISOString()) === "today" && todoGroup(ago(-3)) === "week");
 
 // Cold by bank: teams and who you emailed.
 const cb = coldBankPeople([{ ...mix[0], team: "Tech" }, { ...mix[1], team: "Tech", region: "NY" }, mix[2], owe]);
 const gsb = cb.find((b) => /goldman/i.test(b.bank));
 check("cold by bank: grouped by office · team, only people you emailed", !!gsb && gsb.teams.length === 2 && gsb.emailed === 2 && !cb.some((b) => b.teams.some((t) => t.people.some((p) => p.c.id === "c"))), gsb?.teams.map((t) => t.label));
+{
+  // Your top 10 first on the cold and warm overviews (recruiting taste, owner 2026-12-13).
+  const last = (list: { bank: string }[]) => canonBank(list[list.length - 1].bank);
+  const pick = (k: string) => ({ version: 1 as const, updatedAt: "", offices: [], firms: [{ key: k, name: k, teams: [] }] });
+  const cbAll = coldBankPeople([{ ...mix[0], team: "Tech" }, { ...mix[1], team: "Tech", region: "NY" }, mix[2], owe]);
+  if (cbAll.length > 1) check("cold overview: a top-10 bank comes first", canonBank(coldBankPeople([{ ...mix[0], team: "Tech" }, { ...mix[1], team: "Tech", region: "NY" }, mix[2], owe], Date.now(), pick(last(cbAll)))[0].bank) === last(cbAll));
+  const wAll = warmByBank([owe, { ...base, id: "x", name: "Chat Person", bank: "Goldman Sachs", chats: [{ id: "k", at: ago(30), notes: "" } as never], lastEmailedAt: ago(28) }]);
+  if (wAll.length > 1) check("warm overview: a top-10 bank comes first", canonBank(warmByBank([owe, { ...base, id: "x", name: "Chat Person", bank: "Goldman Sachs", chats: [{ id: "k", at: ago(30), notes: "" } as never], lastEmailedAt: ago(28) }], Date.now(), pick(last(wAll)))[0].bank) === last(wAll));
+  else check("warm overview has 2 banks to order", false, wAll.map((g) => g.bank));
+}
 check("cold by bank: each person says where it stands", gsb?.teams.flatMap((t) => t.people).every((p) => /Emailed|Follow-up|Replied|Scheduled/.test(p.state)) === true, gsb?.teams.flatMap((t) => t.people.map((p) => p.state)));
 
 // Editing a person by hand (lib/contactEdit.ts): only what changed, and what you set is marked as yours.

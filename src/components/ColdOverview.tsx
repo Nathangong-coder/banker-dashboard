@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Star } from "lucide-react";
+import { useTaste } from "@/lib/tasteActions";
+import { inTaste } from "@/lib/taste";
+import { canonBank } from "@/lib/banks";
 import Link from "@/components/Link";
 import { Card, Empty } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
@@ -24,7 +27,8 @@ const TONE: Record<ColdPerson["tone"], string> = { waiting: "text-ink-2", replie
 export function ColdOverview() {
   const contacts = useStore((s) => s.contacts);
   const [now] = useState(() => Date.now());
-  const banks = useMemo(() => coldBankPeople(contacts, now), [contacts, now]);
+  const taste = useTaste();
+  const banks = useMemo(() => coldBankPeople(contacts, now, taste), [contacts, now, taste]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (k: string) =>
     setOpen((x) => {
@@ -58,6 +62,7 @@ export function ColdOverview() {
                 <span className="flex min-w-0 items-center gap-1.5">
                   {isOpen ? <ChevronDown className="size-4 shrink-0 text-muted" /> : <ChevronRight className="size-4 shrink-0 text-muted" />}
                   <span className="truncate font-semibold text-ink">{b.bank}</span>
+                  {inTaste(taste, canonBank(b.bank)) && <Star className="size-3 shrink-0 fill-amber text-amber" aria-label="One of your top 10" />}
                   <span className="text-[12px] text-muted sm:hidden">
                     · {b.emailed} emailed{b.replied ? ` · ${b.replied} replied` : ""}
                   </span>

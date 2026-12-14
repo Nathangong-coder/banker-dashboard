@@ -1,5 +1,6 @@
 "use client";
 
+import { useTaste } from "@/lib/tasteActions";
 import { Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, ExternalLink, History, RotateCcw, Search, Square, Trash2, UserPlus, X } from "lucide-react";
@@ -69,9 +70,10 @@ function FindInner() {
   const extVersion = useExtension((s) => s.version);
   const run = usePeopleRun();
 
+  const taste = useTaste();
   const board = useMemo(
-    () => outreachBoard(boardInputs({ contacts, tables, targets, coverage, banks, followUp: settings.followUp }), { cap: settings.followUp.livePerBank, stars: starsOf(coverage) }),
-    [contacts, tables, targets, coverage, banks, settings],
+    () => outreachBoard(boardInputs({ contacts, tables, targets, coverage, banks, followUp: settings.followUp }), { cap: settings.followUp.livePerBank, taste, stars: starsOf(coverage) }),
+    [contacts, tables, targets, coverage, banks, settings, taste],
   );
   const byKey = useMemo(() => new Map(board.map((r) => [r.key, r])), [board]);
   const saved = settings.findPeople;

@@ -11,6 +11,7 @@ import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { reminderRows } from "@/lib/thinkAbout";
 import { todoGroup, todoItems, type TodoGroup, type TodoItem, type TodoItemKind } from "@/lib/todoList";
+import { useTaste } from "@/lib/tasteActions";
 import { chatVerdict, dismissNudge, reminderDone } from "@/lib/nudgeActions";
 import { AddReminder } from "@/components/AddReminder";
 import { EditContactButton } from "@/components/EditContact";
@@ -44,7 +45,8 @@ export default function TodoPage() {
   const fu = useStore((s) => s.settings.followUp);
   const reminders = useStore((s) => s.coverage.reminders);
   const [now] = useState(() => Date.now());
-  const items = useMemo(() => todoItems(contacts, banks, fu, reminders, now), [contacts, banks, fu, reminders, now]);
+  const taste = useTaste();
+  const items = useMemo(() => todoItems(contacts, banks, fu, reminders, now, taste), [contacts, banks, fu, reminders, now, taste]);
   // The last thing taken off the list here, so it can be put back in place.
   const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
   const grouped = GROUPS.map(([g, label]) => [label, items.filter((i) => todoGroup(i.due, now) === g)] as const).filter(([, list]) => list.length);

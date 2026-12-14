@@ -1,5 +1,7 @@
 "use client";
 
+import { useTaste } from "@/lib/tasteActions";
+import { inTaste, tasteRank } from "@/lib/taste";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Building2, FileText, Search, Settings2, UserRound } from "lucide-react";
@@ -45,6 +47,7 @@ export function GlobalSearch({ className }: { className?: string }) {
     };
   }, []);
 
+  const taste = useTaste();
   const banks = useMemo(() => {
     const m = new Map<string, string>();
     for (const c of contacts) if (c.bank?.trim() && !m.has(canonBank(c.bank))) m.set(canonBank(c.bank), c.bank.trim());
@@ -59,13 +62,15 @@ export function GlobalSearch({ className }: { className?: string }) {
     const has = (s: string) => words.every((w) => norm(s).includes(w));
     const people = contacts
       .filter((c) => has(`${c.name} ${c.bank} ${c.email} ${c.position}`))
-      .sort((a, b) => Number(!norm(a.name).startsWith(words[0])) - Number(!norm(b.name).startsWith(words[0])))
+      .sort((a, b) => Number(!norm(a.name).startsWith(words[0])) - Number(!norm(b.name).startsWith(words[0])) || tasteRank(taste, canonBank(a.bank)) - tasteRank(taste, canonBank(b.bank)))
       .slice(0, 6)
       .map<Hit>((c) => ({ kind: "person", id: c.id, title: c.name, sub: [c.position, c.bank].filter(Boolean).join(" · "), href: `/person?id=${encodeURIComponent(c.id)}` }));
+    // Your top 10 first (recruiting taste), for banks and the people at them.
     const bankHits = banks
       .filter((b) => has(b.name))
+      .sort((a, b) => tasteRank(taste, a.key) - tasteRank(taste, b.key))
       .slice(0, 4)
-      .map<Hit>((b) => ({ kind: "bank", id: b.key, title: b.name, sub: `${contacts.filter((c) => canonBank(c.bank) === b.key).length} people`, href: `/bank?key=${encodeURIComponent(b.key)}` }));
+      .map<Hit>((b) => ({ kind: "bank", id: b.key, title: b.name, sub: `${inTaste(taste, b.key) ? "One of your top 10 · " : ""}${contacts.filter((c) => canonBank(c.bank) === b.key).length} people`, href: `/bank?key=${encodeURIComponent(b.key)}` }));
     // Pages by name or what they're for; settings by the words people use ("VP", "signature", "send window").
     const pages = ALL_PAGES.filter((p) => has(`${p.label} ${p.hint ?? ""}`))
       .slice(0, 4)
@@ -74,7 +79,7 @@ export function GlobalSearch({ className }: { className?: string }) {
       .slice(0, 4)
       .map<Hit>((x) => ({ kind: "setting", id: x.href, title: x.label, sub: "Settings", href: x.href }));
     return [...bankHits, ...people, ...pages, ...settings];
-  }, [q, contacts, banks]);
+  }, [q, contacts, banks, taste]);
 
   const go = (h: Hit) => {
     setOpen(false);

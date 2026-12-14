@@ -50,6 +50,12 @@ check("darker the more missing", shadeFor(4, 4) === 4 && shadeFor(0, 4) === 0 &&
 const starred = outreachBoard([row("hl", "Houlihan Lokey", "Middle Market", []), row("gs", "Goldman Sachs", "Bulge Bracket", [])], { cap: 2, stars: { hl: 5 } });
 check("your 5 stars beat the tier", starred[0].key === "hl", starred.map((r) => r.key));
 const vp = person("Lazard", "NY", { position: "Vice President", email: "v@lazard.com", emailSource: "sheet" });
+{
+  // Your top 10 lead the board, in your order (recruiting taste, owner 2026-12-13).
+  const taste = { version: 1 as const, updatedAt: "", offices: [], firms: [{ key: "hl", name: "Houlihan Lokey", teams: [] }] };
+  const top = outreachBoard([row("gs", "Goldman Sachs", "Bulge Bracket", []), row("hl", "Houlihan Lokey", "Middle Market", [])], { cap: 2, taste });
+  check("a top-10 bank leads the board even below a bulge bracket", top[0].key === "hl" && top[0].starred, top.map((r) => r.key));
+}
 const heldBoard = outreachBoard([row("laz", "Lazard", "Elite Boutique", [vp])], { cap: 2, held: (c) => c.id === vp.id });
 check("VP+ without a tie is held, not 'ready to draft'", heldBoard[0].ready.length === 0 && heldBoard[0].held.length === 1, heldBoard[0]);
 

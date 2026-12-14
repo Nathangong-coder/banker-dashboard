@@ -348,6 +348,15 @@ const referred = { ...base, id: "ref1", name: "Someone New", referredBy: { conta
 const levRow = todoRows([lev, referred], nov16).find((r) => r.c.id === "lev");
 check("Lev Afonine already referred you → his nudge is filtered (rule), not deleted", levRow?.hidden?.reason === "referral_done", levRow);
 check("…and not in the 9 PM text", relationshipItem(lev, "2026-11-16", new Date("2026-11-17T23:59:59"), referrers([lev, referred])) === null);
+{
+  // Warm follow-ups: your top 10 first (recruiting taste, owner 2026-12-13).
+  const twoRows = todoRows([{ ...owed, id: "w1", bank: "Piper Sandler" }, { ...owed, id: "w2", bank: "Evercore", lastHeardAt: "2026-11-01T00:00:00Z" }], nov16);
+  if (twoRows.length === 2) {
+    const tail = twoRows[1].c;
+    const t = { version: 1 as const, updatedAt: "", offices: [], firms: [{ key: canonBank(tail.bank), name: tail.bank, teams: [] }] };
+    check("warm list: a top-10 bank's row comes first", todoRows([{ ...owed, id: "w1", bank: "Piper Sandler" }, { ...owed, id: "w2", bank: "Evercore", lastHeardAt: "2026-11-01T00:00:00Z" }], nov16, t)[0].c.id === tail.id);
+  } else check("warm list has two rows to order", false, twoRows.length);
+}
 const tri = (t: Partial<Triage>) => ({ ...owed, lastReply: { ...owed.lastReply, text: "Thanks again Nathan, best of luck with recruiting." }, triage: { key: "reply:m1", at: "", needed: false, reason: "conversation_closed", why: "Wrapped up.", confidence: 0.9, ...t } });
 check("AI: a sure 'conversation closed' is filtered out", todoFor(tri({}), nov16)?.hidden?.by === "ai" || todoFor(tri({}), nov16)?.hidden?.by === "rule", todoFor(tri({}), nov16));
 const triQ = { ...tri({}), lastReply: { ...owed.lastReply, text: "Great chatting. Are you free Thursday at 2pm for a quick call?" } };
@@ -408,6 +417,27 @@ function addDaysIso(iso: string, n: number) {
   check("an empty block is skipped, an empty message isn't sent", nightMessages({ ...base, items: [], layout: { messages: [{ blocks: [{ type: "todo", preset: "everything" }] }, { blocks: [{ type: "banks", preset: "starred" }] }] } }).length === 1);
   const warm = nightMessages({ ...base, progress: { ...progress, warm: [{ name: "Maya Okafor", bank: "Goldman Sachs", lastAt: new Date(Date.now() - 40 * 86_400_000).toISOString() }, { name: "Raj", bank: "Lazard", lastAt: new Date().toISOString() }] }, layout: { messages: [{ blocks: [{ type: "warm", preset: "not_heard", days: 30 }] }] } }).join("\n");
   check("warm: haven't heard from in 30+ days, by bank", warm.includes("Maya Okafor") && warm.includes("Goldman Sachs") && !warm.includes("Raj"), warm);
+}
+
+/* ---------------- Big banks = your top 10, in your order (recruiting taste, owner 2026-12-13) ---------------- */
+{
+  const { bigBanks } = await import("../src/lib/nightProgress");
+  const row = (name: string, tier: string) => ({ key: canonBank(name), name, tier, bucket: "reached" }) as unknown as Parameters<typeof bigBanks>[0][number];
+  const rows = [row("Goldman Sachs", "Bulge Bracket"), row("Evercore", "Elite Boutique"), row("Houlihan Lokey", "Middle Market"), row("Lazard", "Elite Boutique")];
+  const taste = { version: 1 as const, updatedAt: "", offices: [], firms: [{ key: canonBank("Houlihan Lokey"), name: "Houlihan Lokey", teams: [] }, { key: canonBank("Goldman Sachs"), name: "Goldman Sachs", teams: [] }] };
+  const names = bigBanks(rows, {}, taste).map((r) => r.name);
+  check("Big banks = your top 10 in your order (a middle-market bank included)", JSON.stringify(names) === '["Houlihan Lokey","Goldman Sachs"]', names);
+  check("no top 10 = bulge brackets + elite boutiques", bigBanks(rows, {}, null).length === 3);
+}
+
+{
+  // The sync body carries your top 10 (kept on the server account for later notifications).
+  const { SyncBody } = await import("../src/lib/serverSyncBody");
+  const firm = (i: number) => ({ key: `bank ${i}`, name: `Bank ${i}`, teams: ["Tech"] });
+  const body = (n: number) => ({ tz: "America/New_York", sends: [], taste: { firms: Array.from({ length: n }, (_, i) => firm(i)), offices: ["SF"] } });
+  check("sync body accepts a top 10", SyncBody.safeParse(body(10)).success);
+  check("sync body refuses 11", !SyncBody.safeParse(body(11)).success);
+  check("…and a null taste (cleared)", SyncBody.safeParse({ ...body(0), taste: null }).success);
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall night-text checks passed");

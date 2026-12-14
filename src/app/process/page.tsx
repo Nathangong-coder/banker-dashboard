@@ -114,7 +114,7 @@ export default function ProcessPage() {
   );
   const sortIn = (list: BankView[]) =>
     [...list].sort(
-      (a, b) => Number(b.starred) - Number(a.starred) || (b.health.score ?? -1) - (a.health.score ?? -1) || tierRank(a.r.tier) - tierRank(b.r.tier) || a.r.name.localeCompare(b.r.name),
+      (a, b) => a.topRank - b.topRank || (b.health.score ?? -1) - (a.health.score ?? -1) || tierRank(a.r.tier) - tierRank(b.r.tier) || a.r.name.localeCompare(b.r.name),
     );
   // One lane per bank type (Bulge Bracket, Elite Boutique…), each with the whole process inside it.
   const lanes = useMemo(() => groupByType(shown, (v) => bankTypeOf(v.r, coverage)), [shown, coverage]);

@@ -1,5 +1,7 @@
 "use client";
 
+import { useTaste } from "@/lib/tasteActions";
+import { tasteRank } from "@/lib/taste";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, ExternalLink, Globe, GraduationCap, Search, Sparkles, X } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -62,7 +64,12 @@ export function JobFinder() {
   // Boards learned before, plus any your tracked jobs live on.
   const boards = useMemo(() => mergeBoards(finder.boards, jobs.flatMap((j) => [j.url, j.applyUrl].flatMap((u) => (u && boardOf(u)) || []))), [finder.boards, jobs]);
   const known = useMemo(() => new Set(banks.map(canonBank)), [banks]);
-  const fresh = useMemo(() => sortReviewed(freshJobs(finder.found, jobs, finder.dismissed), rules, known), [finder.found, finder.dismissed, jobs, rules, known]);
+  const taste = useTaste();
+  // Your top 10's postings first (stable sort keeps the review order inside each).
+  const fresh = useMemo(
+    () => sortReviewed(freshJobs(finder.found, jobs, finder.dismissed), rules, known).sort((a, b) => tasteRank(taste, canonBank(a.company)) - tasteRank(taste, canonBank(b.company))),
+    [finder.found, finder.dismissed, jobs, rules, known, taste],
+  );
   const verdictOf = (f: FoundJob) => (f.review ? judge(f.review, rules, f.location) : null);
   const lists = useMemo(() => {
     const out: Record<List, FoundJob[]> = { review: [], pending: [], skipped: [] };

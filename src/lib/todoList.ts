@@ -3,6 +3,8 @@ import { reminderRows, todoFor, type Reminder } from "./thinkAbout";
 import { chatsToCheck } from "./chatEvidence";
 import { referralRows } from "./referralRows";
 import type { BankMeta, Contact, Settings } from "./types";
+import { canonBank } from "./banks";
+import { tasteRank, type Taste } from "./taste";
 
 /**
  * The master to-do list (owner, 2026-11-24: "a new section that just has the to-do list, master set of things"): every
@@ -31,7 +33,7 @@ export interface TodoItem {
 
 const LABEL: Record<"reply" | "thank" | "check_in" | "quiet", string> = { reply: "Reply to", thank: "Thank", check_in: "Check in with", quiet: "Nudge" };
 
-export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now()): TodoItem[] {
+export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now(), taste?: Taste | null): TodoItem[] {
   const out: TodoItem[] = [];
   const week = now + 7 * 86_400_000;
   for (const c of contacts) {
@@ -54,7 +56,10 @@ export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | 
     if (!r.due || Date.parse(r.due) > week) continue;
     out.push({ key: `ref:${r.referrer.id}:${r.name}`, kind: "referral", c: r.person ?? r.referrer, title: r.next, why: `Referred by ${r.referrer.name}`, due: r.due });
   }
-  return out.sort((a, b) => a.due.localeCompare(b.due));
+  // Overdue / Today / This week / Later, your top 10 first inside each (recruiting taste), then by due date.
+  const GROUPS: TodoGroup[] = ["overdue", "today", "week", "later"];
+  const rank = (i: TodoItem) => (i.c?.bank ? tasteRank(taste, canonBank(i.c.bank)) : 99);
+  return out.sort((a, b) => GROUPS.indexOf(todoGroup(a.due, now)) - GROUPS.indexOf(todoGroup(b.due, now)) || rank(a) - rank(b) || a.due.localeCompare(b.due));
 }
 
 export type TodoGroup = "overdue" | "today" | "week" | "later";

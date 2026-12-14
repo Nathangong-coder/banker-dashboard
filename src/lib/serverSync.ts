@@ -1,5 +1,7 @@
 "use client";
 
+import { starsOf, type Taste } from "./taste";
+import { tasteOf } from "./tasteActions";
 import { handoffItems } from "./handoff";
 import { warmByBank } from "./followupsOverview";
 import { create } from "zustand";
@@ -203,6 +205,9 @@ function withOfficeGaps(plan: ReturnType<typeof nightPlan>, st: ReturnType<typeo
   return Object.fromEntries(Object.entries(plan).map(([day, d]) => [day, { ...d, items: [...d.items, ...items] }]));
 }
 
+/** Your top 10 as the server keeps it (no dates / flags). */
+const tasteBody = (t: Taste | null) => (t ? { firms: t.firms.slice(0, 10).map((f) => ({ key: f.key, name: f.name, teams: f.teams, ...(f.offices ? { offices: f.offices } : {}) })), offices: t.offices } : null);
+
 /** The text's "Big banks" message (lib/nightProgress.ts). Never fails the sync: no message 1 tonight instead. */
 /** `all`: include every bank + the warm list even before a layout is saved (the text builder's preview). */
 export function progressFor(st: ReturnType<typeof useStore.getState>, opts: { all?: boolean } = {}) {
@@ -220,7 +225,8 @@ export function progressFor(st: ReturnType<typeof useStore.getState>, opts: { al
       followUp: st.settings.followUp,
       jobs: st.apply.jobs,
       target,
-      starred: st.coverage.processStars,
+      starred: starsOf(tasteOf(st)),
+      taste: tasteOf(st),
       columnOf: (key) => {
         const row = rows.find((r) => r.key === key);
         const id = row ? columnFor(row, st.coverage, st.apply.jobs, { cycle: target, target }).id : undefined;
@@ -253,6 +259,8 @@ export function syncServer(): Promise<ServerStatus | null> {
       whatsapp: whatsappOn ? { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } : null,
       digests: whatsappOn ? withOfficeGaps(nightPlan(st.contacts, st.banks, st.settings.followUp, 14, reminderRows(st.contacts, st.coverage.reminders)), st) : {},
       progress: whatsappOn ? progressFor(st) : undefined,
+      // Your top 10 (kept on the server for notifications).
+      taste: tasteBody(tasteOf(st)),
       // Your own text's layout (null = Standard); the server renders tonight's text with it.
       textLayout: st.settings.textLayout ?? null,
       // People you're talking to, so the server can match today's Google Calendar events to them for thank-you reminders.

@@ -85,7 +85,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
       .map((v) => ({ v, cells: offices.map((o) => gridCell(v.r.name, o, v.people, v.slots.find((s) => s.office === o))) }))
       .filter(({ cells }) => cells.some((c) => c.inPlan || c.people.length))
       .filter(({ cells }) => !view.startedOnly || cells.some((c) => c.level > 0))
-      .sort((a, b) => Number(b.v.starred) - Number(a.v.starred) || b.v.u.score - a.v.u.score);
+      .sort((a, b) => a.v.topRank - b.v.topRank || b.v.u.score - a.v.u.score);
     return onlyGuessed ? out.filter(({ cells }) => cells.some((c) => c.guessed.length)) : out;
   }, [views, view, offices, q, onlyGuessed]);
 

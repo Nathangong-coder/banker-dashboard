@@ -1,3 +1,4 @@
+import { tasteRank, type Taste } from "./taste";
 import { canonBank } from "./banks";
 import { nextAction } from "./followups";
 import { isEngaged, lastFromYou, queuedFor, todoFor, type TodoKind } from "./thinkAbout";
@@ -152,7 +153,7 @@ export interface ColdBank {
 }
 
 /** Everyone you've emailed, by bank → office · team (like Bank coverage's expanded rows). */
-export function coldBankPeople(contacts: Contact[], now = Date.now()): ColdBank[] {
+export function coldBankPeople(contacts: Contact[], now = Date.now(), taste?: Taste | null): ColdBank[] {
   const by = new Map<string, ColdBank & { byTeam: Map<string, ColdPerson[]> }>();
   for (const c of contacts) {
     const last = yourEmailDays(c).filter((x) => Date.parse(x) <= now).sort().pop();
@@ -181,7 +182,7 @@ export function coldBankPeople(contacts: Contact[], now = Date.now()): ColdBank[
       ...b,
       teams: [...byTeam.entries()].map(([label, people]) => ({ label, people: people.sort((x, y) => y.at.localeCompare(x.at)) })).sort((x, y) => x.label.localeCompare(y.label)),
     }))
-    .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+    .sort((a, b) => tasteRank(taste, canonBank(a.bank)) - tasteRank(taste, canonBank(b.bank)) || b.lastAt.localeCompare(a.lastAt));
 }
 
 /* ---- Warm overview ---- */
@@ -214,7 +215,7 @@ function howYouKnow(c: Contact): string {
   return parts.slice(0, 2).join(" · ") || "In touch";
 }
 
-export function warmByBank(contacts: Contact[], now = Date.now()): { key: string; bank: string; people: WarmPerson[] }[] {
+export function warmByBank(contacts: Contact[], now = Date.now(), taste?: Taste | null): { key: string; bank: string; people: WarmPerson[] }[] {
   const by = new Map<string, { key: string; bank: string; people: WarmPerson[] }>();
   for (const c of contacts) {
     if (!isEngaged(c) || c.status === "done" || (c.outcome && c.outcome.kind !== "no_reply")) continue;
@@ -229,5 +230,6 @@ export function warmByBank(contacts: Contact[], now = Date.now()): { key: string
   const groups = [...by.values()];
   for (const g of groups) g.people.sort((a, b) => (a.lastAt ?? "").localeCompare(b.lastAt ?? ""));
   const owedIn = (g: { people: WarmPerson[] }) => g.people.filter((p) => p.owed).length;
-  return groups.sort((a, b) => owedIn(b) - owedIn(a) || b.people.length - a.people.length || a.bank.localeCompare(b.bank));
+  // Your top 10 first (recruiting taste), then banks where you owe someone.
+  return groups.sort((a, b) => tasteRank(taste, a.key) - tasteRank(taste, b.key) || owedIn(b) - owedIn(a) || b.people.length - a.people.length || a.bank.localeCompare(b.bank));
 }

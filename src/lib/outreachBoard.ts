@@ -1,3 +1,4 @@
+import { inTaste, tasteRank, type Taste } from "./taste";
 import type { BankMeta, Contact, Settings } from "./types";
 import type { ContactTable } from "./workbook";
 import type { TargetBank } from "./banks";
@@ -67,7 +68,7 @@ export function shadeFor(missing: number, total: number): BoardRow["shade"] {
   return Math.max(1, Math.min(4, Math.ceil((4 * missing) / total))) as BoardRow["shade"];
 }
 
-export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?: Record<string, number>; now?: number; held?: (c: Contact) => boolean }): BoardRow[] {
+export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?: Record<string, number>; now?: number; held?: (c: Contact) => boolean; taste?: Taste | null }): BoardRow[] {
   const isHeld = opts.held ?? (() => false);
   const cap = Math.max(1, opts.cap);
   const rows = inputs.map((r): BoardRow => {
@@ -86,7 +87,7 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
       bank: r.name,
       tier: r.tier,
       prestige,
-      starred: !!stars,
+      starred: !!stars || inTaste(opts.taste, r.key),
       offices,
       missing,
       shade: shadeFor(missing, total),
@@ -100,8 +101,10 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
       score: prestige * 0.7 + (missing / total) * 0.3,
     };
   });
+  // Your top 10 first, in your order (recruiting taste); then banks with room, then prestige.
   return rows.sort(
     (a, b) =>
+      tasteRank(opts.taste, a.key) - tasteRank(opts.taste, b.key) ||
       Number(b.missing > 0) - Number(a.missing > 0) ||
       b.score - a.score ||
       Number(b.starred) - Number(a.starred) ||

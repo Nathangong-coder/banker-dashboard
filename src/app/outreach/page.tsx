@@ -1,5 +1,6 @@
 "use client";
 
+import { useTaste } from "@/lib/tasteActions";
 import { Fragment, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AtSign, Check, ChevronDown, ChevronRight, Mail, Search, Send, Square, Star, UserSearch, Wand2 } from "lucide-react";
@@ -56,9 +57,10 @@ export default function OutreachHome() {
   const [lastDrafted, setLastDrafted] = useState<string[]>([]);
   const [batch, setBatch] = useState<Contact[] | null>(null);
 
+  const taste = useTaste();
   const board = useMemo(
-    () => outreachBoard(boardInputs({ contacts, tables, targets, coverage, banks, followUp: settings.followUp }), { cap: settings.followUp.livePerBank, stars: starsOf(coverage), held: (c) => seniorBlocked(c, settings) }),
-    [contacts, tables, targets, coverage, banks, settings],
+    () => outreachBoard(boardInputs({ contacts, tables, targets, coverage, banks, followUp: settings.followUp }), { cap: settings.followUp.livePerBank, taste, stars: starsOf(coverage), held: (c) => seniorBlocked(c, settings) }),
+    [contacts, tables, targets, coverage, banks, settings, taste],
   );
   const missingRows = board.filter((r) => r.missing > 0);
   const all = (f: (r: BoardRow) => Contact[]) => board.flatMap(f);

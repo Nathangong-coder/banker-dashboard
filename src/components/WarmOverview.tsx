@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, MailPlus } from "lucide-react";
+import { ChevronDown, ChevronRight, MailPlus, Star } from "lucide-react";
+import { useTaste } from "@/lib/tasteActions";
+import { inTaste } from "@/lib/taste";
+import { canonBank } from "@/lib/banks";
 import Link from "@/components/Link";
 import { Badge, Button, Card, Empty, Select } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
@@ -53,9 +56,10 @@ export function WarmOverview({
       else n.add(k);
       return n;
     });
+  const taste = useTaste();
   const groups = useMemo(() => {
     const min = Number(days) * DAY;
-    return warmByBank(contacts)
+    return warmByBank(contacts, undefined, taste)
       .map((g) => ({
         ...g,
         people: g.people.filter(
@@ -63,7 +67,7 @@ export function WarmOverview({
         ),
       }))
       .filter((g) => g.people.length);
-  }, [contacts, days]);
+  }, [contacts, days, taste]);
   const people = groups.flatMap((g) => g.people);
   const picked = contacts.filter((c) => sel.has(c.id));
   const toggle = (id: string) =>
@@ -160,6 +164,7 @@ export function WarmOverview({
                   <span className="truncate font-semibold text-ink">
                     {g.bank}
                   </span>
+                  {inTaste(taste, canonBank(g.bank)) && <Star className="size-3 shrink-0 fill-amber text-amber" aria-label="One of your top 10" />}
                   <span className="num text-[12px] text-muted">
                     {g.people.length}{" "}
                     {g.people.length === 1 ? "person" : "people"}

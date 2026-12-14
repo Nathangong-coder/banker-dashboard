@@ -47,6 +47,8 @@ export interface Account {
   planAt?: string;
   /** The text's "Big banks" message, computed by the dashboard (lib/nightProgress.ts). */
   progress?: NightProgress;
+  /** Your top 10 banks + teams (lib/taste.ts), for notifications. */
+  taste?: { firms: { key: string; name: string; teams: string[]; offices?: string[] }[]; offices: string[] };
   /** Your own 9 PM text (lib/textLayout.ts); absent = Standard. */
   textLayout?: TextLayout;
   /** When you last searched for jobs + how often the 9 PM text reminds you (unset = no reminder). */
