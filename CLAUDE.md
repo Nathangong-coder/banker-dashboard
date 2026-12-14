@@ -555,6 +555,40 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   contradicted, team guessed, email looks like someone else's, status vs Gmail) with inline office / team / title /
   status / email edits; chats one source supports (yes / no), calendar matches (Not them).
 
+## Recruiting taste, bank types, open tracking v2, AI usage by task (owner, 2026-12-13; spec + plan in docs/superpowers)
+
+- **Your top 10 = recruiting taste** (`lib/taste.ts` pure, `lib/tasteActions.ts` browser, `check:taste`): top-level
+  state `taste` (`s:taste` sync doc): firms in order (key = canonBank, name, teams, optional offices), offices,
+  `confirmedAt`. Kept generic (version 1, `extra`) for porting to other businesses. **Stars are this list**:
+  `toggleStar` → `toggleTasteFirm`; an 11th opens "Your top 10 is full" (`TasteFull.tsx`, Shell); `processStars`
+  kept in step for old code. An account with stars and no taste gets one SEEDED on the fly (`tasteOf` / `useTaste`,
+  bulge brackets first), saved only when you edit / confirm, so a stale browser can't push a seed over a confirmed
+  list. Setup step "Top 10 banks" (`TopBanks.tsx#TopBanksEditor`, team chips per bank; the per-cycle picker stays
+  under "Also keep an eye on…"; `onboarding.ts#tasteFromSetup` / `withTopFirms`), Settings → Profile → Your top
+  banks (`#top-banks`), Home "Confirm your top 10 banks" until `confirmedAt`. The other banks are never hidden: the
+  top 10 are highlighted and sorted first (`tasteRank`; 99 = not in it) in Process lanes and Bank coverage groups
+  (`BankView.topRank`), Outreach / Find people (`outreachBoard({ taste })`), To-do (inside each group), cold / warm
+  overviews, Warm follow-ups' list (`todoRows`), Applications, Find jobs, global search. A top bank's desks =
+  its teams × your offices (`targetDesks(…, taste)`; a bank's `deskPick` still wins); its bank page's "Desks here"
+  has "Teams you want here". 9 PM text: Big banks = the top 10 in your order (`bigBanks(rows, stars, taste)`); the
+  sync body sends `taste` (≤ 10) → `account.taste` for later notifications.
+- **Bank types** (`lib/bankTypes.ts`): `bankTypeOf` (your tier / firm kind, else the starter list) → collapsible lanes
+  on Process (`process:lanes` in localStorage) and row groups on Bank coverage (`coverage:groups`), each with a color
+  bar and counts. `check:coverage` runs its bank-type cases without a workbook.
+- **Open tracking v2** (extension 1.24.0): /tracking breakdown (`trackingView.ts#trackingBreakdown`: tracked, waiting,
+  not tracked = before it was on / outside Coverage / the E5 10% control), a server sweep that adds the pixel to
+  drafts (never to Gmail's Scheduled folder: no cancel / re-schedule), and the extension's Gmail compose tracking in
+  the STORE build (optional mail.google.com, off by default; skips a draft that already has the pixel). Privacy
+  pages updated (`legalUpdated` 2026-12-13).
+- **AI usage by task** (`lib/aiTasks.ts`, `lib/aiUsage.ts`, `check:aiusage`): rows keyed hour|task|model (hours roll
+  into days after 14 days, 120 days kept; old per-route days read as tasks); `callApi(…, { task })` tags calls.
+  /analytics → `AiUsagePanel.tsx`: time / task checkboxes / model filters, stacked bars by hour or day (Detailed = a
+  shade of its category's hue per task, Summary = one color), pie by category, model cards, task table, one-page PDF
+  (`lib/aiUsagePdf.ts`, jsPDF, draws its own charts). Chart colors `--chart-1..8` (dark values in an unquoted
+  `[data-theme=dark]` block so check:contrast doesn't read it as a theme).
+- Not run: the server draft sweep and the extension's compose tracking against live Gmail; a real sign-in's setup
+  with the new step (demo click-tests only).
+
 ## Flow fixes, LinkedIn search v2, AI backup, tracking status (owner, 2026-12-03; `check:flow`; extension 1.23.1)
 
 - **A draft you delete in Gmail = no** (`lib/deletedDraft.ts`): Gmail sync's draft-revert used to turn it back into a
