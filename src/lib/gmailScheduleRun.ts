@@ -4,6 +4,7 @@ import { useStore } from "./store";
 import { afterScheduleRun, handoffItems, type RunResult } from "./handoff";
 import { sendCommand } from "./applyBridge";
 import type { Contact } from "./types";
+import { toast } from "@/components/ui";
 
 /**
  * A (owner, 2026-11-23): the extension opens each waiting draft in your Gmail tab and uses Gmail's own Schedule send
@@ -32,6 +33,34 @@ function keepLog(run: ScheduleRunLog) {
   } catch {
     // Storage full or blocked: the statuses on each email still say what happened.
   }
+}
+
+/**
+ * Run the extension in the background and say when Gmail confirms (owner, 2026-12-15: "see how long it takes to send
+ * an email"; measured ~28 s of waiting, ~20 s of it the dialog sitting on the extension's Gmail run). The emails are
+ * already on "To schedule in Gmail" (they show as "waiting for Gmail" under Scheduled), so nothing has to wait. One
+ * run at a time: asking again while one runs re-runs once it ends (it picks up whatever is waiting then).
+ */
+let running: Promise<void> | null = null;
+let again = false;
+export function startGmailSchedule(n: number): string {
+  if (running) again = true;
+  else
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          try {
+            toast.ok(await runGmailSchedule());
+          } catch (e) {
+            toast.err(`Couldn't schedule in Gmail: ${(e as Error).message}`);
+          }
+        } while (again);
+      } finally {
+        running = null;
+      }
+    })();
+  return `Scheduling ${n === 1 ? "it" : `all ${n}`} in Gmail now (the extension works in its own window, ~15 s an email). You'll get a note when Gmail confirms.`;
 }
 
 export async function runGmailSchedule(): Promise<string> {

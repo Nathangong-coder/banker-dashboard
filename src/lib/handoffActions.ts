@@ -4,7 +4,7 @@ import { useStore } from "./store";
 import { pendingFollowUpDraft, pendingSend } from "./followups";
 import { planSends, windowOf } from "./sendWindow";
 import { googleClientId } from "./keys";
-import { draftMessageId } from "./gmail";
+import { draftIds } from "./gmail";
 import { notBeforeOf, syncServer } from "./serverSync";
 import { FOLLOW_UP_SPREAD } from "./sendWindow";
 import type { Contact, GmailSchedule } from "./types";
@@ -22,7 +22,7 @@ export async function addToHandoff(people: Contact[], opts: { checkIn?: boolean 
 export async function handoffDrafts(people: Contact[], opts: { checkIn?: boolean } = {}): Promise<ListDraft[]> {
   const st = useStore.getState();
   const clientId = googleClientId(st.settings);
-  const ready: { c: Contact; draftId: string; messageId?: string; subject: string; step: number }[] = [];
+  const ready: { c: Contact; draftId: string; messageId?: string; threadId?: string; subject: string; step: number }[] = [];
   for (const c of people) {
     // Already in Coverage's queue or Gmail's Scheduled folder (a waiting one just gets re-listed). A "scheduled"
     // hand-off for an email that already went out no longer blocks the next follow-up (followups.ts#pendingSend).
@@ -33,8 +33,16 @@ export async function handoffDrafts(people: Contact[], opts: { checkIn?: boolean
     if (fu) ready.push({ c, draftId: fu.gmailDraftId, messageId: fu.messageId, subject: "", step: opts.checkIn || c.gmailSchedule?.step === -1 ? -1 : fu.step });
     else if (c.status === "drafted" && c.draft?.gmailDraftId && !c.sentAt) ready.push({ c, draftId: c.draft.gmailDraftId, subject: c.draft.subject, step: 0 });
   }
-  // First-email drafts don't keep their message id: ask Gmail (the draft link needs it).
-  for (const r of ready) if (!r.messageId && clientId) r.messageId = (await draftMessageId(clientId, r.draftId).catch(() => null)) ?? undefined;
+  // First-email drafts don't keep their message id: ask Gmail (the draft link needs it), all at once, and keep the
+  // thread id too (it was asked for a second time just before the extension ran).
+  await Promise.all(
+    ready
+      .filter((r) => !r.messageId && clientId)
+      .map(async (r) => {
+        const ids = await draftIds(clientId!, r.draftId).catch(() => null);
+        if (ids) Object.assign(r, ids);
+      }),
+  );
   return ready.filter((r): r is ListDraft => !!r.messageId);
 }
 
@@ -58,7 +66,7 @@ export async function listDraftsAt(people: Contact[], times: Map<string, Date>):
     }
     const r = byId.get(c.id);
     const g: GmailSchedule | undefined = r
-      ? { draftId: r.draftId, messageId: r.messageId, subject: r.subject, step: r.step, threadId: c.gmailSchedule?.draftId === r.draftId ? c.gmailSchedule.threadId : undefined, at: at.toISOString(), state: "waiting", updatedAt: stamp }
+      ? { draftId: r.draftId, messageId: r.messageId, subject: r.subject, step: r.step, threadId: r.threadId ?? (c.gmailSchedule?.draftId === r.draftId ? c.gmailSchedule.threadId : undefined), at: at.toISOString(), state: "waiting", updatedAt: stamp }
       : c.gmailSchedule && c.gmailSchedule.state !== "scheduled" ? { ...c.gmailSchedule, at: at.toISOString(), state: "waiting", error: undefined, updatedAt: stamp } : undefined;
     if (!g) {
       skipped.push(`${c.name} (no Gmail draft yet)`);
@@ -68,12 +76,13 @@ export async function listDraftsAt(people: Contact[], times: Map<string, Date>):
   }
   if (patches.length) {
     useStore.getState().updateContacts(patches);
-    await syncServer().catch(() => undefined);
+    // Not awaited: the extension doesn't need the server's copy, and this sat ~1 s in front of every Gmail run.
+    void syncServer().catch(() => undefined);
   }
   return { n: patches.length, skipped };
 }
 
-export type ListDraft = { c: Contact; draftId: string; messageId: string; subject: string; step: number };
+export type ListDraft = { c: Contact; draftId: string; messageId: string; threadId?: string; subject: string; step: number };
 
 /** Give these Gmail drafts their send slots and put them on the list. A check-in isn't timed from your last email. */
 export async function listDrafts(usable: ListDraft[], opts: { checkIn?: boolean } = {}): Promise<number> {
@@ -96,12 +105,12 @@ export async function listDrafts(usable: ListDraft[], opts: { checkIn?: boolean 
   for (const r of usable) {
     const at = plan.get(r.c.id);
     if (!at) continue;
-    const g: GmailSchedule = { draftId: r.draftId, messageId: r.messageId, subject: r.subject, step: r.step, at: at.toISOString(), state: "waiting", updatedAt: now };
+    const g: GmailSchedule = { draftId: r.draftId, messageId: r.messageId, threadId: r.threadId, subject: r.subject, step: r.step, at: at.toISOString(), state: "waiting", updatedAt: now };
     patches.push({ id: r.c.id, patch: { gmailSchedule: g } });
   }
   if (patches.length) {
     useStore.getState().updateContacts(patches);
-    await syncServer().catch(() => undefined);
+    void syncServer().catch(() => undefined);
   }
   return patches.length;
 }

@@ -242,8 +242,8 @@ export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: 
   await batch();
   let note: string | undefined;
   if (n && useExtension.getState().features.gmailSchedule) {
-    const { runGmailSchedule } = await import("./gmailScheduleRun");
-    note = await runGmailSchedule().catch((e) => `Couldn't schedule them in Gmail: ${(e as Error).message}`);
+    const { startGmailSchedule } = await import("./gmailScheduleRun");
+    note = startGmailSchedule(n);
   }
   return { n, mode, overlap, why, note };
 }
@@ -294,8 +294,8 @@ export async function scheduleAtTimes(times: Map<string, Date>): Promise<{ n: nu
     await batchNew();
     batched = true;
     if (r.n && useExtension.getState().features.gmailSchedule) {
-      const { runGmailSchedule } = await import("./gmailScheduleRun");
-      note = await runGmailSchedule().catch((e) => `On your list, but the extension couldn't schedule them in Gmail: ${(e as Error).message}`);
+      const { startGmailSchedule } = await import("./gmailScheduleRun");
+      note = startGmailSchedule(r.n);
     } else if (r.n) note = `${r.n} on "To schedule in Gmail" at the times you picked. Press "Schedule ${r.n} in Gmail" under Scheduled (or turn on the extension's Gmail scheduling to have it done right away).`;
   }
   if (!batched && n) await batchNew();

@@ -4,6 +4,21 @@
 
 # Coverage: IB networking dashboard (agent handoff notes)
 
+## Every task: the owner's standing checklist (owner, 2026-12-15)
+
+Before calling any task done, also check these and say what you found (even "nothing new"):
+
+1. **UI, in Claude in Chrome.** Open what you changed (and the pages it feeds) in the owner's Chrome with Claude in
+   Chrome, look at it, and diagnose UI gaps: clutter, repeated people / numbers, things that look clickable but
+   aren't, empty states, spacing, 390 px. Fix what's clear; list the rest. Demo data on 127.0.0.1 (`next dev` /
+   `next start -H 127.0.0.1`) for anything that writes; the owner's signed-in production site only to look or with
+   their test contacts (Sharma: Jai Sharma, Andrew Sigh, and plus-addresses of the test inbox).
+2. **Email send speed.** Time click → draft in Gmail → scheduled in Gmail on a test contact (2026-12-15 baseline:
+   ~3.8 s draft + ~3.9 s dashboard prep + ~18.5 s extension Gmail run + ~2 s confirm ≈ 28 s waited). Any new delay
+   on that path is a bug to fix or report. Time it with a page-side log of `fetch` + extension `message` events;
+   a fetch wrapper must handle `URL` / `Request` inputs (`String(input.url ?? input)`), or Next's router breaks.
+3. **Account sync.** The header must not sit on "Not saved"; a 400 from /api/sync/push means a doc the server refuses.
+
 A Next.js 16 app (App Router, React 19, Tailwind v4, TypeScript) deployed on Vercel. It helps one student run IB recruiting outreach:
 enrich emails in their .xlsx → find new bankers → draft emails → track follow-ups. See README.md for the user-facing overview.
 

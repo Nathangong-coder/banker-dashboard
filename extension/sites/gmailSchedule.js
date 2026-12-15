@@ -84,7 +84,7 @@ export async function scheduleDraftInPage(item, when) {
   const to = item.to.toLowerCase();
   const rows = () => [...document.querySelectorAll(SEL.rows)].filter(visible);
   const want = item.threadId || item.messageId;
-  const row = await waitFor(() => rows().find((r) => r.querySelector(`[data-legacy-thread-id="${want}"]`)) || (!item.threadId && rows().length === 1 ? rows()[0] : null), 10_000);
+  const row = await waitFor(() => rows().find((r) => r.querySelector(`[data-legacy-thread-id="${want}"]`)) || (!item.threadId && rows().length === 1 ? rows()[0] : null), 15_000);
   if (!row) return fail("find", rows().length ? "couldn't tell which of your drafts to them it is (open it in Gmail)" : "no draft to them in Gmail (deleted or already sent?)");
 
   // 2. The draft: a compose window (first email) or the reply box in its thread (follow-up). The send arrow sits in a

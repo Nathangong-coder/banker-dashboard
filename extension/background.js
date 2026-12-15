@@ -1385,7 +1385,14 @@ async function scheduleInGmail(items, opts = {}) {
   // change my browser, just create a new tab and have it do it itself"). It used to take over your Gmail tab.
   const yours = await chrome.windows.getLastFocused().catch(() => null);
   await closeLeftoverGmailWindow();
-  const win = await chrome.windows.create({ url: `${GMAIL_ORIGIN}/mail/u/0/#drafts`, focused: false, state: "normal", width: 1280, height: 900 });
+  // Gmail search "in:drafts to:<them>": the page script then clicks the row of this draft's thread. Checked on live
+  // Gmail 2026-12-01: #drafts?compose=<message id> now opens a blank New Message, and #drafts/<thread id> opens a
+  // new-email draft but not a reply in its thread.
+  const searchFor = (it) => `${GMAIL_ORIGIN}/mail/u/0/#search/${encodeURIComponent(`in:drafts to:${it.to}`).replace(/%20/g, "+")}`;
+  // Opened straight at the first email's search (owner, 2026-12-15, "see how long it takes to send an email": it
+  // opened #drafts, then #drafts again, then the search, with 1.2 s + 2.5 s fixed waits; the page script already
+  // waits for the row to show up).
+  const win = await chrome.windows.create({ url: items[0] ? searchFor(items[0]) : `${GMAIL_ORIGIN}/mail/u/0/#drafts`, focused: false, state: "normal", width: 1280, height: 900 });
   // Remembered so a run Chrome cut short (the worker stopped mid-run) doesn't leave the window open: the next time
   // the worker wakes it closes it (owner, 2026-12-02: "auto-close the browser once you're done; it still lingers").
   gmailRunActive = true;
@@ -1400,16 +1407,15 @@ async function scheduleInGmail(items, opts = {}) {
   let focusedIt = false;
   const results = [];
   try {
+    // Attached while Gmail loads (was after, plus 1.2 s): the debugging bar is up before Gmail lays the page out.
+    if (canDebug()) await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
     await loadedWithin(tabId, 30_000);
     // Real input attaches Chrome's debugger, whose "Coverage started debugging this browser" bar shrinks the page when
     // it appears. Attached lazily on the first click, it appeared AFTER the page had measured the send arrow, and
     // Gmail's compose window (anchored to the bottom) moved up under the click, so More send options was never opened
     // (owner, 2026-12-01: "it opens Gmail but doesn't actually schedule anything"). Attach first, let Gmail re-lay
     // out, and have Gmail act as if it had focus (its menus close on blur).
-    if (canDebug()) {
-      await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
-      await sleep(1200);
-    }
+    if (canDebug()) await sleep(300);
     // A window fully behind yours can count as hidden, and Gmail doesn't draw its menus then: bring it forward for the
     // run (your window gets focus back at the end).
     const [{ result: shown } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: () => document.visibilityState }).catch(() => []);
@@ -1418,7 +1424,8 @@ async function scheduleInGmail(items, opts = {}) {
       focusedIt = true;
       await sleep(800);
     }
-    for (const it of items) {
+    for (const [i, it] of items.entries()) {
+      const last = i === items.length - 1;
       const d = new Date(it.at);
       if (d.getTime() < Date.now() + 2 * 60_000) {
         results.push({ id: it.id, ok: false, error: "its time has passed (pick a new one)" });
@@ -1432,13 +1439,14 @@ async function scheduleInGmail(items, opts = {}) {
         time: plain(d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })),
         ms: d.getTime(),
       };
-      // Gmail search "in:drafts to:<them>", then the page script clicks the row of this draft's thread. Checked on
-      // live Gmail 2026-12-01: #drafts?compose=<message id> now opens a blank New Message, and #drafts/<thread id>
-      // opens a new-email draft but not a reply in its thread. Through #drafts first so the hash always changes.
-      await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#drafts` });
-      await sleep(1200);
-      await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#search/${encodeURIComponent(`in:drafts to:${it.to}`).replace(/%20/g, "+")}` });
-      await sleep(2500);
+      // The first email's search is where the window opened. Later ones go through #drafts so the hash always changes
+      // (two emails to one person), then a short pause so the last search's rows are gone.
+      if (i > 0) {
+        await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#drafts` });
+        await sleep(400);
+        await chrome.tabs.update(tabId, { url: searchFor(it) });
+        await sleep(800);
+      }
       // At most 90 s per email: a Gmail page that never answers used to hold the run open forever, so the window
       // was never closed.
       const [{ result }] = opts.onlyAgent && agent
@@ -1458,7 +1466,8 @@ async function scheduleInGmail(items, opts = {}) {
         continue;
       }
       results.push({ id: it.id, ok: !!result?.ok, by: "script", error: result?.ok ? undefined : String(result?.error ?? "no answer").slice(0, 200) });
-      await sleep(2000);
+      // Gmail settles its "Send scheduled" bar before the next draft; nothing to wait for after the last one.
+      if (!last) await sleep(2000);
     }
   } finally {
     // Close first: a detach that hangs must not keep the window open.
