@@ -84,8 +84,22 @@ export function onThisDesk(c: Contact, d: Desk, desks: Desk[]): boolean {
   return hit ? deskId(hit) === deskId(d) : deskId(same[0]) === deskId(d);
 }
 
+/** A thing to do for one person on a desk: warm (reply / thank-you / check in) or a cold follow-up that's due. */
+export type DeskTodoKind = "reply" | "thank" | "check_in" | "follow_up";
+export interface DeskTodo {
+  c: Contact;
+  kind: DeskTodoKind;
+  /** "Reply owed", "Follow-up #2 · 24 days late". */
+  what: string;
+}
+/** The warm item for a person, if any (the hook passes reminders.ts#relationshipItem mapped to these kinds). */
+export type WarmOf = (c: Contact) => { kind: Exclude<DeskTodoKind, "follow_up">; what: string } | null;
+const TODO_ORDER: DeskTodoKind[] = ["reply", "thank", "follow_up", "check_in"];
+
 export interface DeskStats {
   desk: Desk;
+  /** Everything to do here, most pressing first: replies, thank-yous, follow-ups due, check-ins. */
+  todo: DeskTodo[];
   emailed: Contact[];
   outstanding: Contact[];
   live: Contact[];
@@ -106,7 +120,7 @@ export interface DeskStats {
 
 const LIVE: LiveKind[] = ["live", "referral"];
 
-export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now()): DeskStats {
+export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now(), warmOf?: WarmOf): DeskStats {
   const here = contacts.filter((c) => onThisDesk(c, d, desks));
   const kind = new Map(here.map((c) => [c.id, liveKind(c, now)]));
   const live = here.filter((c) => LIVE.includes(kind.get(c.id)!));
@@ -116,8 +130,21 @@ export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: numb
     const a = actionOf(c);
     return a.kind === "follow_up" && a.isDue && !a.unknownDate;
   });
+  // A warm item wins over a cold follow-up for the same person (same order as bankWork's "What to do here").
+  const todo: DeskTodo[] = [];
+  for (const c of here) {
+    if (c.status === "ignored") continue;
+    const w = warmOf?.(c);
+    if (w) todo.push({ c, ...w });
+    else if (due.includes(c)) {
+      const a = actionOf(c);
+      todo.push({ c, kind: "follow_up", what: `${a.label}${a.lateDays ? ` · ${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : " · due"}` });
+    }
+  }
+  todo.sort((a, b) => TODO_ORDER.indexOf(a.kind) - TODO_ORDER.indexOf(b.kind));
   return {
     desk: d,
+    todo,
     emailed: here.filter(wasEmailed),
     outstanding,
     live,
@@ -143,10 +170,12 @@ export interface BankTally {
   live: number;
   open: number;
   due: number;
+  /** Every desk's to-dos (DeskStats.todo). */
+  todo: number;
 }
 
-export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now()): BankTally {
-  const stats = desks.map((d) => deskStats(contacts, d, desks, cap, actionOf, now));
+export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now(), warmOf?: WarmOf): BankTally {
+  const stats = desks.map((d) => deskStats(contacts, d, desks, cap, actionOf, now, warmOf));
   const sum = (f: (s: DeskStats) => number) => stats.reduce((n, s) => n + f(s), 0);
   return {
     desks: stats,
@@ -156,5 +185,6 @@ export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actio
     live: sum((s) => s.live.length),
     open: sum((s) => s.open),
     due: sum((s) => s.due.length),
+    todo: sum((s) => s.todo.length),
   };
 }

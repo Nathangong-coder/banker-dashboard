@@ -168,6 +168,14 @@ const onlyTech = targetDesks([...base, { office: "LA", team: "Tech" }, { office:
 check("focus 'only Tech' at a 4-desk bank → its 2 Tech desks (X/4, not X/8)", onlyTech.length === 2 && onlyTech.every((d) => d.team === "Tech"), onlyTech);
 check("focus 'only LA' at a bank without LA → no desks (off the board)", targetDesks(base, undefined, { offices: ["LA"] }).length === 0);
 check("your pick for one bank beats the plan", targetDesks(base, ["NY|Generalist"]).length === 1 && targetDesks(base, ["NY|Generalist"])[0].office === "NY");
+// Owner, 2026-12-14: "see the follow-ups i need to do per-team on the bank page". Each desk lists its to-dos: replies,
+// thank-yous and check-ins (warm, from the same rules as the 9 PM text) first, then cold follow-ups with how late.
+const warm = (c: Contact) => (c.id === "p5" ? { kind: "reply" as const, what: "Reply owed" } : null);
+const withWarm = bankTally(pip, targetDesks(base), 2, act, Date.now(), warm);
+const sfTodo = withWarm.desks[0].todo;
+check("SF Tech to-dos: the reply owed first, then follow-up #2 with how late", sfTodo.map((t) => t.c.id).join() === "p5,s:PIPR:19" && sfTodo[0].what === "Reply owed" && sfTodo[1].kind === "follow_up" && sfTodo[1].what === "Follow-up #2 · 24 days late", sfTodo);
+check("bank: 4 to-dos over its desks (1 reply + 3 follow-ups)", withWarm.todo === 4, withWarm.todo);
+check("without warm rules the to-dos are the follow-ups due", all.desks[0].todo.length === 1 && all.todo === 3, all.desks[0].todo);
 check("desks you could pick include offices where you have people", deskChoices([{ office: "SF", team: "Tech" }], pip, ["SF", "LA", "NY"]).some((d) => d.office === "NY"));
 
 /* ---------- 8. Scheduled from the person page = scheduled everywhere ---------- */

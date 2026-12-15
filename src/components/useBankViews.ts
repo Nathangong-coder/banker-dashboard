@@ -3,10 +3,12 @@
 import { useMemo, useState } from "react";
 import { bankKey, useStore } from "@/lib/store";
 import { nextAction } from "@/lib/followups";
-import { bankTally, focusOn, targetDesks, type BankTally, type Desk } from "@/lib/bankDesks";
+import { bankTally, focusOn, targetDesks, type BankTally, type Desk, type WarmOf } from "@/lib/bankDesks";
+import { relationshipItem } from "@/lib/reminders";
+import { LABELS } from "@/lib/digestFormat";
 import { buildCoverage, type CoverageRow, type FirmRating } from "@/lib/coverage";
 import { DESK_PRESETS } from "@/lib/desks";
-import { bankUrgency, bankWork, officeSlots, officesFor, wasEmailed, type OfficeSlot } from "@/lib/bankWork";
+import { bankUrgency, bankWork, officeSlots, officesFor, relationshipKind, wasEmailed, type OfficeSlot } from "@/lib/bankWork";
 import { bankHealth, type BankHealth } from "@/lib/bankHealth";
 import { appState } from "@/lib/nightProgress";
 import { columnFor, isBankFirm, placeKey, type Cycle } from "@/lib/processTracker";
@@ -99,6 +101,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
     const rows = buildCoverage({ contacts, tables, targets, coverage: scoped ? coverage : { ...coverage, plan: undefined }, banks, followUp });
     const ratings = coverage.ratings ?? NO_RATINGS;
     const cap = Math.max(1, followUp.livePerBank);
+    const warmOf = warmRule(now);
     const views: BankView[] = [];
     for (const r of rows) {
       if (r.bucket === "hidden" || (scoped && r.notOffered)) continue;
@@ -114,7 +117,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
       const offices = officesFor(r.name, r.desks, DESK_PRESETS, r.specialty?.teams);
       const deskBase = offices.map((o) => ({ office: o.office, team: o.team }));
       const desks = targetDesks(deskBase, coverage.deskPick?.[r.key], coverage.deskFocus, inTaste(taste, r.key) ? { teams: tasteTeams(taste, r.key), offices: tasteOffices(taste, r.key) } : undefined);
-      const tally = bankTally(r.allContacts, desks, cap, (c) => nextAction(c, followUp, banks[bankKey(c.bank, c.region)]), now);
+      const tally = bankTally(r.allContacts, desks, cap, (c) => nextAction(c, followUp, banks[bankKey(c.bank, c.region)]), now, warmOf);
       const slots = officeSlots(r.allContacts, offices, cap, now);
       const set = coverage.processTargets?.[r.key];
       const health = bankHealth(r.allContacts);
@@ -198,4 +201,27 @@ export function setFirmKind(key: string, kind: "bank" | "other" | null) {
     else m[key] = kind;
     return { ...c, firmKind: m };
   });
+}
+
+/** Short words for a desk's warm to-dos (the 9 PM text's relationship labels, same rules as "What to do here"). */
+const WARM_WORDS: Record<string, string> = {
+  [LABELS.thankToday]: "Thank-you (call today)",
+  [LABELS.infoSession]: "Info session thank-you",
+  [LABELS.thankOwed]: "Thank-you owed",
+  [LABELS.replyOwed]: "They wrote back: reply",
+  [LABELS.checkIn]: "Check in",
+  [LABELS.quiet]: "Went quiet: nudge",
+};
+
+function warmRule(now: number): WarmOf {
+  const d = new Date(now);
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const end = new Date(now);
+  end.setHours(23, 59, 59, 999);
+  return (c) => {
+    if (c.status === "ignored") return null;
+    const rel = relationshipItem(c, today, end);
+    const kind = rel && relationshipKind(rel.label);
+    return kind && rel ? { kind, what: WARM_WORDS[rel.label] ?? rel.label } : null;
+  };
 }

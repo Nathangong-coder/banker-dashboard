@@ -27,6 +27,14 @@ export const isLive = (c: Contact) => c.status !== "ignored" && wasEmailed(c) &&
 
 export type TodoKind = "reply" | "thank" | "referral" | "confirm" | "follow_up" | "send" | "check_in" | "move_on" | "email_next" | "find_email" | "find_people" | "wait";
 
+/** A 9 PM text relationship label → the to-do it is (only real thank-yous are "thank"; quiet = a check-in). */
+export function relationshipKind(label: string): "reply" | "thank" | "check_in" | null {
+  if (label === LABELS.replyOwed) return "reply";
+  if (label === LABELS.checkIn || label === LABELS.quiet) return "check_in";
+  if (label === LABELS.thankToday || label === LABELS.thankOwed || label === LABELS.infoSession) return "thank";
+  return null;
+}
+
 export interface BankTodo {
   kind: TodoKind;
   /** "Reply to Jane Doe", "Follow up with Jane, Bob". */
@@ -90,14 +98,7 @@ export function bankWork(args: {
     const rel = relationshipItem(c, today, endOfToday);
     if (rel) {
       // Only real thank-yous are "thank" (owner, 2026-11-22: someone who went quiet showed as "Send a thank-you").
-      const k: TodoKind | null =
-        rel.label === LABELS.replyOwed
-          ? "reply"
-          : rel.label === LABELS.checkIn || rel.label === LABELS.quiet
-            ? "check_in"
-            : rel.label === LABELS.thankToday || rel.label === LABELS.thankOwed || rel.label === LABELS.infoSession
-              ? "thank"
-              : null;
+      const k: TodoKind | null = relationshipKind(rel.label);
       if (!k) continue;
       buckets[k].push(c);
       continue;

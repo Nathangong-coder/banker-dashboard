@@ -665,6 +665,14 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   "Outstanding" list renamed "Waiting on a reply" without them), `whyNotSchedulable`, `handoffDrafts` / `listDraftsAt`
   and `queueSends` (a stale "scheduled" hand-off from follow-up #1 no longer blocks #2). `check:flow` § 8.
 
+- **Per-desk to-dos (owner, 2026-12-14: "see the follow-ups i need to do per-team on the bank page"):**
+  `DeskStats.todo` = replies / thank-yous / check-ins (`deskStats(…, warmOf)`; `useBankViews#warmRule` =
+  `relationshipItem` → `bankWork.ts#relationshipKind`, the same rules as "What to do here" and the 9 PM text) then
+  cold follow-ups due ("Follow-up #2 · 24 days late"); a warm item wins for the same person. DeskDashboard columns:
+  a quiet status line (dot + "Room for 1 · 1/2 waiting · 0 live · 1 emailed", no stat tiles), To do first (Done =
+  `markHandled`, one "Draft & schedule N follow-ups"), two-line rows, each person listed once (Waiting / Live skip
+  anyone on To do or Scheduled), Draft & schedule shows only once someone is ticked ("Pick all").
+
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 
 - **What broke:** the worker sent every page / status of a people run with `askDashboard`, i.e. to the LAST Coverage

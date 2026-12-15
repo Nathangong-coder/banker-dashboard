@@ -131,7 +131,7 @@ function Bank() {
           { label: `Summer ${cycle.cycle}`, value: v.app ? APP_WORD[v.app] : "No application yet" },
           { label: "SA opened", value: <OpenedField bankKey={v.r.key} /> },
           { label: "Emailed", value: v.tally.emailed },
-          { label: "Outstanding", value: `${v.tally.outstanding} of ${v.tally.capacity}${v.tally.live ? ` · ${v.tally.live} live` : ""}` },
+          { label: "Waiting on a reply", value: `${v.tally.outstanding} of ${v.tally.capacity}${v.tally.live ? ` · ${v.tally.live} live` : ""}` },
           { label: "Chats", value: <>{v.health.chats}{v.health.toCheck > 0 && <span className="text-amber"> (+{v.health.toCheck} to confirm)</span>}</> },
           { label: "How it's going", value: v.health.why },
         ]}

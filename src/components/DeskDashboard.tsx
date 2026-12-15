@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { CalendarClock, LayoutGrid, MailPlus, Search, SlidersHorizontal } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
-import { deskChoices, deskId, deskLabel, focusOn, type Desk, type DeskStats } from "@/lib/bankDesks";
+import { deskChoices, deskId, deskLabel, focusOn, type Desk, type DeskStats, type DeskTodo } from "@/lib/bankDesks";
+import { cn } from "@/lib/util";
+import { markHandled } from "./CalendarActions";
 import { askSignIn } from "@/lib/session";
 import { locationMatches } from "@/lib/desks";
 import { pendingSend, sendLabel } from "@/lib/followups";
@@ -17,7 +19,7 @@ import { DeskFocusPicker } from "./DeskFocus";
 import { EditContactButton } from "./EditContact";
 import { OfficeGmailLink } from "./GmailLabelLinks";
 import { ConnectionChip, useConnectionPlans } from "./ConnectionChip";
-import { byConnection, type PlannedConnection } from "@/lib/plannedConnection";
+import { byConnection } from "@/lib/plannedConnection";
 import type { BankView } from "./useBankViews";
 import { Button, Checkbox, Input, Modal, Select, toast } from "./ui";
 import { setFirmTeams, tasteOffices, tasteTeams } from "@/lib/taste";
@@ -106,8 +108,8 @@ export function DeskDashboard({ v }: { v: BankView }) {
         <LayoutGrid className="size-[18px] text-muted" aria-hidden="true" />
         <h2 className="text-[14px] font-semibold text-ink">Desks</h2>
         <span className="num text-[12px] text-muted">
-          {t.emailed} emailed · <b className="font-semibold text-ink">{t.outstanding}/{t.capacity}</b> outstanding · {t.live} live
-          {t.due > 0 && <span className="text-red"> · {t.due} follow-up{t.due === 1 ? "" : "s"} due</span>}
+          <b className="font-semibold text-ink">{t.outstanding}/{t.capacity}</b> waiting · {t.live} live · {t.emailed} emailed
+          {t.todo > 0 && <span className="text-red"> · {t.todo} to do</span>}
           {pick?.length ? " · desks set by you" : ""}
         </span>
         <div className="flex-1" />
@@ -117,7 +119,7 @@ export function DeskDashboard({ v }: { v: BankView }) {
         </Button>
       </header>
       {t.desks.length ? (
-        <div className="grid gap-px border-t border-line bg-line sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(260px,1fr))]">
+        <div className="grid gap-px border-t border-line bg-line sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
           {t.desks.map((d) => (
             <DeskColumn key={deskId(d.desk)} d={d} bank={v.r.name} busy={busy} sel={sel} setSel={setSel} onNew={emailNew} onFollowUp={followUp} onSchedule={(l) => setBatch(l)} onEmails={findEmails} />
           ))}
@@ -169,142 +171,183 @@ function DeskColumn({
     else n.add(id);
     setSel(n);
   };
-  const full = d.open === 0;
+  // Each person once: someone on the to-do list or scheduled isn't repeated under Waiting / Live.
+  const shown = new Set([...d.todo.map((t) => t.c.id), ...d.scheduled.map((c) => c.id)]);
+  const waiting = d.outstanding.filter((c) => !shown.has(c.id));
+  const live = d.live.filter((c) => !shown.has(c.id));
+  const coldDue = d.todo.filter((t) => t.kind === "follow_up").map((t) => t.c);
+  const empty = !d.todo.length && !d.drafted.length && !d.scheduled.length && !d.ready.length && !d.noEmail.length && !waiting.length && !live.length;
+  const state = d.live.length ? { text: "Talking to someone", dot: "bg-green" } : d.open === 0 ? { text: "Full", dot: "bg-green" } : { text: `Room for ${d.open}`, dot: "bg-amber" };
   return (
-    <div className="bg-panel px-4 py-3">
-      <div className="flex items-baseline gap-2">
-        <h3 className="text-[13.5px] font-semibold text-ink">{deskLabel(d.desk)}</h3>
-        <span className={full ? "text-[12px] text-green" : "text-[12px] text-amber"}>{d.live.length ? "talking to someone" : full ? "full" : `room for ${d.open}`}</span>
+    <div className="bg-panel px-5 pt-4 pb-5">
+      <div className="flex items-center gap-2">
+        <h3 className="text-[15px] font-semibold text-ink">{deskLabel(d.desk)}</h3>
         <span className="ml-auto">
           <OfficeGmailLink bank={bank} office={d.desk.office} />
         </span>
       </div>
-      <dl className="num mt-1.5 grid grid-cols-3 gap-2 text-center">
-        <Stat label="outstanding" value={`${d.outstanding.length}/${d.cap}`} title="Emailed, no reply yet, not moved on" />
-        <Stat label="live" value={d.live.length} title="Talking: a chat booked or had, a reply this week, a referral" />
-        <Stat label="emailed" value={d.emailed.length} title="Everyone you've emailed here, ever" />
-      </dl>
+      <div className="num mt-1 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
+        <span className={cn("size-1.5 rounded-full", state.dot)} aria-hidden="true" />
+        <span className="text-ink-2">{state.text}</span>
+        <span aria-hidden="true">·</span>
+        <span title="Emailed, no reply yet, not moved on">
+          <b className="font-semibold text-ink">{d.outstanding.length}/{d.cap}</b> waiting
+        </span>
+        <span aria-hidden="true">·</span>
+        <span title="Talking: a chat booked or had, a reply this week, a referral">
+          <b className="font-semibold text-ink">{d.live.length}</b> live
+        </span>
+        <span aria-hidden="true">·</span>
+        <span title="Everyone you've emailed here, ever">
+          <b className="font-semibold text-ink">{d.emailed.length}</b> emailed
+        </span>
+      </div>
 
-      <Group title="Follow-ups due" list={d.due} tone="red">
-        <Button size="sm" variant="primary" loading={busy === "fu"} disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onFollowUp(d.due)}>
-          Draft &amp; schedule {d.due.length}
-        </Button>
-      </Group>
-      <Group title="Drafted, not scheduled" list={d.drafted} plans={plans}>
-        <Button size="sm" disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onSchedule(d.drafted)}>
-          Schedule {d.drafted.length}
-        </Button>
-      </Group>
-      <ScheduledGroup list={d.scheduled} />
-      {d.ready.length > 0 && (
-        <div className="mt-3">
-          <div className="text-[12px] font-medium text-ink-2">Ready to email · {d.ready.length}</div>
-          <ul className="mt-1 space-y-0.5">
-            {ready.map((c) => (
-              <li key={c.id} className="flex items-center gap-1.5 text-[12.5px]">
-                <Checkbox checked={sel.has(c.id)} onChange={() => toggle(c.id)} label={`Pick ${c.name}`} />
-                <PersonLink c={c} />
-                <span className="truncate text-muted">{c.position}</span>
-                <ConnectionChip plan={plans.get(c.id)} className="ml-auto min-w-0 max-w-[55%] shrink-0" />
-              </li>
+      <div className="mt-5 space-y-5">
+        {d.todo.length > 0 && (
+          <Section title="To do" count={d.todo.length} tone="red">
+            {d.todo.map((t) => (
+              <Row key={t.c.id} c={t.c} sub={<span className={TODO_TONE[t.kind]}>{t.what}</span>} right={t.kind !== "follow_up" && <DoneButton c={t.c} kind={t.kind} />} />
             ))}
-          </ul>
-          <Button size="sm" className="mt-1.5" variant={d.due.length ? "secondary" : "primary"} loading={busy === "new"} disabled={!!busy || !ticked.length} icon={<MailPlus className="size-3.5" />} onClick={() => onNew(ticked)}>
-            {ticked.length ? `Draft & schedule ${ticked.length}` : "Tick who to email"}
-          </Button>
-          {ticked.length > d.open && !d.live.length && <p className="mt-1 text-[11.5px] text-amber">More than the {d.open} open here (your cap is {d.cap} waiting at once).</p>}
-        </div>
-      )}
-      <Group title="Need an email" list={d.noEmail} plans={plans}>
-        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => onEmails(d.noEmail)} title="Look them up with Apollo / Hunter and see what each found">
-          Find emails…
-        </Button>
-      </Group>
-      <Group title="Waiting on a reply" list={d.outstanding.filter((c) => !d.scheduled.includes(c))} />
-      <Group title="Live" list={d.live} tone="green" />
-      {!d.ready.length && !d.noEmail.length && d.open > 0 && (
-        <Link
-          href={`/find?banks=${encodeURIComponent(bank)}&desk=${encodeURIComponent(`${d.desk.office}|${d.desk.team}`)}`}
-          className="mt-3 inline-flex items-center gap-1 text-[12.5px] font-medium text-brass-ink hover:underline"
-        >
-          <Search className="size-3.5" aria-hidden="true" /> Find people for {deskLabel(d.desk)}
-        </Link>
-      )}
+            {coldDue.length > 0 && (
+              <Button size="sm" variant="primary" className="mt-2" loading={busy === "fu"} disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onFollowUp(coldDue)}>
+                Draft &amp; schedule {coldDue.length} follow-up{coldDue.length === 1 ? "" : "s"}
+              </Button>
+            )}
+          </Section>
+        )}
+        {d.drafted.length > 0 && (
+          <Section title="Drafted, not scheduled" count={d.drafted.length}>
+            {d.drafted.map((c) => (
+              <Row key={c.id} c={c} sub={c.position} right={<ConnectionChip plan={plans.get(c.id)} className="min-w-0 max-w-full" />} />
+            ))}
+            <Button size="sm" className="mt-2" disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onSchedule(d.drafted)}>
+              Schedule {d.drafted.length}
+            </Button>
+          </Section>
+        )}
+        {d.scheduled.length > 0 && (
+          <Section title="Scheduled" count={d.scheduled.length} action={<Link href="/outgoing" className="text-[12px] font-medium text-brass-ink hover:underline">Change times</Link>}>
+            {d.scheduled.map((c) => {
+              const p = pendingSend(c);
+              return (
+                <Row
+                  key={c.id}
+                  c={c}
+                  sub={p ? <span title={p.how === "waiting" ? "On “To schedule in Gmail”: the extension (or you) schedules it in Gmail" : undefined}>{c.sentAt ? "Follow-up" : "First email"} · {sendLabel(p.at)} · {HOW[p.how]}</span> : c.position}
+                />
+              );
+            })}
+          </Section>
+        )}
+        {d.ready.length > 0 && (
+          <Section
+            title="Ready to email"
+            count={d.ready.length}
+            action={
+              <button type="button" className="text-[12px] font-medium text-brass-ink hover:underline" onClick={() => setSel(ticked.length === d.ready.length ? new Set([...sel].filter((id) => !d.ready.some((c) => c.id === id))) : new Set([...sel, ...d.ready.map((c) => c.id)]))}>
+                {ticked.length === d.ready.length ? "Clear" : "Pick all"}
+              </button>
+            }
+          >
+            {ready.map((c) => (
+              <Row key={c.id} c={c} sub={c.position} pick={<Checkbox checked={sel.has(c.id)} onChange={() => toggle(c.id)} label={`Pick ${c.name}`} />} right={<ConnectionChip plan={plans.get(c.id)} className="min-w-0 max-w-full" />} />
+            ))}
+            {ticked.length > 0 && (
+              <Button size="sm" className="mt-2" variant={d.todo.length ? "secondary" : "primary"} loading={busy === "new"} disabled={!!busy} icon={<MailPlus className="size-3.5" />} onClick={() => onNew(ticked)}>
+                Draft &amp; schedule {ticked.length}
+              </Button>
+            )}
+            {ticked.length > d.open && !d.live.length && <p className="mt-1.5 text-[12px] text-amber">More than the {d.open} open here (your cap is {d.cap} waiting at once).</p>}
+          </Section>
+        )}
+        {d.noEmail.length > 0 && (
+          <Section title="Need an email" count={d.noEmail.length}>
+            {d.noEmail.map((c) => (
+              <Row key={c.id} c={c} sub={c.position} />
+            ))}
+            <Button size="sm" className="mt-2" disabled={!!busy} onClick={() => onEmails(d.noEmail)} title="Look them up with Apollo / Hunter and see what each found">
+              Find emails…
+            </Button>
+          </Section>
+        )}
+        {waiting.length > 0 && (
+          <Section title="Waiting on a reply" count={waiting.length}>
+            {waiting.map((c) => (
+              <Row key={c.id} c={c} sub={c.position} />
+            ))}
+          </Section>
+        )}
+        {live.length > 0 && (
+          <Section title="Live" count={live.length} tone="green">
+            {live.map((c) => (
+              <Row key={c.id} c={c} sub={c.position} />
+            ))}
+          </Section>
+        )}
+        {empty && <p className="text-[13px] text-muted">Nobody found here yet.</p>}
+        {!d.ready.length && !d.noEmail.length && d.open > 0 && (
+          <Link
+            href={`/find?banks=${encodeURIComponent(bank)}&desk=${encodeURIComponent(`${d.desk.office}|${d.desk.team}`)}`}
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-brass-ink hover:underline"
+          >
+            <Search className="size-3.5" aria-hidden="true" /> Find people for {deskLabel(d.desk)}
+          </Link>
+        )}
+      </div>
     </div>
   );
 }
 
-function Stat({ label, value, title }: { label: string; value: string | number; title: string }) {
+/** Already handled outside what Coverage sees (a text, LinkedIn, an email it missed): settles it (`handledAt`). */
+function DoneButton({ c, kind }: { c: Contact; kind: DeskTodo["kind"] }) {
   return (
-    <div title={title} className="flex flex-col-reverse rounded border border-line px-1 py-1">
-      <dt className="text-[11px] text-muted">{label}</dt>
-      <dd className="text-[16px] font-semibold text-ink">{value}</dd>
-    </div>
+    <button
+      type="button"
+      className="rounded border border-line-2 px-2 py-0.5 text-[12px] text-ink-2 hover:border-brass-strong hover:text-ink"
+      title={`You already ${kind === "check_in" ? "checked in with" : kind === "thank" ? "thanked" : "answered"} ${c.name} (a text, LinkedIn, an email Coverage missed)`}
+      onClick={() => {
+        markHandled(c.id);
+        toast.ok(`${c.name}: marked done.`);
+      }}
+    >
+      Done
+    </button>
   );
 }
 
-function PersonLink({ c }: { c: Contact }) {
-  return (
-    <span className="inline-flex min-w-0 items-center gap-0.5">
-      <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="truncate font-medium text-ink hover:text-brass-ink hover:underline">
-        {c.name}
-      </Link>
-      <EditContactButton id={c.id} name={c.name} />
-    </span>
-  );
-}
-
+const TODO_TONE: Record<DeskTodo["kind"], string> = { reply: "text-red", thank: "text-red", follow_up: "text-amber", check_in: "text-ink-2" };
 const HOW = { coverage: "Coverage sends it", gmail: "in Gmail", waiting: "waiting for Gmail" } as const;
 
-/**
- * Emails already on their way, with their time (owner, 2026-12-04: Thomas Goomer, scheduled on his page, was offered
- * Schedule again here). Change or cancel them on Outgoing; nothing here schedules them twice.
- */
-function ScheduledGroup({ list }: { list: Contact[] }) {
-  if (!list.length) return null;
+function Section({ title, count, tone, action, children }: { title: string; count: number; tone?: "red" | "green"; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="mt-3">
-      <div className="text-[12px] font-medium text-ink-2">Scheduled · {list.length}</div>
-      <ul className="mt-1 space-y-0.5">
-        {list.map((c) => {
-          const p = pendingSend(c);
-          return (
-            <li key={c.id} className="flex items-center gap-1.5 text-[12.5px]">
-              <PersonLink c={c} />
-              {p && (
-                <span className="ml-auto shrink-0 text-muted" title={p.how === "waiting" ? "On “To schedule in Gmail”: the extension (or you) schedules it in Gmail" : undefined}>
-                  {c.sentAt ? "Follow-up" : "First email"} · {sendLabel(p.at)} · {HOW[p.how]}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <Link href="/outgoing" className="mt-1 inline-block text-[12px] font-medium text-brass-ink hover:underline">
-        Change times on Outgoing
-      </Link>
-    </div>
+    <section>
+      <div className="flex items-baseline gap-2">
+        <h4 className={cn("text-[12px] font-semibold", tone === "red" ? "text-red" : tone === "green" ? "text-green" : "text-muted")}>{title}</h4>
+        <span className="num text-[12px] text-muted">{count}</span>
+        {action && <span className="ml-auto">{action}</span>}
+      </div>
+      <ul className="mt-1.5">{children}</ul>
+    </section>
   );
 }
 
-function Group({ title, list, tone, plans, children }: { title: string; list: Contact[]; tone?: "red" | "green"; plans?: Map<string, PlannedConnection>; children?: React.ReactNode }) {
-  if (!list.length) return null;
+/** One person: name (their page) + pencil, a second line (title, what to do, when it goes), optional tick / chip. */
+function Row({ c, sub, pick, right }: { c: Contact; sub?: React.ReactNode; pick?: React.ReactNode; right?: React.ReactNode | false }) {
   return (
-    <div className="mt-3">
-      <div className={tone === "red" ? "text-[12px] font-medium text-red" : tone === "green" ? "text-[12px] font-medium text-green" : "text-[12px] font-medium text-ink-2"}>
-        {title} · {list.length}
+    <li className="flex items-start gap-2 py-1.5">
+      {pick && <span className="pt-0.5">{pick}</span>}
+      <div className="min-w-0 flex-1">
+        <span className="inline-flex max-w-full items-center gap-0.5">
+          <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="truncate text-[13px] font-medium text-ink hover:text-brass-ink hover:underline">
+            {c.name}
+          </Link>
+          <EditContactButton id={c.id} name={c.name} />
+        </span>
+        {sub && <div className="truncate text-[12px] text-muted">{sub}</div>}
       </div>
-      <ul className="mt-1 space-y-0.5">
-        {list.map((c) => (
-          <li key={c.id} className="flex items-center gap-1.5 text-[12.5px]">
-            <PersonLink c={c} />
-            <span className="truncate text-muted">{c.position}</span>
-            {plans && <ConnectionChip plan={plans.get(c.id)} className="ml-auto min-w-0 max-w-[55%] shrink-0" />}
-          </li>
-        ))}
-      </ul>
-      {children && <div className="mt-1.5">{children}</div>}
-    </div>
+      {right && <span className="mt-0.5 min-w-0 max-w-[50%] shrink-0">{right}</span>}
+    </li>
   );
 }
 
