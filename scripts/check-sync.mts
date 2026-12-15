@@ -89,5 +89,11 @@ const labelled = { ...state, settings: { ...state.settings, labels: { state: tru
 const lDocs = toDocs(labelled);
 eq("outreach batches sync in s:settings and round trip", (fromDocs(lDocs) as typeof labelled).settings.labels, labelled.settings.labels);
 
+// Owner's account, 2026-12-15: every push failed with 400 "Unknown data key fr:…" since Find people's search history
+// (findRuns, 12/04) became a synced list: the server's key check was a hand-written prefix list without "fr:".
+const withRuns = toDocs({ ...state, findRuns: [{ id: "928a31a9-f1ea-4a56-ab8f-d57ff2aa1f0d", at: "2026-12-04T00:00:00Z" }], tracking: { messages: [{ id: "t1" }] } });
+const bad = Object.keys(withRuns).filter((k) => !validDocKey(k));
+eq("every synced list's docs (findRuns, tracked messages…) pass the server's key check", bad, []);
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

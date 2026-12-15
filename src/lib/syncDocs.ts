@@ -184,4 +184,7 @@ export function batches(changed: Record<string, string>, removed: string[], max 
 }
 
 /** Doc keys must stay small and printable-ish for Redis hash fields. */
-export const validDocKey = (k: string) => k.length > 0 && k.length <= 600 && /^(c:|aj:|af:|is:|tm:|b:|p:|cm:|o:|s:|bm:|apply$|cov$)/.test(k);
+// Built from LISTS so a new synced list can't be refused by the server (findRuns' "fr:" was missing for 11 days and
+// every push from that browser failed with 400, owner 2026-12-15).
+const DOC_KEY = new RegExp(`^(${[...LISTS.map((l) => l.prefix), "b:", "p:", "cm:", "o:", "s:", "bm:"].join("|")}|apply$|cov$)`);
+export const validDocKey = (k: string) => k.length > 0 && k.length <= 600 && DOC_KEY.test(k);
