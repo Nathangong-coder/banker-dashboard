@@ -119,7 +119,7 @@ export function TrackingDetail({ row, onClose, onOpenContact }: { row: TrackedRo
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <section className="border-b border-line px-5 py-4">
-          <h3 className="mb-2 text-[11px] font-medium tracking-[0.06em] text-muted uppercase">Opens</h3>
+          <h3 className="mb-2 text-[13px] font-semibold text-ink">Opens</h3>
           {hits.length === 0 ? (
             <p className="text-[12.5px] text-muted">{m.sentAt ? "No opens seen yet. Some mail apps block images, so this isn't proof they didn't read it." : "Opens start once it's sent."}</p>
           ) : (
@@ -132,9 +132,12 @@ export function TrackingDetail({ row, onClose, onOpenContact }: { row: TrackedRo
                     <span className="num text-ink" title={`Your time: ${whenMine(hit.at)}`}>
                       {whenIn(hit.at, tz)}
                     </span>
-                    <span title={LABEL[label].hint}>
-                      <Badge tone={LABEL[label].tone}>{LABEL[label].text}</Badge>
-                    </span>
+                    {/* Only what isn't a real open is called out (B-3: no pill on every row). */}
+                    {label !== "person" && (
+                      <span title={LABEL[label].hint} className="text-[12px] text-amber">
+                        {LABEL[label].text} (not counted)
+                      </span>
+                    )}
                     <span className="text-muted">
                       {FAMILY[cl.family]}
                       {cl.device !== "unknown" && ` · ${cl.device}`}
@@ -151,7 +154,7 @@ export function TrackingDetail({ row, onClose, onOpenContact }: { row: TrackedRo
         </section>
 
         <section className="px-5 py-4">
-          <h3 className="mb-2 text-[11px] font-medium tracking-[0.06em] text-muted uppercase">The email</h3>
+          <h3 className="mb-2 text-[13px] font-semibold text-ink">The email</h3>
           {!m.threadId ? (
             <p className="text-[12.5px] text-muted">Coverage doesn&apos;t know this email&apos;s Gmail thread yet. It fills in after the next Gmail sync once it&apos;s sent.</p>
           ) : thread.state === "needs" ? (

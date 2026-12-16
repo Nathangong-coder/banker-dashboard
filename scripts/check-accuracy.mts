@@ -5,7 +5,6 @@
  */
 import { bestOffice, officePatch, ownText } from "../src/lib/officeEvidence";
 import { nextAction } from "../src/lib/followups";
-import { ongoingRows } from "../src/lib/ongoing";
 import { ACTION, bankGmailUrl, bankLabel, draftActions, knownBankLabels, nextApplied, officeGmailUrl, placeLabels, planAppLabels, planDraftLabels, planLabels, stateLabel, wantedLabels, STATE } from "../src/lib/gmailLabels";
 import { batchKind, batchLabel, batchUrl, fillBatch, KEEP_BATCHES, makeBatch, nextBatchNumber, shortBatch, withBatch } from "../src/lib/outreachBatches";
 import type { JobApplication } from "../src/lib/apply";
@@ -51,20 +50,7 @@ const snoozed = nextAction({ ...base, sentAt: iso(26), lastTouchAt: iso(26), sno
 check("snoozed into tomorrow → not due, not late", !snoozed.isDue && !snoozed.lateDays, snoozed);
 check("Gmail Schedule send ahead → scheduled, not due", nextAction({ ...base, sentAt: iso(26), lastTouchAt: iso(26), scheduledAt: new Date(Date.now() + DAY).toISOString() }, fu).kind === "scheduled");
 
-// Ongoing threads.
-const rows = ongoingRows([
-  { ...base, id: "a", name: "Your Move", status: "replied", repliedAt: iso(3), mail: { checkedAt: iso(0), messages: [msg("out", 5), msg("in", 3)] } },
-  { ...base, id: "b", name: "Waiting", status: "replied", repliedAt: iso(6), mail: { checkedAt: iso(0), messages: [msg("out", 8), msg("in", 6), msg("out", 2)] } },
-  { ...base, id: "c", name: "Queued", status: "replied", repliedAt: iso(20), scheduledAt: new Date(Date.now() + DAY).toISOString(), mail: { checkedAt: iso(0), messages: [msg("out", 22), msg("in", 20)] } },
-  { ...base, id: "d", name: "Cold one-way", mail: { checkedAt: iso(0), messages: [msg("out", 10)] } },
-  { ...base, id: "e", name: "Handled", status: "replied", repliedAt: iso(3), handledAt: iso(1), mail: { checkedAt: iso(0), messages: [msg("out", 5), msg("in", 3)] } },
-]);
-const g = (n: string) => rows.find((r) => r.c.name === n)?.group ?? "(none)";
-check("they wrote last → your move", g("Your Move") === "yours", g("Your Move"));
-check("you wrote last → waiting on them", g("Waiting") === "waiting");
-check("something queued → scheduled", g("Queued") === "scheduled");
-check("a one-way cold email isn't an ongoing thread", g("Cold one-way") === "(none)");
-check("marked handled → waiting, not your move", g("Handled") === "waiting");
+// Ongoing threads → Conversations (2026-12-16): scripts/check-threads.mts.
 
 // Gmail labels.
 const rules = { state: true, office: true, auto: false };

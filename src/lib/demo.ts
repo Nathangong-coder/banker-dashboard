@@ -141,5 +141,33 @@ export function demoState() {
     recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
     onboarding: { doneAt: ago(1) },
   };
-  return { contacts, infoSessions, settings, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage() };
+  // Reminders for To-do (2026-12-16): one you added, one Coverage read in an email.
+  const today = new Date().toISOString().slice(0, 10);
+  const maya = contacts.find((c) => c.name === "Maya Okafor");
+  const reminders = {
+    demo_r1: { id: "demo_r1", due: today, note: "Send Aisha my updated resume", contactId: contacts.find((c) => c.name === "Aisha Patel")?.id, bank: "Jefferies", createdAt: ago(2), source: "manual" as const },
+  };
+  if (maya) maya.signals = [{ id: "ai:demo-sig", kind: "promise", at: ago(2), text: "Happy to connect again, reach out next week once our deal closes.", threadId: "dt-maya" } as never];
+  // Email tracking (2026-12-16): a tracked first email to each emailed demo person; about 2 in 3 opened in Gmail.
+  const UA = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
+  const messages = contacts
+    .filter((c) => c.sentAt && c.email)
+    .map((c, i) => {
+      const sent = Date.parse(c.sentAt!);
+      const opens = i % 3 === 2 ? 0 : 1 + (i % 4);
+      return {
+        id: `demo_tm_${i}`,
+        to: [c.email.toLowerCase()],
+        subject: c.mail?.messages?.[0]?.subject ?? "UCLA Student Seeking to Connect",
+        kind: "first" as const,
+        contactId: c.id,
+        createdAt: new Date(sent - 3_600_000).toISOString(),
+        sentAt: c.sentAt,
+        source: "coverage" as const,
+        hits: Array.from({ length: opens }, (_, k) => ({ id: `demo_h_${i}_${k}`, at: new Date(sent + (2 + k * 19 + (i % 5)) * 3_600_000).toISOString(), ua: UA, city: ["New York", "San Francisco", "Los Angeles"][i % 3], country: "US", ipHash: `demo${i}`, net: "google-proxy" as const })),
+        seen: [],
+      };
+    });
+  settings.tracking = { ...(settings.tracking ?? {}), on: true, since: ago(40) } as typeof settings.tracking;
+  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders } };
 }

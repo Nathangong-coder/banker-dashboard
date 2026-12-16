@@ -67,7 +67,7 @@ export const TOURS: Record<TourId, TourDef> = {
     test: "A test email in your Gmail drafts",
     stops: [
       { path: "/outreach", target: "outreach-steps", title: "Outreach home: 4 steps", body: "Find people → find their emails → draft → schedule. Most days you run these four from here in a few clicks." },
-      { path: "/outreach", target: "outreach-board", title: "Banks ranked by who you're missing", body: "Darker = more people missing at that office. Open a bank to see its people, tick who to email, and Draft & schedule." },
+      { path: "/outreach", target: "outreach-board", title: "The banks at that step", body: "Each office shows its seats: filled = emailed, outlined = found, empty = still to find. Open a bank to see its people, tick who to email, and Draft & schedule." },
       { path: "/templates", title: "Your templates", body: "The first email and two follow-ups. Blanks like {{first_name}} are filled per banker; [[AI: …]] lines are written only from facts on their LinkedIn. Edit the wording here any time." },
       { path: "/settings?tab=email&sub=writing", title: "What your emails look like", body: "Your real first email, filled for a made-up banker, in your font and signature. Change either and the preview follows.", task: "emailLook" },
       { title: "AI key", body: "Writes the one personal line per email and reads replies. Required for drafting.", task: "ai", required: true },

@@ -37,10 +37,7 @@ export const NAV: NavCategory[] = [
       { href: "/todo", label: "To-do", icon: ListTodo, hint: "Everything that needs you, cold and warm, by when it's due" },
       { href: "/followups", label: "Cold outreach", icon: IceCube, hint: "Follow up on emails with no reply yet" },
       { href: "/think", label: "Warm follow-ups", icon: Flame, hint: "Replies, thank-yous and check-ins with people you've talked to" },
-      { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Everyone who wrote back, met you or referred you" },
-      { href: "/ongoing", label: "Ongoing threads", icon: MessagesSquare, hint: "Every live conversation, and what's already scheduled to go out" },
-      { href: "/inbox", label: "Clean inbox", icon: Archive, hint: "Sort your Gmail inbox: keep what matters, archive the rest after you check it" },
-      { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text: what's in it, when it updates, where it goes" },
+      { href: "/ongoing", label: "Conversations", icon: MessagesSquare, hint: "Every email thread with a banker, by who owes the next email" },
     ],
   },
   {
@@ -60,8 +57,6 @@ export const NAV: NavCategory[] = [
       { href: "/outreach", label: "Outreach home", icon: Send, hint: "Banks missing people: find, draft and schedule in a few clicks" },
       { href: "/find", label: "Find people", icon: Search, hint: "Pick banks and who qualifies; Coverage searches LinkedIn in your browser" },
       { href: "/drafts", label: "Email drafts", icon: Mail, hint: "Write and send first emails" },
-      { href: "/outgoing", label: "Outgoing", icon: Inbox, hint: "Every email on its way out: drafts, scheduled in Gmail, sent" },
-      { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails" },
     ],
   },
   {
@@ -103,12 +98,26 @@ export const EMAIL_PAGES: NavPage[] = [
 ];
 export const EMAIL_SETTINGS: NavCategory = { label: "Email settings", icon: Mail, pages: EMAIL_PAGES };
 
+/**
+ * Tracking (owner, 2026-12-16: "clean inbox, rolodex and reminders should all be moved under the profile… along with
+ * email tracking [and] outgoing… categorized under a section like analytics or tracking"): look-up and upkeep pages,
+ * not daily work. In the profile menu; on these pages the sidebar lists them.
+ */
+export const TRACKING_PAGES: NavPage[] = [
+  { href: "/outgoing", label: "Outgoing", icon: Inbox, hint: "Every email on its way out: drafts, scheduled in Gmail, sent" },
+  { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails, and when" },
+  { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Everyone who wrote back, met you or referred you" },
+  { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text: what's in it, when it updates, where it goes" },
+  { href: "/inbox", label: "Clean inbox", icon: Archive, hint: "Sort your Gmail inbox: keep what matters, archive the rest" },
+];
+export const TRACKING: NavCategory = { label: "Tracking", icon: MailCheck, pages: TRACKING_PAGES };
+
 /** Every page once, for search and the phone menu. */
-export const ALL_PAGES: NavPage[] = [...NAV.flatMap((c) => c.pages), ...PROFILE_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
+export const ALL_PAGES: NavPage[] = [...NAV.flatMap((c) => c.pages), ...PROFILE_PAGES, ...TRACKING_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
 
 export const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 export const categoryOf = (path: string) =>
-  [...NAV, EMAIL_SETTINGS].find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
+  [...NAV, TRACKING, EMAIL_SETTINGS].find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
 
 
 /**

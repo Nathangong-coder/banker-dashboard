@@ -802,6 +802,34 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   Click-tested 2026-12-16 on 127.0.0.1: three batches in a row (spread, tomorrow 9:00, as soon as possible), Scheduled
   tab grouped 3 / 2 / 4, no sign-in popup. **Not run:** 390 px (window wouldn't resize), the extension on live Gmail.
 
+## Tracking menu, Conversations, To-do dashboard, page revamps (owner, 2026-12-16; `check:threads`, `check:followups`)
+
+- **Nav:** Outgoing, Email tracking, Rolodex, Reminders, Clean inbox left the bar for the profile menu's "Tracking"
+  section (`navData.tsx#TRACKING_PAGES` / `TRACKING`, own sidebar via `categoryOf`, MobileMenu group).
+- **Conversations** (`/ongoing`, under Follow-ups; was "Ongoing threads", which only read per-contact `contact.mail`
+  snapshots and missed most threads): `api/server/threads` (Gmail read scope) searches every bank domain
+  (`offSheet.ts#bankDomains`) for the last year, ≤ 200 threads, metadata only, nothing stored server-side;
+  `lib/bankerThreads.ts` (pure) drops drafts / scheduled / calendar mail, keeps threads with someone at a bank, sorts
+  Your move (oldest first) / Waiting on them / No reply yet; `lib/threadsRun.ts` caches per browser
+  (`coverage:threads:<ns>`, "No reply needed" in `coverage:threadsDone:<ns>`), re-reads after 6 h. `lib/ongoing.ts` is
+  gone. Not run against real Gmail yet (needs the deploy).
+- **To-do** = a dashboard: highlights strip (overdue, today, cold, warm, reminders), Cold outreach card (follow-ups due,
+  draft ahead day 5–6), Warm outreach card (replies owed, thank-yous, check-ins), Reminders & checks (reminders with
+  where they came from: "From Maya's email 12/14: “…”" / "You added this reminder", chats to confirm, referral steps).
+  `todoList.ts#todoBoard` groups items; found reminders name the person ("Reach out to Maya next week").
+- **Email tracking:** one header (status dot + Settings), 4 highlights, Emails / Insights tabs, filter chips, date /
+  scanner filters folded under "Filters", one plain row per email (status · who · which email · sent date in their zone
+  · opens / last open); detail panel without per-open pills. Demo has tracked emails (`demo.ts`).
+- **Outreach home:** tabs First emails / Follow-ups due / Scheduled. First emails = a 4-step strip (find people → find
+  emails → draft → schedule; counts; the furthest step with work is picked) with one action for the step and the banks
+  at that step; offices drawn as seats (filled = emailed, outlined = found, empty = to find).
+- **Email drafts** = L-5 split view: tabs To draft / Drafted here / In Gmail / Everyone, a list with one warning line
+  per person, and the picked person's email on the right (checks, connection, notes, template, hook, inline editor,
+  Put in Gmail / Schedule). Bulk actions in the list toolbar (Write N / Put N in Gmail / Schedule N, ⋯ = pick
+  templates, rewrite, include VP+). The "At this firm" column became "Others at <bank>" under the email.
+- Click-tested 2026-12-16 on the 127.0.0.1 demo, console clean. **Not run:** 390 px (window can't be resized here),
+  Conversations on real Gmail.
+
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 
 - **What broke:** the worker sent every page / status of a people run with `askDashboard`, i.e. to the LAST Coverage

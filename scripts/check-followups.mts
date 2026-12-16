@@ -6,7 +6,7 @@
 import { dayLinks, gmailDraftUrl, gmailSearchUrl, gmailThreadUrl, personQuery } from "../src/lib/gmailLinks";
 import { scheduledRows } from "../src/lib/scheduledRows";
 import { calendarDays, coldBankPeople, coldByBank, coldDueCount, dayKey, warmByBank } from "../src/lib/followupsOverview";
-import { followUpKey, todoGroup, todoItems } from "../src/lib/todoList";
+import { followUpKey, todoBoard, todoGroup, todoItems } from "../src/lib/todoList";
 import { canonBank } from "../src/lib/banks";
 import { todoFor } from "../src/lib/thinkAbout";
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
@@ -176,6 +176,23 @@ check("to-do: a dismissed follow-up is left out", !todoItems([{ ...dueOne, dismi
   const taste = { version: 1 as const, updatedAt: "", offices: [], firms: [{ key: "goldman sachs", name: "Goldman Sachs", teams: [] }] };
   const ord = todoItems([a1, a2], {}, fu, undefined, Date.now(), taste).map((i) => i.c?.id);
   check("to-do: a top-10 bank's item comes first in its group", ord[0] === "g1", ord);
+}
+{
+  // To-do as a dashboard (owner, 2026-12-16: "a dashboard of cold & warm outreach to-do processes… make sure it is
+  // clear what [a] 'to do' reminder is about"): cold (due / draft ahead), warm (replies / thank-yous / check-ins),
+  // and the rest (reminders with where they came from, chats to confirm, referral steps).
+  const soonOne = { ...dueOne, id: "soon", sentAt: ago(5), lastTouchAt: ago(5) };
+  const found = { ...owe, id: "rem", lastReply: { at: ago(3), messageId: "m9", text: "Busy through December, so reach out in January." } };
+  const mine = { r1: { id: "r1", due: new Date().toISOString().slice(0, 10), note: "Send Jane my updated resume", createdAt: ago(1), source: "manual" as const } };
+  const items = todoItems([owe, dueOne, soonOne, found], {}, fu, mine, Date.now() + 40 * DAY);
+  const b = todoBoard(todoItems([owe, dueOne, soonOne], {}, fu, mine));
+  check("board: a follow-up due → cold, due", b.cold.due.some((i) => i.c?.id === "a"), b.cold.due.map((i) => i.c?.id));
+  check("board: day 5 → cold, draft ahead", b.cold.soon.some((i) => i.c?.id === "soon"), b.cold.soon.map((i) => i.c?.id));
+  check("board: a reply owed → warm, replies", b.warm.reply.some((i) => i.c?.id === "o"), b.warm.reply.map((i) => i.c?.id));
+  check("board: your own reminder → reminders, says you added it", b.other.reminders.some((i) => i.source === "You added it"), b.other.reminders);
+  const r = items.find((i) => i.kind === "reminder" && i.c?.id === "rem");
+  check("board: a found reminder says whose email and quotes it", !!r && /email/.test(r.source ?? "") && /reach out in January/.test(r.quote ?? ""), r);
+  check("board: counts", b.counts.cold === b.cold.due.length + b.cold.soon.length && b.counts.warm === b.warm.reply.length + b.warm.thank.length + b.warm.checkIn.length, b.counts);
 }
 check("to-do groups: yesterday → overdue, today → today, in 3 days → this week", todoGroup(ago(1)) === "overdue" && todoGroup(new Date().toISOString()) === "today" && todoGroup(ago(-3)) === "week");
 

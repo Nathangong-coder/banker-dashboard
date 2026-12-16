@@ -29,6 +29,11 @@ export interface TodoItem {
   /** For reminders / chats to confirm: what the row's buttons act on. */
   reminderId?: string;
   chatDay?: string;
+  /** A follow-up not due yet (day 5–6: draft ahead). */
+  soon?: boolean;
+  /** Reminders: where it came from ("You added it", "Maya Okafor's email 12/15") and the sentence it was read from. */
+  source?: string;
+  quote?: string;
 }
 
 const LABEL: Record<"reply" | "thank" | "check_in" | "quiet", string> = { reply: "Reply to", thank: "Thank", check_in: "Check in with", quiet: "Nudge" };
@@ -44,7 +49,7 @@ export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | 
       const k = followUpKey(c, new Date(now));
       // Day 5 = ready to draft, day 6 = due tomorrow (owner, 2026-12-15), listed under This week until due.
       const why = a.isDue ? "No reply since your last email" : a.stage === "warn" ? "No reply yet · due tomorrow" : `No reply yet · ready to draft, due ${new Date(a.due).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" })}`;
-      out.push({ key: `f:${c.id}`, kind: "follow_up", c, title: `${a.label} to ${c.name}`, why, due: a.due.toISOString(), dismissKey: k });
+      out.push({ key: `f:${c.id}`, kind: "follow_up", c, title: `${a.label} to ${c.name}`, why, due: a.due.toISOString(), dismissKey: k, soon: !a.isDue });
     }
     for (const r of chatsToCheck(c, now)) out.push({ key: `c:${c.id}:${r.day}`, kind: "chat", c, title: `Did you talk with ${c.name}?`, why: r.why, due: r.at, chatDay: r.day });
   }
@@ -52,7 +57,13 @@ export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | 
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   for (const r of reminderRows(contacts, reminders)) {
     if (r.done || r.due > day(week)) continue;
-    out.push({ key: `r:${r.id}`, kind: "reminder", c: r.contactId ? byId.get(r.contactId) : undefined, title: r.note, why: r.bank ?? "Reminder", due: `${r.due}T09:00:00`, reminderId: r.id });
+    const c = r.contactId ? byId.get(r.contactId) : undefined;
+    // "their email 12/15" → "Maya's email 12/15"; "your chat notes 11/3" → "Your chat notes 11/3".
+    const first = c?.name.split(" ")[0];
+    const source = !r.found ? "You added it" : first && r.from.startsWith("their ") ? `${first}'s ${r.from.slice(6)}` : r.from.charAt(0).toUpperCase() + r.from.slice(1);
+    // "Reach out next week" → "Reach out to Maya next week": a found reminder names who it's about.
+    const title = r.found && first ? r.note.replace(/^(Reach out|Follow up|Check in)\b/i, (m) => `${m} ${/^check in/i.test(m) ? "with" : "to"} ${first}`) : r.note;
+    out.push({ key: `r:${r.id}`, kind: "reminder", c, title, why: r.bank ?? "Reminder", due: `${r.due}T09:00:00`, reminderId: r.id, source, quote: r.quote });
   }
   for (const r of referralRows(contacts, now)) {
     if (!r.due || Date.parse(r.due) > week) continue;
@@ -78,3 +89,28 @@ export function todoGroup(due: string, now = Date.now()): TodoGroup {
 }
 
 export { followUpKey };
+
+/**
+ * The To-do page as a dashboard (owner, 2026-12-16: "a dashboard of cold & warm outreach to-do processes… more
+ * organized so it's more direct & comprehensive"): cold outreach (follow-ups due, then ones to draft ahead), warm
+ * outreach (replies you owe, thank-yous, check-ins / nudges) and everything else (reminders, chats to confirm,
+ * referral steps). Each list keeps todoItems' order (overdue first, your top 10 first).
+ */
+export function todoBoard(items: TodoItem[]) {
+  const of = (...k: TodoItemKind[]) => items.filter((i) => k.includes(i.kind));
+  const follow = of("follow_up");
+  const board = {
+    cold: { due: follow.filter((i) => !i.soon), soon: follow.filter((i) => i.soon) },
+    warm: { reply: of("reply"), thank: of("thank"), checkIn: of("check_in", "quiet") },
+    other: { reminders: of("reminder"), chats: of("chat"), referrals: of("referral") },
+  };
+  return {
+    ...board,
+    counts: {
+      cold: follow.length,
+      warm: board.warm.reply.length + board.warm.thank.length + board.warm.checkIn.length,
+      other: board.other.reminders.length + board.other.chats.length + board.other.referrals.length,
+    },
+  };
+}
+

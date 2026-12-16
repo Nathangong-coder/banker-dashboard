@@ -4,7 +4,7 @@ import { TrackingStatus } from "@/components/TrackingStatus";
 import { Suspense, useMemo, useState } from "react";
 import Link from "@/components/Link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, CheckCheck, Forward, MailCheck, Search, Settings2 } from "lucide-react";
+import { Forward, MailCheck, Search, Settings2, SlidersHorizontal } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { readingHeatmap } from "@/lib/opens";
 import { dimensionOf, TIME_BUCKETS } from "@/lib/segments";
@@ -24,7 +24,8 @@ import {
 } from "@/lib/trackingView";
 import type { Contact } from "@/lib/types";
 import { cn } from "@/lib/util";
-import { Badge, Card, CardHeader, Checkbox, Empty, Input, Kpi, Menu, PageHeader, Segmented, Select } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, Checkbox, Empty, Input, Kpi, Select } from "@/components/ui";
+import { ObjectHeader, Tabs } from "@/components/crm";
 import { TrackingDetail } from "@/components/TrackingDetail";
 import { ContactModal } from "@/components/ContactModal";
 
@@ -96,134 +97,143 @@ function TrackingInner() {
   const selected = open ? rows.find((r) => r.m.id === open) : undefined;
 
   const setView = (v: View) => router.replace(v === "insights" ? "/tracking?view=insights" : "/tracking");
-  const n = (label: string, x: number) => (
-    <span>
-      {label} <span className="num text-muted">{x}</span>
-    </span>
-  );
+
+  const since = useStore((s) => s.settings.tracking?.since);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtered = !!(from || to || showOther);
 
   return (
-    <div className="space-y-5">
-      <PageHeader
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      <ObjectHeader
+        icon={<MailCheck />}
         title="Email tracking"
-        sub="Which emails were opened, when, and on what, in the recipient's time zone. Scanners, Apple's privacy proxy and your own views aren't counted."
-        right={
+        actions={
           <>
-            <Segmented
-              value={view}
-              onChange={setView}
-              options={[
-                ["emails", "Emails"],
-                ["insights", "Insights"],
-              ]}
-            />
-            <Menu items={[{ label: "Open tracking settings", hint: "Settings → Email → Sending → Track opens", icon: <Settings2 />, onClick: () => router.push("/settings?tab=email&sub=sending") }]} />
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-2">
+              <span className={cn("size-2 rounded-full", on ? "bg-green" : "bg-line-2")} aria-hidden="true" />
+              {on ? `Tracking on${since ? ` since ${new Date(since).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}` : "Tracking off"}
+            </span>
+            <Button icon={<Settings2 className="size-3.5" />} onClick={() => router.push("/settings?tab=email&sub=sending")}>
+              {on ? "Settings" : "Turn on"}
+            </Button>
           </>
         }
       />
 
-      {!on && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-line bg-panel px-4 py-2.5 text-[13px] text-ink-2">
-          <MailCheck className="size-4 shrink-0 text-brass" />
-          {tracking.messages.length ? "Open tracking is off: new emails go out without it (emails already tracked keep reporting)." : "Open tracking is off. Turn it on to see who opens your emails."}
-          <Link href="/settings?tab=email&sub=sending" className="font-medium text-navy hover:underline">
-            Turn it on
-          </Link>
-        </div>
-      )}
+      <div className="kpi-strip !mb-0">
+        <Kpi label="Tracked emails sent" value={kpis.sent} sub={rows.length - kpis.sent ? `${rows.length - kpis.sent} not sent yet` : undefined} />
+        <Kpi label="Opened" value={kpis.opened} sub={kpis.sent ? `at least ${pct(kpis.share)}` : undefined} />
+        <Kpi label="Replied" value={kpis.replied} sub={kpis.sent ? pct(kpis.replied / kpis.sent) : undefined} tone={kpis.replied ? "good" : undefined} />
+        <Kpi label="Time to first open" value={durationLabel(kpis.medianToOpen)} sub="median" />
+      </div>
 
+      <Card className="overflow-visible">
+        <div className="flex flex-wrap items-end gap-x-4 border-b border-line px-4 pt-1">
+          <Tabs className="border-b-0" value={view} onChange={setView} tabs={[{ id: "emails", label: "Emails", count: rows.length }, { id: "insights", label: "Insights" }]} />
+          {view === "emails" && (
+            <div className="ml-auto flex flex-wrap items-center gap-2 pb-2">
+              <label className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, subject, address" className="h-8 w-52 pl-8" aria-label="Search tracked emails" />
+              </label>
+              <Select className="h-8 w-40" value={firm} onChange={(e) => setFirm(e.target.value)} aria-label="Firm">
+                <option value="">All firms</option>
+                {firms.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </Select>
+              <Button size="sm" variant={filtered ? "brass" : "secondary"} icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setFiltersOpen((v) => !v)} aria-expanded={filtersOpen}>
+                Filters{filtered ? " (on)" : ""}
+              </Button>
+            </div>
+          )}
+        </div>
+        {view === "emails" && filtersOpen && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-line bg-subtle px-4 py-2 text-[12.5px] text-ink-2">
+            <label className="flex items-center gap-1.5">
+              Sent from <Input type="date" className="h-8 w-auto" value={from} onChange={(e) => setFrom(e.target.value)} />
+            </label>
+            <label className="flex items-center gap-1.5">
+              to <Input type="date" className="h-8 w-auto" value={to} onChange={(e) => setTo(e.target.value)} />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <Checkbox checked={showOther} onChange={setShowOther} label="Also count scanners and your own views" /> Also count scanners and your own views
+            </label>
+            {filtered && (
+              <button type="button" className="font-medium text-brass-ink hover:underline" onClick={() => (setFrom(""), setTo(""), setShowOther(false))}>
+                Clear
+              </button>
+            )}
+          </div>
+        )}
+        {!on && (
+          <p className="flex flex-wrap items-center gap-x-2 border-b border-line px-4 py-2 text-[12.5px] text-ink-2">
+            {tracking.messages.length ? "Tracking is off: new emails go out without it. Emails already tracked keep reporting." : "Turn on tracking to see who opens the emails Coverage puts in Gmail."}
+            <Link href="/settings?tab=email&sub=sending" className="font-medium text-brass-ink hover:underline">
+              Turn it on
+            </Link>
+          </p>
+        )}
+        {view === "insights" ? (
+          <div className="p-3">
+            <Insights rows={rows} />
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-x-1 border-b border-line px-3 py-1.5">
+              {(
+                [
+                  ["all", "All", base.length],
+                  ["opened", "Opened", counts.opened],
+                  ["not", "Not opened", counts.not],
+                  ["replied", "Replied", counts.replied],
+                  ["forwarded", "Possibly forwarded", counts.forwarded],
+                ] as [Filter, string, number][]
+              ).map(([id, label, n]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFilter(id)}
+                  aria-pressed={filter === id}
+                  className={cn("rounded px-2.5 py-1 text-[12.5px]", filter === id ? "bg-brass-soft font-semibold text-brass-ink" : "text-ink-2 hover:bg-hover")}
+                >
+                  {label} <span className="num font-normal text-muted">{n}</span>
+                </button>
+              ))}
+            </div>
+            <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start", selected && "xl:grid-cols-[minmax(0,1fr)_420px]")}>
+              {shown.length === 0 ? (
+                <Empty icon={<MailCheck className="size-6" />} title={rows.length ? "No emails match" : "No tracked emails yet"}>
+                  {rows.length ? "Try another filter." : on ? "Emails Coverage puts in Gmail from now on carry an invisible image; opens show up here." : "Turn on tracking in Settings → Email → Sending."}
+                </Empty>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {shown.map((r) => (
+                    <EmailRow key={r.m.id} r={r} showOther={showOther} selected={r.m.id === open} onOpen={() => setOpen(r.m.id === open ? null : r.m.id)} />
+                  ))}
+                </ul>
+              )}
+              {selected && (
+                <>
+                  <div className="fixed inset-0 z-40 bg-ink/25 xl:hidden" onClick={() => setOpen(null)} />
+                  <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[460px] flex-col overflow-hidden bg-panel shadow-2xl xl:sticky xl:top-[100px] xl:z-auto xl:max-h-[calc(100vh-7rem)] xl:w-auto xl:max-w-none xl:border-l xl:border-line xl:shadow-none">
+                    <TrackingDetail row={selected} onClose={() => setOpen(null)} onOpenContact={selected.c ? () => setContact(selected.c!) : undefined} />
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </Card>
       {on && (
         <details className="rounded-lg border border-line bg-panel px-4 py-2.5">
-          <summary className="cursor-pointer select-none text-[13px] font-medium text-ink">Is it working? Status, what&apos;s covered, and a test</summary>
+          <summary className="cursor-pointer text-[13px] font-medium text-ink select-none">Is tracking working? Status, what&apos;s covered, and a test email</summary>
           <div className="mt-2">
             <TrackingStatus compact />
           </div>
         </details>
-      )}
-
-      <div className="kpi-strip">
-        <Kpi label="Tracked emails sent" value={kpis.sent} sub={`${rows.length - kpis.sent} not sent yet`} />
-        <Kpi label="Opened at least once" value={kpis.opened} ring={kpis.share} sub={kpis.sent ? `at least ${pct(kpis.share)}` : "nothing sent yet"} />
-        <Kpi label="Replied" value={kpis.replied} sub={kpis.sent ? `${pct(kpis.replied / kpis.sent)} of tracked` : "–"} tone={kpis.replied ? "good" : undefined} />
-        <Kpi label="Median time to first open" value={durationLabel(kpis.medianToOpen)} sub="after it was sent" />
-        <Kpi label="Possibly forwarded" value={kpis.forwarded} sub="opened in a second place" />
-      </div>
-
-      {view === "insights" ? (
-        <Insights rows={rows} />
-      ) : (
-        <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start gap-4", selected && "xl:grid-cols-[minmax(0,1fr)_440px]")}>
-          <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-              <Segmented
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  ["all", n("All", base.length)],
-                  ["opened", n("Opened", counts.opened)],
-                  ["not", n("Not opened", counts.not)],
-                  ["replied", n("Replied", counts.replied)],
-                  ["forwarded", n("Possibly forwarded", counts.forwarded)],
-                ]}
-              />
-              <div className="ml-auto flex w-full flex-wrap items-center gap-2 lg:w-auto">
-                <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-line-2 bg-panel px-2.5 text-[13px] text-muted sm:w-52">
-                  <Search className="size-3.5 shrink-0" />
-                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, subject, address…" className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted" aria-label="Search tracked emails" />
-                </label>
-                <Select className="h-8" value={firm} onChange={(e) => setFirm(e.target.value)} aria-label="Firm">
-                  <option value="">All firms</option>
-                  {firms.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </Select>
-                <Input type="date" className="h-8 w-auto" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Sent from" title="Sent from" />
-                <Input type="date" className="h-8 w-auto" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Sent until" title="Sent until" />
-                <label className="flex items-center gap-1.5 text-[12.5px] text-ink-2">
-                  <Checkbox checked={showOther} onChange={setShowOther} label="Show scanner and your own views" />
-                  Show scanner / your own views
-                </label>
-              </div>
-            </div>
-            {shown.length === 0 ? (
-              <Empty icon={<MailCheck className="size-6" />} title={rows.length ? "No emails match" : "No tracked emails yet"}>
-                {rows.length ? "Try another filter." : on ? "Emails Coverage makes from now on carry an invisible image, and opens show up here." : "Turn on open tracking in Settings → Email → Sending."}
-              </Empty>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[980px] text-[13px]">
-                  <thead>
-                    <tr className="border-b border-line bg-subtle text-left text-[11px] font-medium tracking-[0.06em] text-muted uppercase">
-                      <th className="px-4 py-2.5 font-medium">Recipient</th>
-                      <th className="px-3 py-2.5 font-medium">Email</th>
-                      <th className="px-3 py-2.5 font-medium">Sent</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Opens</th>
-                      <th className="px-3 py-2.5 font-medium">First / last open</th>
-                      <th className="px-3 py-2.5 font-medium">Last seen on</th>
-                      <th className="px-3 py-2.5 font-medium">Flags</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((r) => (
-                      <EmailRow key={r.m.id} r={r} showOther={showOther} selected={r.m.id === open} onOpen={() => setOpen(r.m.id === open ? null : r.m.id)} onContact={() => r.c && setContact(r.c)} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-
-          {selected && (
-            <>
-              <div className="fixed inset-0 z-40 bg-ink/25 xl:hidden" onClick={() => setOpen(null)} />
-              <Card className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[460px] flex-col overflow-hidden rounded-none border-y-0 border-r-0 shadow-2xl xl:sticky xl:top-[4.5rem] xl:z-auto xl:max-h-[calc(100vh-6rem)] xl:w-auto xl:max-w-none xl:rounded-xl xl:border xl:shadow-none">
-                <TrackingDetail row={selected} onClose={() => setOpen(null)} onOpenContact={selected.c ? () => setContact(selected.c!) : undefined} />
-              </Card>
-            </>
-          )}
-        </div>
       )}
 
       <ContactModal contact={contact} onClose={() => setContact(null)} />
@@ -231,83 +241,78 @@ function TrackingInner() {
   );
 }
 
-function EmailRow({ r, showOther, selected, onOpen, onContact }: { r: TrackedRow; showOther: boolean; selected: boolean; onOpen: () => void; onContact: () => void }) {
+const ago = (iso: string) => {
+  const min = (Date.now() - Date.parse(iso)) / 60_000;
+  if (min < 60) return `${Math.max(1, Math.round(min))} min ago`;
+  const h = min / 60;
+  if (h < 24) return `${Math.round(h)} h ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+};
+
+/** "Dec 13, 10:40 AM PT" in their zone (the weekday alone was ambiguous past a week). */
+function sentDay(iso: string, tz: string) {
+  const d = new Date(iso);
+  try {
+    return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz })}, ${whenIn(iso, tz).replace(/^\w{3} /, "")}`;
+  } catch {
+    return whenIn(iso, tz);
+  }
+}
+
+/** One email: status · who and which email · when it went (their time) · opens and when / where last. */
+function EmailRow({ r, showOther, selected, onOpen }: { r: TrackedRow; showOther: boolean; selected: boolean; onOpen: () => void }) {
   const { m, c, s } = r;
   const tz = tzFor(c);
   const who = c?.name ?? (m.to[0] || "Unknown recipient");
+  const status = !m.sentAt ? { label: "Not sent yet", dot: "bg-line-2", text: "text-muted" } : r.replied ? { label: "Replied", dot: "bg-blue", text: "text-blue" } : s.opens ? { label: "Opened", dot: "bg-green", text: "text-green" } : { label: "Not opened", dot: "bg-line-2", text: "text-muted" };
   return (
-    <tr onClick={onOpen} className={cn("group cursor-pointer border-b border-line last:border-b-0", selected ? "bg-brass-soft/50" : "hover:bg-subtle")}>
-      <td className="px-4 py-2.5">
-        <div className="max-w-[220px] min-w-0">
-          {c ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onContact();
-              }}
-              className="block max-w-full truncate font-medium text-ink hover:underline"
-            >
-              {who}
-            </button>
-          ) : (
-            <div className="truncate font-medium text-ink" title={m.to.join(", ")}>
-              {who}
-            </div>
-          )}
-          <div className="truncate text-[12px] text-muted">{c ? r.firm : [r.firm, "Not in tracker"].filter(Boolean).join(" · ")}</div>
-        </div>
-      </td>
-      <td className="px-3 py-2.5">
-        <div className="max-w-[260px] min-w-0">
-          <div className="text-[12px] text-muted">{kindLabel(m)}</div>
-          <div className="truncate text-ink" title={m.subject}>
-            {m.subject || "(no subject)"}
-          </div>
-        </div>
-      </td>
-      <td className="px-3 py-2.5 whitespace-nowrap">
-        {m.sentAt ? (
-          <span className="inline-flex items-center gap-1.5" title={`Your time: ${whenMine(m.sentAt)}`}>
-            {s.opens ? <CheckCheck className="size-4 text-green" aria-label="Opened" /> : <Check className="size-4 text-muted" aria-label="Sent" />}
-            <span className="num text-[12.5px] text-ink-2">{whenIn(m.sentAt, tz)}</span>
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-expanded={selected}
+        className={cn("grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-4 py-2.5 text-left md:grid-cols-[7rem_minmax(0,1fr)_9rem_12rem]", selected ? "bg-brass-soft" : "hover:bg-subtle")}
+      >
+        <span className={cn("inline-flex items-center gap-1.5 text-[12px] font-medium max-md:order-3", status.text)}>
+          <span className={cn("size-2 shrink-0 rounded-full", status.dot)} aria-hidden="true" />
+          {status.label}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[13px] font-semibold text-ink">
+            {who}
+            <span className="font-normal text-muted"> · {c ? r.firm : [r.firm, "not in your tracker"].filter(Boolean).join(" · ")}</span>
           </span>
-        ) : (
-          <Badge>Not sent yet</Badge>
-        )}
-      </td>
-      <td className="num px-3 py-2.5 text-right whitespace-nowrap text-ink">
-        {s.opens || <span className="text-muted">0</span>}
-        {showOther && r.other > 0 && <span className="ml-1 text-[11.5px] text-muted">+{r.other} other</span>}
-      </td>
-      <td className="px-3 py-2.5 text-[12.5px] whitespace-nowrap text-ink-2">
-        {s.firstAt ? (
-          <>
-            <div title={`Your time: ${whenMine(s.firstAt)}`}>{whenIn(s.firstAt, tz)}</div>
-            {s.lastAt && s.lastAt !== s.firstAt && (
-              <div className="text-muted" title={`Your time: ${whenMine(s.lastAt)}`}>
-                {whenIn(s.lastAt, tz)}
-              </div>
-            )}
-          </>
-        ) : (
-          <span className="text-muted">–</span>
-        )}
-      </td>
-      <td className="px-3 py-2.5 text-[12.5px] whitespace-nowrap text-ink-2">
-        {s.lastClient ? [FAMILY[s.lastClient] ?? s.lastClient, s.lastCity].filter(Boolean).join(" · ") : <span className="text-muted">–</span>}
-      </td>
-      <td className="px-3 py-2.5">
-        <div className="flex flex-wrap gap-1">
-          {s.forwarded && (
-            <Badge tone="amber">
-              <Forward className="size-3" /> Forwarded?
-            </Badge>
+          <span className="block truncate text-[12px] text-muted">
+            {kindLabel(m)} · {m.subject || "(no subject)"}
+          </span>
+        </span>
+        <span className="num text-[12px] text-ink-2 max-md:hidden" title={m.sentAt ? `Your time: ${whenMine(m.sentAt)}` : undefined}>
+          {m.sentAt ? `Sent ${sentDay(m.sentAt, tz)}` : "—"}
+        </span>
+        <span className="text-right max-md:order-4">
+          {s.opens ? (
+            <>
+              <span className="num block text-[12.5px] font-medium text-ink">
+                {s.opens} open{s.opens === 1 ? "" : "s"}
+                {showOther && r.other > 0 && <span className="font-normal text-muted"> +{r.other} other</span>}
+                {s.forwarded && (
+                  <span className="ml-1.5 inline-flex items-center gap-0.5 font-normal text-amber" title="Opened in a second place: maybe forwarded">
+                    <Forward className="size-3" aria-hidden="true" /> forwarded?
+                  </span>
+                )}
+              </span>
+              <span className="block truncate text-[11.5px] text-muted" title={s.lastAt ? `Your time: ${whenMine(s.lastAt)}` : undefined}>
+                last {s.lastAt ? ago(s.lastAt) : ""}
+                {s.lastClient ? ` · ${[FAMILY[s.lastClient] ?? s.lastClient, s.lastCity].filter(Boolean).join(", ")}` : ""}
+              </span>
+            </>
+          ) : (
+            <span className="text-[12px] text-muted">{m.sentAt ? "No opens seen" : ""}</span>
           )}
-          {r.replied && <Badge tone="blue">Replied</Badge>}
-        </div>
-      </td>
-    </tr>
+        </span>
+      </button>
+    </li>
   );
 }
 
@@ -398,7 +403,7 @@ function RateTable({ list }: { list: RateRow[] }) {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[420px] text-[13px]">
         <thead>
-          <tr className="border-b border-line bg-subtle text-left text-[11px] font-medium tracking-[0.06em] text-muted uppercase">
+          <tr className="border-b border-line bg-subtle text-left text-[12px] font-semibold text-muted">
             <th className="px-4 py-2.5 font-medium">Group</th>
             <th className="px-3 py-2.5 font-medium">Opened</th>
             <th className="px-3 py-2.5 text-right font-medium">Sent</th>
