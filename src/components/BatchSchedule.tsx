@@ -7,6 +7,7 @@ import { notBeforeOf, sendableDraft } from "@/lib/serverSync";
 import { isoDayIn, planBatch, windowOf, daysLabel, type BatchOptions, type BatchPlan } from "@/lib/sendWindow";
 import { scheduleAtTimes, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
 import { BATCH_SIZE, fillBatch, shortBatch, shortBatchText } from "@/lib/outreachBatches";
+import { NameWarning } from "./NameWarning";
 import { tzLabel } from "@/lib/availability";
 import type { Contact } from "@/lib/types";
 import { Button, Checkbox, Field, Input, Select, toast } from "./ui";
@@ -247,6 +248,7 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
                   <X className="size-3.5" />
                 </button>
                 {(p.warn || p.note) && <span className={`w-full text-[11.5px] ${p.warn ? "text-amber" : "text-muted"}`}>{p.warn ? `⚠ ${p.warn}` : p.note}</span>}
+                <NameWarning c={c} compact className="w-full" />
               </li>
             );
           })}

@@ -37,6 +37,7 @@ import type { TargetBank } from "./banks";
 import type { CoverageSettings } from "./coverage";
 import { EMPTY_OPS, type SheetOps } from "./sheetOps";
 import { readOfficeMap, setOfficeMap, setOfficeOverrides } from "./offices";
+import { setWarmAlerts } from "./thinkAbout";
 import { signOffFor, templateSignOff } from "./emailFormat";
 import { withSheetChat } from "./conversations";
 
@@ -826,7 +827,10 @@ useStore.subscribe((s, prev) => {
   if (s.snapshots !== prev.snapshots || s.patches !== prev.patches) setOfficeMap(readOfficeMap(applyPatches(s.snapshots, s.patches)));
   // Your office corrections (Corrections page) win over the sheet and the built-in lists.
   if (s.coverage.officeFacts !== prev.coverage.officeFacts) setOfficeOverrides(s.coverage.officeFacts);
+  // Warm reminders for everyone or only the people you pick (lib/thinkAbout.ts).
+  if (s.settings.warmAlerts !== prev.settings.warmAlerts) setWarmAlerts(s.settings.warmAlerts);
 });
+setWarmAlerts(useStore.getState().settings.warmAlerts);
 
 function deepMerge(base: object, over: object): object {
   const out: Record<string, unknown> = { ...base };

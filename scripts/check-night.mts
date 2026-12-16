@@ -13,7 +13,7 @@ import { appState } from "../src/lib/nightProgress";
 import { isBankFirm } from "../src/lib/processTracker";
 import { canonBank } from "../src/lib/banks";
 import { nightPlan, relationshipItem } from "../src/lib/reminders";
-import { laterDate, laterMentions, reminderRows, dueReminders, standing, todoFor, todoRows, referrers, isAckOnly, type Triage } from "../src/lib/thinkAbout";
+import { laterDate, laterMentions, reminderRows, dueReminders, standing, todoFor, todoRows, referrers, isAckOnly, setWarmAlerts, warmAlertOn, type Triage } from "../src/lib/thinkAbout";
 import { addressIsPerson } from "../src/lib/nameMatch";
 import { buildLedger, otherPersonOnAddress } from "../src/lib/mailLedger";
 import type { MailMsg } from "../src/lib/replyTracking";
@@ -176,6 +176,21 @@ check("referral from an analyst → 88+", (hb([{ status: "done", position: "Anal
   check("chat with no email reply, thanked 10 days ago → check-in on Warm follow-ups", row?.kind === "check_in" && Date.parse(row.due) <= now, row && { kind: row.kind, due: row.due });
   check("…and Everyone explains it", standing(rohan, now).engaged && standing(rohan, now).listed, standing(rohan, now));
   check("status Done says why it's off the list", /Done/.test(standing({ ...rohan, status: "done" }, now).text));
+}
+
+// Warm reminders only for the people you pick (owner, 2026-12-16: "rohan desai, luke sommer are good; else is chill").
+{
+  const now = Date.now();
+  const callAt = new Date(now - 11 * 86_400_000).toISOString();
+  const warm: Contact = { ...base, id: "w1", name: "Other Person", bank: "BMO", email: "other.person@bmo.com", status: "call_scheduled", sentAt: undefined, call: { at: callAt, eventId: "evW", link: "", invited: false }, chatEvidence: [{ at: callAt, source: "calendar", ref: "evW" }], lastEmailedAt: new Date(now - 10 * 86_400_000).toISOString() };
+  check("everyone (default): a warm to-do shows", !todoFor(warm, now)?.hidden);
+  setWarmAlerts("picked");
+  const quiet = todoFor(warm, now);
+  check("only picked: someone not picked is quiet (kept on the page, off the text and To-do)", quiet?.hidden?.reason === "quiet", quiet?.hidden);
+  check("…and the 9 PM text leaves them out", relationshipItem(warm, new Date(now).toLocaleDateString("en-CA"), new Date(now + 2 * 86_400_000)) === null);
+  check("…someone you turned on (Rohan) still shows", !todoFor({ ...warm, warmAlert: "on" }, now)?.hidden && warmAlertOn({ warmAlert: "on" }));
+  setWarmAlerts("everyone");
+  check("everyone: someone you turned off is quiet", todoFor({ ...warm, warmAlert: "off" }, now)?.hidden?.reason === "quiet");
 }
 
 // Reconciling calendar + email (owner, 2026-11-22: "UBS with Joe Romagnoli is only 1 — idk how you found 3").

@@ -3,7 +3,7 @@
  * will be important later)"): everyone who wrote back, met you or referred you, strongest tie first.
  *   npm run check:rolodex
  */
-import { filterRolodex, rolodex, rolodexCsv } from "../src/lib/rolodex";
+import { filterRolodex, rolodex, rolodexCsv, rolodexLeftOut } from "../src/lib/rolodex";
 import type { Contact } from "../src/lib/types";
 
 let failed = 0;
@@ -60,6 +60,28 @@ check("a referral counts as contact (last contact = the referral day)", ref.last
 const booked = rolodex([p("booked", { status: "call_scheduled", repliedAt: "2026-11-30T17:00:00Z", call: { at: "2026-12-17T20:00:00Z", eventId: "e", link: "", invited: true } as never })], now)[0];
 check("a call still ahead: listed as replied, with the call", booked?.tie === "replied" && booked.callAhead?.startsWith("2026-12-17") === true, booked);
 check("their reply date counts as contact when the conversation wasn't read", booked?.lastContact?.startsWith("2026-11-30") === true, booked?.lastContact);
+
+// Round 2 (owner, 2026-12-16): careers inboxes and interview coordinators out; people who passed your resume along =
+// "Referred you"; your own marks win.
+const msg = (dir: "in" | "out", subject: string, snippet: string, at = "2026-12-09T17:00:00Z") => ({ id: subject + dir + at, threadId: "t", at, dir, subject, snippet });
+const r2 = rolodex([
+  p("ftpcareers", { name: "Ftpcareers", firstName: "Ftpcareers", lastName: "", email: "ftpcareers@ftpartners.com", status: "replied", repliedAt: "2026-12-15T17:00:00Z" }),
+  p("campus", { name: "Campusrecruitingcoordinator", email: "campusrecruitingcoordinator@ftpartners.com", status: "replied", repliedAt: "2026-12-15T17:00:00Z" }),
+  p("falk", { name: "Lauren Falk", bank: "Mizuho", email: "lauren.falk@mizuhogroup.com", status: "replied", repliedAt: "2026-12-01T17:00:00Z", mail: { checkedAt: "x", messages: [msg("in", "2028 Technology First Round Interview- San Francisco Office", "Hello, please confirm your availability"), msg("out", "Re: Interview Confirmation", "Thanks for confirming. Yes, this time works"), msg("in", "2028 San Francisco Second Round Interview", "Hope this email finds you well")] } }),
+  p("mary", { name: "Mary Bryan", bank: "Morgan Stanley", status: "replied", lastHeardAt: "2026-12-09T17:00:00Z", mail: { checkedAt: "x", messages: [msg("in", "RE: Fellow CFA Member Seeking to Connect", "Thank you for reaching out! I got your message via Chelsea"), msg("out", "Re: Fellow CFA Member Seeking to Connect", "Thank you for reaching out & for logging my resume; I really appreciate it.")] } }),
+  p("chelsea", { name: "Chelsea Nacker", bank: "Morgan Stanley", status: "replied", repliedAt: "2026-12-09T17:00:00Z", mail: { checkedAt: "x", messages: [msg("out", "Re: Fellow CFA Member Seeking to Connect", "Thank you so much for forwarding my resume to the recruiting team.")] } }),
+  p("emma", { name: "Emma Torry", bank: "Piper Sandler", status: "replied", repliedAt: "2026-10-27T17:00:00Z", rolodex: "referred" }),
+  p("hidden", { status: "replied", repliedAt: "2026-11-03T17:00:00Z", rolodex: "hide" }),
+  p("keptrecruiter", { name: "Lauren Kept", email: "lauren.kept@mizuhogroup.com", status: "replied", rolodex: "show", mail: { checkedAt: "x", messages: [msg("in", "Interview Confirmation", "Your interview is confirmed")] } }),
+], now);
+const t2 = Object.fromEntries(r2.map((e) => [e.c.id, e.tie]));
+check("careers / recruiting inboxes are left out", !t2.ftpcareers && !t2.campus, t2);
+check("an interview coordinator (only interview-scheduling emails) is left out", !t2.falk, t2);
+check("passing your resume along = Referred you (Mary: logged it; Chelsea: forwarded it)", t2.mary === "referred" && t2.chelsea === "referred", t2);
+check("your own mark: Referred you (Emma Torry), hidden, or kept despite the rules", t2.emma === "referred" && !t2.hidden && t2.keptrecruiter === "replied", t2);
+const left = rolodexLeftOut([p("falk2", { name: "Lauren Falk", email: "lauren.falk@mizuhogroup.com", status: "replied", mail: { checkedAt: "x", messages: [msg("in", "Interview Confirmation", "confirmed")] } }), p("hid", { status: "replied", rolodex: "hide" })], now);
+check("left out are listed with why (so you can put them back)", left.map((x) => x.why).join("|") === "Interview scheduling only|Removed by you", left);
+check("the referral evidence is shown as the note", r2.find((e) => e.c.id === "chelsea")?.note?.includes("forwarding my resume") === true, r2.find((e) => e.c.id === "chelsea")?.note);
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");
 if (failed) process.exit(1);

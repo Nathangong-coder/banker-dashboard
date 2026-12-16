@@ -9,7 +9,7 @@ import { DEFAULT_TEAMS } from "@/lib/locationTeam";
 import { STATUS_LABEL, type Contact } from "@/lib/types";
 import { ALL_VIEW, GRID_OFFICES, LEVEL_LABEL, gridCell, teamSourceLabel, viewOffices, viewSummary, viewsOf, type CoverageView, type GridCell } from "@/lib/coverageGrid";
 import { officeSourceLabel } from "@/lib/officeEvidence";
-import { bankTypeOf, groupByType, type BankType } from "@/lib/bankTypes";
+import { groupByType, laneOf, type LaneType as BankType } from "@/lib/bankTypes";
 import { IconToggleGroup, MenuRow, NeutralButton, ObjectHeader, ViewSwitcher } from "./crm";
 import { toast } from "./ui";
 import type { BankView } from "./useBankViews";
@@ -89,7 +89,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
     return onlyGuessed ? out.filter(({ cells }) => cells.some((c) => c.guessed.length)) : out;
   }, [views, view, offices, q, onlyGuessed]);
 
-  const groups = useMemo(() => groupByType(rows, ({ v }) => bankTypeOf(v.r, { tierOf, firmKind })), [rows, tierOf, firmKind]);
+  const groups = useMemo(() => groupByType(rows, ({ v }) => laneOf(v.r, { tierOf, firmKind }, v.column.id)), [rows, tierOf, firmKind]);
   const rankOf = new Map(rows.map((r, i) => [r.v.r.key, i + 1]));
   const guessedCount = new Set(rows.flatMap(({ cells }) => cells.flatMap((c) => c.guessed.map((p) => p.id)))).size;
   const officeSum = offices.map((o, i) => {

@@ -15,7 +15,7 @@ import { BANK_STAGES, bankStage, bankUrgency, bankWork } from "../src/lib/bankWo
 
 /* ---------------- bank types (owner, 2026-12-13: Process lanes, Bank coverage groups); no workbook needed ---------------- */
 {
-  const { BANK_TYPES, bankTypeOf, groupByType, laneSummary } = await import("../src/lib/bankTypes");
+  const { BANK_TYPES, bankTypeOf, groupByType, laneSummary, laneOf, inProcess } = await import("../src/lib/bankTypes");
   const { STARTER_TARGETS, canonBank } = await import("../src/lib/banks");
   const gs = canonBank("Goldman Sachs");
   let bad = 0;
@@ -41,6 +41,14 @@ import { BANK_STAGES, bankStage, bankUrgency, bankWork } from "../src/lib/bankWo
     { color: "b", step: "Networking" },
   ]);
   ok("lane summary counts colors and steps", JSON.stringify(s) === JSON.stringify({ byColor: [{ color: "a", n: 2 }, { color: "b", n: 1 }], byStep: [{ step: "Networking", n: 2 }, { step: "Applied", n: 1 }] }), s);
+  // Owner, 2026-12-16: banks in a running process (BofA, Solomon, Mizuho at First round) or closed need no cold
+  // outreach: out of the Bulge / EB / MM groups, into "Ongoing processes" (first) and "Closed" (last).
+  ok("First round / Superday / Offer = Ongoing processes", ["first", "superday", "offer"].every((c) => laneOf({ key: gs, tier: undefined }, none, c) === "Ongoing processes"));
+  ok("Closed = Closed", laneOf({ key: gs, tier: undefined }, none, "closed") === "Closed");
+  ok("Networking / Applied keep the bank type", laneOf({ key: gs, tier: undefined }, none, "networking") === "Bulge Bracket" && laneOf({ key: gs, tier: undefined }, none, "applied") === "Bulge Bracket");
+  ok("inProcess: first round onward and closed", inProcess("first") && inProcess("closed") && !inProcess("applied") && !inProcess(undefined));
+  const g2 = groupByType(["c", "b", "o"], (x) => ({ c: "Closed", b: "Bulge Bracket", o: "Ongoing processes" })[x] as never);
+  ok("Ongoing processes first, Closed last", JSON.stringify(g2.map((x) => x.type)) === JSON.stringify(["Ongoing processes", "Bulge Bracket", "Closed"]), g2.map((x) => x.type));
   if (bad) process.exit(1);
 }
 

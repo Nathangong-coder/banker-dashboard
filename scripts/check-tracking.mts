@@ -174,6 +174,10 @@ check("query covers both directions and cc/bcc", personQuery(["a@x.com"], "2026-
   check("sweep: a draft to someone in E5's no-tracking group is left alone", skipped.length === 0, skipped);
   const many = Array.from({ length: 40 }, (_, i) => d(String(i), ["x@gs.com"], 30));
   check("sweep: at most 25 per run", pickSweepDrafts(many, who, now).length === SWEEP_MAX && SWEEP_MAX === 25);
+  // Owner, 2026-12-16: "a bunch of emails drafted yesterday… some I wouldn't want to send": the sweep re-saved drafts
+  // from October (Shilpi Saran, moved on), which put them at the top of Gmail's Drafts as edited "yesterday".
+  const old = pickSweepDrafts([d("old", ["a@gs.com"], 4 * 24 * 60), d("fresh", ["a@gs.com"], 2 * 24 * 60)], who, now).map((x) => x.id);
+  check("sweep: drafts last saved over 3 days ago are left alone (not re-dated)", old.join() === "fresh", old);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall tracking checks passed");

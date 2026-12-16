@@ -30,6 +30,8 @@
     "check:followtiming": "tsx scripts/check-followtiming.mts",
     "check:rolodex": "tsx scripts/check-rolodex.mts",
     "check:pageviews": "tsx scripts/check-pageviews.mts",
+    "check:names": "tsx scripts/check-names.mts",
+    "check:inbox": "tsx scripts/check-inbox.mts",
     "check:grid": "tsx scripts/check-grid.mts",
     "check:conversations": "tsx scripts/check-conversations.mts",
     "build:plugin": "node scripts/build-plugin.mjs",

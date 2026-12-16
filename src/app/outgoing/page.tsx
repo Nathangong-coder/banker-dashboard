@@ -16,6 +16,8 @@ import { emailUsable } from "@/lib/outreach";
 import { sendModeOf } from "@/lib/outreachRun";
 import type { Contact } from "@/lib/types";
 import { cn } from "@/lib/util";
+import { NameWarning } from "@/components/NameWarning";
+import { handoffSent } from "@/lib/handoff";
 import { EditContactButton } from "@/components/EditContact";
 
 /**
@@ -177,9 +179,10 @@ export default function OutgoingPage() {
                           <EditContactButton id={c.id} name={c.name} />
                         </span>
                         <span className="text-[12px] text-muted">{c.bank}</span>
+                        <NameWarning c={c} compact />
                         <span className={cn("min-w-0 flex-1 truncate", fu && subject === "Reply in your thread with them" ? "text-muted" : "text-ink-2")}>{subject}</span>
                         <span className="text-[12px] text-muted">{fu ? `#${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailUsable(c) ? "Only in Coverage" : "Needs a verified email"}</span>
-                        {c.gmailSchedule?.state === "failed" && <span className="text-[12px] text-amber" title={c.gmailSchedule.error}>Scheduling failed: see Scheduled</span>}
+                        {c.gmailSchedule?.state === "failed" && !handoffSent(c, c.gmailSchedule) && <span className="text-[12px] text-amber" title={c.gmailSchedule.error}>Scheduling failed: see Scheduled</span>}
                         <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="text-[12px] font-medium text-brass-ink hover:underline">
                           Edit
                         </Link>

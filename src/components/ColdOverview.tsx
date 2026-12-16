@@ -13,6 +13,8 @@ import { nextAction } from "@/lib/followups";
 import type { ColdPerson } from "@/lib/followupsOverview";
 import { coldSections, type ColdGroup, type ColdSectionId } from "@/lib/coldSections";
 import { EditContactButton } from "@/components/EditContact";
+import { useBankViews } from "@/components/useBankViews";
+import { inProcess } from "@/lib/bankTypes";
 
 /**
  * Cold outreach by firm and office, in sections (owner, 2026-12-15: "separate firms / individual teams by sections —
@@ -25,7 +27,7 @@ const md = (iso: string) => {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 };
 const TONE: Record<ColdPerson["tone"], string> = { waiting: "text-ink-2", replied: "text-green", scheduled: "text-blue", done: "text-muted" };
-const DOT: Record<ColdSectionId, string> = { talking: "bg-green", waiting: "bg-blue", noReplies: "bg-amber", quiet: "bg-line-2" };
+const DOT: Record<ColdSectionId, string> = { talking: "bg-green", waiting: "bg-blue", noReplies: "bg-amber", quiet: "bg-line-2", process: "bg-brass-strong" };
 const COLS = "sm:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_4.5rem_5rem_4.5rem]";
 
 export function ColdOverview({ onDue }: { onDue?: (bankKey: string) => void }) {
@@ -34,19 +36,23 @@ export function ColdOverview({ onDue }: { onDue?: (bankKey: string) => void }) {
   const banks = useStore((s) => s.banks);
   const [now] = useState(() => Date.now());
   const taste = useTaste();
+  // Banks past the application (first round → offer) or closed on the Process tracker: no cold outreach there.
+  const { views } = useBankViews(false);
+  const running = useMemo(() => new Set(views.filter((v) => inProcess(v.column.id)).map((v) => v.r.key)), [views]);
   const sections = useMemo(
     () =>
       coldSections(contacts, now, {
         taste,
+        inProcess: (k) => running.has(k),
         isDue: (c) => {
           const a = nextAction(c, followUp, banks[bankKey(c.bank, c.region)]);
           return a.kind === "follow_up" && a.isDue && !a.unknownDate;
         },
       }),
-    [contacts, now, taste, followUp, banks],
+    [contacts, now, taste, followUp, banks, running],
   );
   // Gone quiet starts folded: nothing to send there, only people to find.
-  const [closed, setClosed] = useState<Set<string>>(() => new Set(["quiet"]));
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(["quiet", "process"]));
   const [open, setOpen] = useState<Set<string>>(new Set());
   const flip = (set: Set<string>, k: string) => {
     const n = new Set(set);

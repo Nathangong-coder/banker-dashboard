@@ -8,7 +8,7 @@ import { useStore } from "@/lib/store";
 import { tierRank } from "@/lib/coverage";
 import { canonBank } from "@/lib/banks";
 import { healthColor } from "@/lib/bankHealth";
-import { bankTypeOf, groupByType, laneSummary, type BankType } from "@/lib/bankTypes";
+import { groupByType, inProcess, laneOf, laneSummary, type LaneType as BankType } from "@/lib/bankTypes";
 import { PROCESS_COLUMNS, columnsOf, type ProcessColumn } from "@/lib/processTracker";
 import { cn, fmtDate } from "@/lib/util";
 import { Button, Card, Empty, Input, Menu, Modal, PageHeader, Segmented, Select, toast } from "@/components/ui";
@@ -117,7 +117,9 @@ export default function ProcessPage() {
       (a, b) => a.topRank - b.topRank || (b.health.score ?? -1) - (a.health.score ?? -1) || tierRank(a.r.tier) - tierRank(b.r.tier) || a.r.name.localeCompare(b.r.name),
     );
   // One lane per bank type (Bulge Bracket, Elite Boutique…), each with the whole process inside it.
-  const lanes = useMemo(() => groupByType(shown, (v) => bankTypeOf(v.r, coverage)), [shown, coverage]);
+  const lanes = useMemo(() => groupByType(shown, (v) => laneOf(v.r, coverage, v.column.id)), [shown, coverage]);
+  // The process lanes show only their own steps (no empty Watching / Networking / Applied columns there).
+  const laneCols = (t: BankType) => (t === "Ongoing processes" ? cols.filter((c) => c.id !== "closed" && inProcess(c.id)) : t === "Closed" ? cols.filter((c) => c.id === "closed") : cols);
   const starredCount = views.filter((v) => v.starred).length;
   const hiddenMatch = ql ? coverage.hidden.filter((k) => k.includes(canonBank(ql))) : [];
 
@@ -255,7 +257,7 @@ export default function ProcessPage() {
             {isOpen && (
           <div className="-mx-1 overflow-x-auto px-1 pb-2" style={{ scrollSnapType: "x proximity" }}>
         <ol className="flex min-w-max items-stretch gap-0">
-          {cols.map((col, i) => {
+          {laneCols(lane.type).map((col, i, shownCols) => {
             const list = sortIn(lane.items.filter((v) => v.column.id === col.id));
             const slot = `${lane.type}|${col.id}`;
             const limit = moreIn.has(slot) ? list.length : 14;
@@ -309,7 +311,7 @@ export default function ProcessPage() {
                     {!list.length && <li className="rounded-lg border border-dashed border-line-2 px-3 py-6 text-center text-[12px] text-muted">Drop a bank here</li>}
                   </ul>
                 </section>
-                {i < cols.length - 1 && (
+                {i < shownCols.length - 1 && (
                   <div className="flex w-6 shrink-0 items-start justify-center pt-5 text-line-2" aria-hidden>
                     <ChevronRight className="size-5" />
                   </div>

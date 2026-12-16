@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -39,6 +39,7 @@ export const NAV: NavCategory[] = [
       { href: "/think", label: "Warm follow-ups", icon: Flame, hint: "Replies, thank-yous and check-ins with people you've talked to" },
       { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Everyone who wrote back, met you or referred you" },
       { href: "/ongoing", label: "Ongoing threads", icon: MessagesSquare, hint: "Every live conversation, and what's already scheduled to go out" },
+      { href: "/inbox", label: "Clean inbox", icon: Archive, hint: "Sort your Gmail inbox: keep what matters, archive the rest after you check it" },
       { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text: what's in it, when it updates, where it goes" },
     ],
   },

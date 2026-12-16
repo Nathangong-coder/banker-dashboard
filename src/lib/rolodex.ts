@@ -42,17 +42,69 @@ export interface RolodexEntry {
 
 const NEXT: Record<string, string> = { reply: "Reply owed", thank: "Thank-you owed", quiet: "Nudge", check_in: "Check in" };
 
+/** A shared inbox, not a person: ftpcareers@, campusrecruitingcoordinator@, talent@… */
+const ROLE_MAILBOX = /(career|recruit|campus|talent|hiring|^hr$|^hr[._-]|^info$|^team$|admission|no-?reply|^events?$|^jobs?$|university|graduate)/i;
+export const isRoleMailbox = (c: Contact) => ROLE_MAILBOX.test((c.email ?? "").split("@")[0] ?? "");
+
+/** Interview logistics: a coordinator who only wrote about scheduling rounds (Lauren Falk at Mizuho). */
+const LOGISTICS = /\b(interview|hirevue|superday|super day|assessment|first round|second round|final round|onsite|on-site|confirmation|confirm(ed)? your|availability for)\b/i;
+/** They passed you along: "forwarding my resume", "logging my resume", "referred you", "put in a good word". */
+const REFERRAL_WORDS = /(forward(ed|ing)? (my|your) (resume|cv|info)|log(ged|ging)? (my|your) (resume|cv)|pass(ed|ing)? (my|your) (resume|cv|info|name)|shar(ed|ing) (my|your) (resume|cv)|sen(t|d|ding) (my|your) (resume|cv) (to|along)|refer(red|ring)? (me|you)\b|put in a good word|flag(ged)? (my|your) (resume|application))/i;
+
+/** The sentence that shows they referred you, from the conversation either way. */
+export function referralEvidence(c: Contact): string | undefined {
+  const texts = [...(c.mail?.messages ?? []).map((m) => m.snippet ?? ""), c.lastReply?.text ?? ""];
+  for (const t of texts) {
+    const m = REFERRAL_WORDS.exec(t);
+    if (!m) continue;
+    const start = Math.max(0, t.lastIndexOf(".", m.index) + 1);
+    const end = t.indexOf(".", m.index + m[0].length);
+    return t.slice(start, end < 0 ? undefined : end + 1).trim().slice(0, 200);
+  }
+  return undefined;
+}
+
+/** Why someone who wrote to you is still not a Rolodex contact; undefined = they belong. */
+function leftOutWhy(c: Contact, now: number): string | undefined {
+  if (c.rolodex === "hide") return "Removed by you";
+  if (c.rolodex === "show" || c.rolodex === "referred" || c.referral) return undefined;
+  if (isRoleMailbox(c)) return "A shared inbox, not a person";
+  const msgs = c.mail?.messages ?? [];
+  const talked = chatRecords(c, now).some((r) => r.state === "confirmed" || r.state === "likely") || (!!c.call && Date.parse(c.call.at) <= now);
+  if (!talked && msgs.length && !referralEvidence(c) && msgs.every((m) => LOGISTICS.test(`${m.subject} ${m.snippet ?? ""}`))) return "Interview scheduling only";
+  return undefined;
+}
+
+/** People who wrote to you but aren't in the Rolodex, with why (shown folded, with "Put back"). */
+export function rolodexLeftOut(contacts: Contact[], now = Date.now()): { c: Contact; why: string }[] {
+  const out: { c: Contact; why: string }[] = [];
+  for (const c of contacts) {
+    if (c.mail?.otherPerson || !wroteOrMet(c, now)) continue;
+    const why = leftOutWhy(c, now);
+    if (why) out.push({ c, why });
+  }
+  return out;
+}
+
+function wroteOrMet(c: Contact, now: number) {
+  const ins = (c.mail?.messages ?? []).filter((m) => m.dir === "in");
+  const chats = chatRecords(c, now).filter((r) => r.state === "confirmed" || r.state === "likely");
+  const pastCall = !!c.call && Date.parse(c.call.at) <= now;
+  const wrote = !!(c.repliedAt || c.lastHeardAt || ins.length || c.lastReply);
+  const marked = c.status === "replied" || c.status === "call_scheduled";
+  return wrote || marked || chats.length > 0 || pastCall || !!c.referral || c.rolodex === "referred";
+}
+
 export function rolodex(contacts: Contact[], now = Date.now()): RolodexEntry[] {
   const out: RolodexEntry[] = [];
   for (const c of contacts) {
     if (c.mail?.otherPerson) continue;
+    if (!wroteOrMet(c, now) || leftOutWhy(c, now)) continue;
     const ins = (c.mail?.messages ?? []).filter((m) => m.dir === "in");
     const chats = chatRecords(c, now).filter((r) => r.state === "confirmed" || r.state === "likely");
     const pastCall = !!c.call && Date.parse(c.call.at) <= now;
-    const wrote = !!(c.repliedAt || c.lastHeardAt || ins.length || c.lastReply);
-    const marked = c.status === "replied" || c.status === "call_scheduled";
-    if (!wrote && !marked && !chats.length && !pastCall && !c.referral) continue;
-    const tie: Tie = c.referral ? "referred" : chats.length || pastCall ? "talked" : "replied";
+    const evidence = c.referral ? undefined : referralEvidence(c);
+    const tie: Tie = c.referral || c.rolodex === "referred" || evidence ? "referred" : chats.length || pastCall ? "talked" : "replied";
     const ex = lastExchange(c);
     const lastChat = chats.map((r) => r.at).sort().pop() ?? (pastCall ? c.call!.at : undefined);
     const firstReply = ins.map((m) => m.at).sort()[0] ?? c.repliedAt;
@@ -73,7 +125,7 @@ export function rolodex(contacts: Contact[], now = Date.now()): RolodexEntry[] {
       lastChat,
       exchanges: c.mail?.messages.length ?? 0,
       referredTo: (c.referral?.to ?? []).map((t) => t.name),
-      note: noted?.notes?.trim() || c.lastReply?.summary || undefined,
+      note: noted?.notes?.trim() || evidence || c.lastReply?.summary || undefined,
       next: todo && !todo.hidden ? NEXT[todo.kind] : undefined,
       flags,
     });

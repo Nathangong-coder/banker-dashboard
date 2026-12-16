@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, Send } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
 import { scheduledRows } from "@/lib/scheduledRows";
-import { handoffItems } from "@/lib/handoff";
+import { handoffItems, handoffSent } from "@/lib/handoff";
 import { useExtension } from "@/lib/applyBridge";
 import { useExtensionOutdated } from "./ExtensionUpdateBar";
 import { Button, Card, toast } from "@/components/ui";
@@ -30,7 +30,15 @@ export function ScheduledList() {
   const waiting = useMemo(() => handoffItems(contacts), [contacts]);
   // Ones the extension couldn't schedule (owner, 2026-12-01: "it opens Gmail but doesn't actually schedule anything"):
   // they used to drop off this list, so the reason was never seen.
-  const failed = useMemo(() => contacts.filter((c) => c.gmailSchedule?.state === "failed" && !c.serverSend), [contacts]);
+  // A failure whose email went out since (Jed Daniels) isn't a failure any more.
+  const failed = useMemo(() => contacts.filter((c) => c.gmailSchedule?.state === "failed" && !c.serverSend && !handoffSent(c, c.gmailSchedule)), [contacts]);
+  // Read Gmail's Scheduled folder when this opens (≤ every 2 minutes, never a sign-in window): it was last read hours
+  // earlier, so emails the extension scheduled after its wait ran out still said "Not scheduled".
+  useEffect(() => {
+    if (checkedAt && Date.now() - Date.parse(checkedAt) < 2 * 60_000) return;
+    void import("@/lib/gmailScheduled").then((m) => m.applyGmailScheduled().catch(() => -1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per visit
+  }, []);
   const retry = async (id: string) => {
     const st = useStore.getState();
     const c = st.contacts.find((x) => x.id === id);

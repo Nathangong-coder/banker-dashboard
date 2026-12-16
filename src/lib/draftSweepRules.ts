@@ -9,6 +9,9 @@ import { BANK_DOMAINS } from "./util";
 
 export const SWEEP_QUIET_MS = 10 * 60_000;
 export const SWEEP_MAX = 25;
+/** Drafts last saved longer ago are left alone (owner, 2026-12-16): re-saving re-dates them in Gmail, so October
+ *  drafts to people you'd moved on from showed up as written "yesterday". Edit one and it gets the image then. */
+export const SWEEP_MAX_AGE_MS = 3 * 86_400_000;
 
 export interface DraftMeta {
   id: string;
@@ -58,7 +61,7 @@ const isBanker = (addr: string, who: Bankers) => {
  */
 export function pickSweepDrafts(drafts: DraftMeta[], who: Bankers, now: number, skip: Set<string> = new Set()): DraftMeta[] {
   return drafts
-    .filter((d) => now - d.internalDate >= SWEEP_QUIET_MS)
+    .filter((d) => now - d.internalDate >= SWEEP_QUIET_MS && now - d.internalDate <= SWEEP_MAX_AGE_MS)
     .filter((d) => ![...d.to, ...d.cc].flatMap(addressesIn).some((a) => skip.has(a)))
     .filter((d) => [...d.to, ...d.cc].flatMap(addressesIn).some((a) => isBanker(a, who)))
     .sort((a, b) => b.internalDate - a.internalDate)

@@ -16,7 +16,7 @@ import type { Contact } from "./types";
  * - waiting: someone emailed (or queued) there hasn't answered yet.
  * - quiet: nobody waiting or talking (everyone moved on, or replied long ago): find someone new.
  */
-export type ColdSectionId = "talking" | "waiting" | "noReplies" | "quiet";
+export type ColdSectionId = "talking" | "waiting" | "noReplies" | "quiet" | "process";
 export const MANY_EMAILS = 8;
 
 export interface ColdGroup {
@@ -47,12 +47,13 @@ export const COLD_SECTIONS: Record<ColdSectionId, { title: string; hint: string 
   waiting: { title: "Waiting on replies", hint: "Emailed, no answer yet: follow-ups go out on schedule" },
   noReplies: { title: `${MANY_EMAILS}+ emails, no replies`, hint: "Lots sent and nobody answered: try a different team, connection or template" },
   quiet: { title: "Gone quiet", hint: "Nobody waiting or talking anymore: find someone new" },
+  process: { title: "In a process", hint: "Interviewing, offer or closed (Process tracker): no cold outreach needed" },
 };
-const ORDER: ColdSectionId[] = ["talking", "waiting", "noReplies", "quiet"];
+const ORDER: ColdSectionId[] = ["talking", "waiting", "noReplies", "quiet", "process"];
 
 const officeOf = (c: Contact) => (c.region && c.region !== "Other" ? c.region : (c.location ?? "").trim());
 
-export function coldSections(contacts: Contact[], now = Date.now(), opts: { taste?: Taste | null; isDue?: (c: Contact) => boolean } = {}): ColdSection[] {
+export function coldSections(contacts: Contact[], now = Date.now(), opts: { taste?: Taste | null; isDue?: (c: Contact) => boolean; inProcess?: (bankKey: string) => boolean } = {}): ColdSection[] {
   const groups = new Map<string, ColdGroup>();
   for (const c of contacts) {
     const p = coldPersonOf(c, now);
@@ -73,7 +74,7 @@ export function coldSections(contacts: Contact[], now = Date.now(), opts: { tast
     const t = teamOf(c);
     if (t && !g.teams.includes(t)) g.teams.push(t);
   }
-  const sectionOf = (g: ColdGroup): ColdSectionId => (g.talking ? "talking" : !g.replied && g.emailed >= MANY_EMAILS ? "noReplies" : g.waiting ? "waiting" : "quiet");
+  const sectionOf = (g: ColdGroup): ColdSectionId => (opts.inProcess?.(g.bankKey) ? "process" : g.talking ? "talking" : !g.replied && g.emailed >= MANY_EMAILS ? "noReplies" : g.waiting ? "waiting" : "quiet");
   const by = new Map<ColdSectionId, ColdGroup[]>();
   for (const g of groups.values()) {
     g.people.sort((a, b) => b.at.localeCompare(a.at));

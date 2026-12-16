@@ -1,5 +1,6 @@
 "use client";
 
+import { NameWarning } from "@/components/NameWarning";
 import { draftFirstEmails, draftNotes, factsOf, gmailDrafts, gmailNotes } from "@/lib/outreachRun";
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -261,6 +262,7 @@ function DraftsInner() {
                         <div className="text-[12px] text-muted">
                           {c.bank} · {c.email || <span className="text-red/80">no email</span>}
                         </div>
+                        <NameWarning c={c} compact className="mt-0.5" />
                         <RowChecks c={c} onLeft={(employer) => {
                           s.setStatus([c.id], "ignored", `Left firm (headline: ${employer})`);
                           s.updateContact(c.id, { comment: [c.comment, `left firm (now ${employer})`].filter(Boolean).join("; ") });

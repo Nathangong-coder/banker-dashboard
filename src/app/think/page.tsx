@@ -2,13 +2,13 @@
 
 import { useTaste } from "@/lib/tasteActions";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, BellPlus, Check, ChevronDown, ChevronRight, ExternalLink, Flame, RefreshCw, Undo2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Bell, BellOff, BellPlus, Check, ChevronDown, ChevronRight, ExternalLink, Flame, RefreshCw, Undo2, X } from "lucide-react";
 import { ObjectHeader } from "@/components/crm";
 import { useStore } from "@/lib/store";
 import { googleClientId, aiReady } from "@/lib/keys";
 import { connectGmail, latestFrom } from "@/lib/gmail";
 import { DAY, cn } from "@/lib/util";
-import { REASON_LABEL, resolvedPeople, todoRows, wrongAddress, type Age, type Reminder, type TodoRow, type Triage } from "@/lib/thinkAbout";
+import { REASON_LABEL, resolvedPeople, todoRows, warmAlertOn, wrongAddress, type Age, type Reminder, type TodoRow, type Triage } from "@/lib/thinkAbout";
 import type { Contact } from "@/lib/types";
 import { Badge, Button, Card, Empty, Input, Menu, Modal, Segmented, toast } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
@@ -39,7 +39,9 @@ export default function ThinkPage() {
   const [now] = useState(() => Date.now());
   const [busy, setBusy] = useState<string | null>(null);
   const taste = useTaste();
-  const rows = useMemo(() => todoRows(contacts, now, taste), [contacts, now, taste]);
+  const warmAlerts = settings.warmAlerts;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- warmAlerts changes who is quiet (read inside todoFor)
+  const rows = useMemo(() => todoRows(contacts, now, taste), [contacts, now, taste, warmAlerts]);
   const resolved = useMemo(() => resolvedPeople(contacts), [contacts]);
   const wrong = useMemo(() => wrongAddress(contacts), [contacts]);
 
@@ -159,13 +161,16 @@ function AgeTabs({ rows, value, onChange }: { rows: { age: Age }[]; value: AgeFi
   );
 }
 
-function RowShell({ open, onToggle, head, children }: { open: boolean; onToggle: () => void; head: React.ReactNode; children: React.ReactNode }) {
+function RowShell({ open, onToggle, head, side, children }: { open: boolean; onToggle: () => void; head: React.ReactNode; side?: React.ReactNode; children: React.ReactNode }) {
   return (
     <li className="border-b border-line last:border-b-0">
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2 px-4 py-3 text-left hover:bg-hover">
-        {open ? <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted" /> : <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted" />}
-        <div className="min-w-0 flex-1">{head}</div>
-      </button>
+      <div className="flex items-start hover:bg-hover">
+        {side && <div className="pt-2 pl-2">{side}</div>}
+        <button type="button" onClick={onToggle} aria-expanded={open} className={cn("flex w-full min-w-0 items-start gap-2 py-3 pr-4 text-left", side ? "pl-1" : "pl-4")}>
+          {open ? <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted" /> : <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted" />}
+          <div className="min-w-0 flex-1">{head}</div>
+        </button>
+      </div>
       {open && <div className="grid gap-3 px-4 pb-4 pl-10">{children}</div>}
     </li>
   );
@@ -391,7 +396,30 @@ function TodoTab({ rows, resolved, now, empty, quiet }: { rows: TodoRow[]; resol
   const [showHidden, setShowHidden] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
   const visible = rows.filter((r) => !r.hidden);
-  const hidden = rows.filter((r) => r.hidden);
+  const hidden = rows.filter((r) => r.hidden && r.hidden.reason !== "quiet");
+  const quietRows = rows.filter((r) => r.hidden?.reason === "quiet");
+  const [showQuiet, setShowQuiet] = useState(false);
+  const picked = useStore((s) => s.settings.warmAlerts) === "picked";
+  const setMode = (mode: "everyone" | "picked") => useStore.getState().setSettings((x) => ({ ...x, warmAlerts: mode === "everyone" ? undefined : mode }));
+  /** The bell: reminders for this person on / off (beats the page's mode). */
+  const bell = (c: Contact) => {
+    const on = warmAlertOn(c);
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          useStore.getState().updateContact(c.id, { warmAlert: on ? "off" : "on" });
+          toast.ok(on ? `No more reminders about ${c.name}.` : `Reminders on for ${c.name}.`);
+        }}
+        aria-pressed={on}
+        aria-label={on ? `Stop reminders about ${c.name}` : `Remind me about ${c.name}`}
+        title={on ? "Reminders on (9 PM text, To-do): click to stop" : "Reminders off: click to turn on"}
+        className={cn("grid size-7 place-items-center rounded hover:bg-hover", on ? "text-brass-strong" : "text-muted")}
+      >
+        {on ? <Bell className="size-3.5" /> : <BellOff className="size-3.5" />}
+      </button>
+    );
+  };
   const list = visible.filter((r) => age === "all" || r.age === age);
   const snooze = (c: Contact, days: number) => {
     useStore.getState().updateContact(c.id, { snoozeUntil: new Date(Date.now() + days * DAY).toISOString() });
@@ -408,6 +436,7 @@ function TodoTab({ rows, resolved, now, empty, quiet }: { rows: TodoRow[]; resol
         key={r.c.id}
         open={open === r.c.id}
         onToggle={() => setOpen(open === r.c.id ? null : r.c.id)}
+        side={bell(r.c)}
         head={
           <div className="grid gap-0.5">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -489,11 +518,27 @@ function TodoTab({ rows, resolved, now, empty, quiet }: { rows: TodoRow[]; resol
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2">
         <h2 className="text-[14px] font-semibold text-ink">Suggested</h2>
         <AgeTabs rows={visible} value={age} onChange={setAge} />
+        <label className="ml-auto flex items-center gap-2 text-[12px] text-muted" title="Who the 9 PM text and To-do remind you about. The bell on each row beats this.">
+          Remind me about
+          <select value={picked ? "picked" : "everyone"} onChange={(e) => setMode(e.target.value as "everyone" | "picked")} className="h-7 rounded border border-line-2 bg-panel px-1.5 text-[12px] text-ink">
+            <option value="everyone">Everyone</option>
+            <option value="picked">Only people with the bell on</option>
+          </select>
+        </label>
       </div>
       {!list.length ? (
-        <Empty title={visible.length ? "Nothing in this range" : "You're caught up"}>{visible.length ? "Pick another range above." : empty}</Empty>
+        <Empty title={visible.length ? "Nothing in this range" : "You're caught up"}>{visible.length ? "Pick another range above." : quietRows.length ? `Nobody with the bell on needs you. ${quietRows.length} with reminders off are below.` : empty}</Empty>
       ) : (
         <ul>{list.map(item)}</ul>
+      )}
+      {quietRows.length > 0 && (
+        <div className="border-t border-line">
+          <button type="button" onClick={() => setShowQuiet((v) => !v)} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[12.5px] text-muted hover:bg-hover">
+            {showQuiet ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+            Reminders off ({quietRows.length}): still here, not in the 9 PM text or To-do
+          </button>
+          {showQuiet && <ul className="border-t border-line bg-subtle/40">{quietRows.map(item)}</ul>}
+        </div>
       )}
       {hidden.length > 0 && (
         <div className="border-t border-line">

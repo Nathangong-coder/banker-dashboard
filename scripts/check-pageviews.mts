@@ -96,6 +96,11 @@ check("each emailed person is in exactly one row", cs.flatMap((s) => s.groups.fl
 const laz = cs.flatMap((s) => s.groups).find((g) => g.bank === "Lazard" && g.office === "NY")!;
 check("row counts: emailed / waiting / follow-ups due", laz.emailed === 2 && laz.waiting === 2 && laz.due === 1, laz);
 check("sections in order: talking, waiting, many emails no replies, gone quiet", cs.map((s) => s.id).join() === "talking,waiting,noReplies,quiet", cs.map((s) => s.id));
+// Owner, 2026-12-16: a firm you're interviewing with (or closed) needs no cold outreach: its own section, last.
+const csp = coldSections(contacts, now.getTime(), { inProcess: (key) => key === "evercore" || key === "nomura" });
+const groupOfP = (bank: string, office: string) => csp.find((s) => s.groups.some((g) => g.bank === bank && g.office === office))?.id;
+check("firms in a process → 'In a process' (even if talking or many emails)", groupOfP("Evercore", "SF") === "process" && groupOfP("Nomura", "SF") === "process", csp.map((s) => [s.id, s.groups.map((g) => g.bank)]));
+check("the process section comes last; the rest are unchanged", csp.map((s) => s.id).join() === "waiting,quiet,process" && groupOfP("Lazard", "NY") === "waiting", csp.map((s) => s.id));
 
 /* ---------- Outreach home: banks by what they need next ---------- */
 console.log("\n# Outreach home sections");

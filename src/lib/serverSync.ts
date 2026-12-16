@@ -278,7 +278,11 @@ export function syncServer(): Promise<ServerStatus | null> {
             on: true,
             sweep: st.settings.tracking.sweep !== false,
             // E5's no-tracking group: their first email must stay without the image.
-            skip: st.contacts.filter((c) => !c.sentAt && c.email && trackingArmOf(c) === "untracked").map((c) => c.email!.toLowerCase()).slice(0, 500),
+            // E5's no-tracking group, and anyone you've moved on from (their old drafts are left as they are).
+            skip: st.contacts
+              .filter((c) => c.email && ((!c.sentAt && trackingArmOf(c) === "untracked") || c.status === "ignored"))
+              .map((c) => c.email!.toLowerCase())
+              .slice(0, 500),
           }
         : { on: false, sweep: false },
       sweepAck: pendingSweepAck,

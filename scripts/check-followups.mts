@@ -124,6 +124,15 @@ const fixed = confirmHandoff([{ ...jane, gmailSchedule: hs("failed") }], [near])
 check("the extension failed, then you scheduled it in Gmail → confirmed", fixed.length === 1 && fixed[0].patch.gmailSchedule?.state === "scheduled", fixed);
 check("failed and not in Gmail → stays failed", confirmHandoff([{ ...jane, gmailSchedule: hs("failed") }], []).length === 0);
 check("confirmed and its time passed (it went out) → left alone", confirmHandoff([{ ...jane, gmailSchedule: hs("scheduled", at(-2)) }], []).length === 0);
+// Owner, 2026-12-16: Outgoing said "Not scheduled" for emails already sent (Jed Daniels) or sitting in Gmail's
+// Scheduled folder at another time than the one Coverage picked.
+const sentAlready = confirmHandoff([{ ...jane, followUps: 1, gmailSchedule: hs("failed") }], []);
+check("failed, but that follow-up went out since → cleared (no more 'Not scheduled')", sentAlready.length === 1 && sentAlready[0].patch.gmailSchedule === undefined, sentAlready);
+const firstSent = confirmHandoff([{ ...jane, sentAt: at(-1), gmailSchedule: { ...hs("failed"), step: 0 } }], []);
+check("failed first email that was sent since → cleared", firstSent.length === 1 && firstSent[0].patch.gmailSchedule === undefined, firstSent);
+const otherTime = { ...near, at: new Date(Date.parse(slot) + 6 * 3_600_000).toISOString() };
+const movedTime = confirmHandoff([{ ...jane, gmailSchedule: hs("failed") }], [otherTime]);
+check("failed, but you scheduled it in Gmail at another time → confirmed at Gmail's time", movedTime.length === 1 && movedTime[0].patch.gmailSchedule?.state === "scheduled" && movedTime[0].patch.gmailSchedule?.at === otherTime.at, movedTime);
 
 /* ---- Final review: a draft waiting on the Gmail list counts as handled ---- */
 const dueWaiting: Contact = { ...mix[0], gmailSchedule: { draftId: "r", messageId: "m", subject: "", step: 1, at: at(20), state: "waiting", updatedAt: at(-1) } };

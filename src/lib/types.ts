@@ -165,6 +165,13 @@ export interface Contact {
   /** Calendar events that aren't with them ("Not them" on Bank coverage / Calendar): never matched to them again. */
   notEvents?: string[];
   /** They referred you / did what they said they'd do (Follow-ups, /prep). Check-in reminders stop. */
+  /** Your mark on the Rolodex (owner, 2026-12-16): "referred" = they referred you / passed your resume along,
+   *  "hide" = not a real contact (left out), "show" = keep them even though the rules would leave them out. */
+  rolodex?: "referred" | "hide" | "show";
+  /** The address you confirmed the saved name is right for (lib/nameCheck.ts stays quiet until the address changes). */
+  nameOk?: string;
+  /** Warm follow-up reminders for this person: "on" / "off" beats `settings.warmAlerts` (lib/thinkAbout.ts). */
+  warmAlert?: "on" | "off";
   referral?: {
     at: string;
     note?: string;
@@ -507,6 +514,8 @@ export interface Settings {
      */
     drafting?: { provider: AiProvider; model: string };
   };
+  /** Warm follow-up reminders: for everyone (undefined) or only the people you turn on (lib/thinkAbout.ts). */
+  warmAlerts?: "everyone" | "picked";
   followUp: {
     firstAfterDays: number;
     nextAfterDays: number;

@@ -227,6 +227,7 @@ export const REASON_LABEL: Record<string, string> = {
   acknowledgement_only: "Just a thanks / good luck",
   not_networking: "Not a networking contact",
   handled_elsewhere: "Handled another way",
+  quiet: "Reminders off",
 };
 /** The AI must be at least this sure to hide something. */
 export const HIDE_CONFIDENCE = 0.8;
@@ -297,9 +298,25 @@ function theirText(c: Contact, heard: string | undefined) {
  * the AI / rule filter decide `hidden`; the caller decides whether hidden rows show.
  */
 /** What you owe this person now, unless you dismissed that exact nudge (a new email either way = a new key). */
+/**
+ * Warm reminders for everyone, or only the people you pick (owner, 2026-12-16: "filter warm follow-up alerts… rohan
+ * desai, luke sommer are good; else is chill"). Set from `settings.warmAlerts` by the store (Shell), and per person by
+ * `contact.warmAlert` (the bell on Warm follow-ups). A quiet person stays on the page, folded, and leaves the 9 PM text,
+ * To-do and the nav count.
+ */
+export type WarmAlerts = "everyone" | "picked";
+let warmAlerts: WarmAlerts = "everyone";
+export function setWarmAlerts(mode?: WarmAlerts) {
+  warmAlerts = mode ?? "everyone";
+}
+export const warmAlertMode = () => warmAlerts;
+export const warmAlertOn = (c: Pick<Contact, "warmAlert">, mode: WarmAlerts = warmAlerts) => (c.warmAlert ? c.warmAlert === "on" : mode !== "picked");
+
 export function todoFor(c: Contact, now: number, isReferrer: (c: Contact) => boolean = () => false): TodoRow | null {
   const row = todoForRaw(c, now, isReferrer);
-  return row && c.dismissed?.includes(row.key) ? null : row;
+  if (!row || c.dismissed?.includes(row.key)) return null;
+  if (!row.hidden && !warmAlertOn(c)) return { ...row, hidden: { by: "rule", reason: "quiet", why: "Reminders are off for them: the bell turns them back on." } };
+  return row;
 }
 
 function todoForRaw(c: Contact, now: number, isReferrer: (c: Contact) => boolean): TodoRow | null {

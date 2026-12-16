@@ -17,6 +17,7 @@ import { BulkAddPeople } from "./BulkAddPeople";
 import { openEmailFinder } from "./FindEmail";
 import { DeskFocusPicker } from "./DeskFocus";
 import { EditContactButton } from "./EditContact";
+import { NameWarning } from "./NameWarning";
 import { OfficeGmailLink } from "./GmailLabelLinks";
 import { ConnectionChip, useConnectionPlans } from "./ConnectionChip";
 import { byConnection } from "@/lib/plannedConnection";
@@ -350,6 +351,7 @@ function Row({ c, sub, pick, right }: { c: Contact; sub?: React.ReactNode; pick?
           <EditContactButton id={c.id} name={c.name} />
         </span>
         {sub && <div className="truncate text-[12px] text-muted">{sub}</div>}
+        <NameWarning c={c} compact className="block" />
       </div>
       {right && <span className="mt-0.5 min-w-0 max-w-[50%] shrink-0">{right}</span>}
     </li>

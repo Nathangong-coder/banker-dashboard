@@ -41,7 +41,27 @@ export function inGmail(c: Pick<Contact, "email" | "aliases">, at: string, items
   return items.some((it) => Math.abs(Date.parse(it.at) - t) <= SAME_SEND_MS && it.to.some((e) => mine.has(e.trim().toLowerCase())));
 }
 
-/** After reading Gmail's Scheduled folder: confirm what's there; a confirmed one that vanished before its time goes back to waiting. */
+/** The email this hand-off was for has gone out since (first email sent, or that follow-up counted). */
+export function handoffSent(c: Pick<Contact, "sentAt" | "followUps" | "lastEmailedAt">, g: NonNullable<Contact["gmailSchedule"]>): boolean {
+  if (g.step === 0) return !!c.sentAt;
+  if (g.step > 0) return (c.followUps ?? 0) >= g.step;
+  return !!(c.lastEmailedAt && c.lastEmailedAt > g.updatedAt);
+}
+
+/** A failed hand-off that Gmail shows scheduled to them at ANOTHER time (you picked a different time in Gmail). */
+function elsewhereInGmail(c: Pick<Contact, "email" | "aliases">, items: Pick<GmailScheduledItem, "at" | "to">[], now: number): string | undefined {
+  const mine = new Set([c.email, ...(c.aliases ?? [])].filter(Boolean).map((e) => e.trim().toLowerCase()));
+  return items
+    .filter((it) => Date.parse(it.at) > now && it.to.some((e) => mine.has(e.trim().toLowerCase())))
+    .map((it) => it.at)
+    .sort()[0];
+}
+
+/**
+ * After reading Gmail's Scheduled folder: confirm what's there (at the slot, or at a time you picked in Gmail); a
+ * failed / waiting one whose email has gone out since is cleared (owner, 2026-12-16: Outgoing said "Not scheduled"
+ * for emails already sent); a confirmed one that vanished before its time goes back to waiting.
+ */
 export function confirmHandoff(contacts: Contact[], items: GmailScheduledItem[], now = Date.now()): { id: string; patch: Partial<Contact> }[] {
   const out: { id: string; patch: Partial<Contact> }[] = [];
   const stamp = new Date(now).toISOString();
@@ -49,8 +69,14 @@ export function confirmHandoff(contacts: Contact[], items: GmailScheduledItem[],
     const g = c.gmailSchedule;
     if (!g) continue;
     const there = inGmail(c, g.at, items);
+    const open = g.state === "waiting" || g.state === "failed";
     // A failed one you then scheduled in Gmail yourself counts too.
-    if ((g.state === "waiting" || g.state === "failed") && there) out.push({ id: c.id, patch: { gmailSchedule: { ...g, state: "scheduled", error: undefined, updatedAt: stamp }, scheduledAt: g.at } });
+    if (open && there) out.push({ id: c.id, patch: { gmailSchedule: { ...g, state: "scheduled", error: undefined, updatedAt: stamp }, scheduledAt: g.at } });
+    else if (g.state === "failed" && handoffSent(c, g)) out.push({ id: c.id, patch: { gmailSchedule: undefined } });
+    else if (g.state === "failed" && elsewhereInGmail(c, items, now)) {
+      const at = elsewhereInGmail(c, items, now)!;
+      out.push({ id: c.id, patch: { gmailSchedule: { ...g, at, state: "scheduled", error: undefined, updatedAt: stamp }, scheduledAt: at } });
+    }
     else if (g.state === "scheduled" && !there && Date.parse(g.at) > now) out.push({ id: c.id, patch: { gmailSchedule: { ...g, state: "waiting", updatedAt: stamp } } });
   }
   return out;

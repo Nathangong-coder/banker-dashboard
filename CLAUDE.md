@@ -739,6 +739,42 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   Click-tested on 127.0.0.1 demo + read-only on production; 390 px no overflow on all six pages. **Not seen live:**
   the "No desk yet" column with real data (covered by the check), a production deploy.
 
+## Names, sweep, Outgoing truth, Rolodex buckets, warm bell, Ongoing processes, Clean inbox (owner, 2026-12-16)
+
+- **Wrong saved names** (`lib/nameCheck.ts`, `check:names`; `components/NameWarning.tsx`): a first.last address that
+  disagrees with the saved name ("Sean" at seamus.mcmorrow@jpmorgan.com, JPM row 31, no last name) or a draft greeting
+  another name (`greetingCheck`) → amber warning on the person page (Use "Seamus Mcmorrow" / "The saved name is right" =
+  `contact.nameOk`), compact on desk rows, Email drafts, Outgoing and the Schedule dialog. Only first.last-style
+  mailboxes are read (jdoe says nothing).
+- **The pixel sweep re-dated old drafts** (12/14 + 12/15 evening: ~30 October drafts, incl. moved-on Shilpi Saran,
+  showed as "drafted yesterday"; nothing new was written). `draftSweepRules.ts#SWEEP_MAX_AGE_MS` = only drafts saved
+  in the last 3 days; moved-on (`ignored`) contacts are in the sweep's skip list.
+- **Outgoing said "failed" for emails in Gmail's Scheduled folder** (Goomer, Lena Chen, Dhilan, Amanda Chang, Sean
+  Macsween: the extension finished after the dashboard stopped waiting): `handoff.ts#confirmHandoff` clears a failed
+  hand-off once that email went (`handoffSent`) and confirms a failed one found in Gmail at another time;
+  `gmailScheduleRun#recheckLater` re-reads Gmail 1 and 4 min after a run with failures; `ScheduledList` re-reads on
+  open when the last read is > 2 min old.
+- **Rolodex buckets** (`check:rolodex`): Referred you (`referral`, `contact.rolodex = "referred"`, or reply text like
+  "forwarding / logging my resume") → Talked → Replied; left out (folded, "Put back"): shared inboxes (`isRoleMailbox`:
+  ftpcareers, campus recruiting) and interview-scheduling-only threads (Lauren Falk); row ⋯ = They referred me / Not
+  a referral / Remove.
+- **Warm reminders bell** (`thinkAbout.ts#warmAlertOn`, `settings.warmAlerts` everyone | picked, `contact.warmAlert`
+  on | off; `check:night`): a quiet person's to-do gets `hidden.reason = "quiet"` → off the 9 PM text, To-do and the
+  nav badge, kept on Warm follow-ups under "Reminders off". Mode = Warm follow-ups' "Remind me about". The server's
+  own "they wrote back" items (tonight.ts) don't know the bell yet.
+- **Ongoing processes** (`bankTypes.ts#laneOf` / `inProcess` / `LANE_ORDER`, `check:coverage`): a bank at First round /
+  Superday / Offer leaves its Bulge / EB / MM group for "Ongoing processes" (first; on Process that lane shows only
+  those three steps), Closed → "Closed" (last), on Process and Bank coverage; Cold outreach puts them in a folded
+  "In a process" section (`coldSections(…, { inProcess })`, `check:pageviews`).
+- **Clean inbox** (`/inbox`, Follow-ups nav; `lib/inboxSort.ts` pure + `check:inbox`, `lib/inboxRun.ts`): reads ≤ 300
+  inbox threads with the Gmail modify token (asked on the click), keeps replies owed, interviews ≤ 45 days, people
+  you talked with / who referred you, starred, unread ≤ 3 days, this week; ticks the rest (promotions, notifications,
+  application confirmations, finished outreach, older than a week). Archive = remove INBOX only; log of 10 runs in
+  localStorage `coverage:inboxCleanups` with Undo. Never run on the owner's inbox without them.
+- Click-tested 2026-12-16 on the 127.0.0.1 demo: Process / Bank coverage lanes, Cold outreach section, the bell +
+  mode (badge 10 → 9), Clean inbox empty state, Rolodex groups. **Not run:** 390 px (the window wouldn't resize),
+  a real inbox read / archive, the name warning on real data.
+
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 
 - **What broke:** the worker sent every page / status of a people run with `askDashboard`, i.e. to the LAST Coverage

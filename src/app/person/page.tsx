@@ -12,6 +12,7 @@ import { officeSourceLabel } from "@/lib/officeEvidence";
 import { STATUS_LABEL, type Contact, type Status } from "@/lib/types";
 import { editPatch, type ContactEdit } from "@/lib/contactEdit";
 import { Path, RecordHeader, RelatedCard, Tabs, Timeline, type TimelineItem } from "@/components/crm";
+import { NameWarning } from "@/components/NameWarning";
 import { Badge, Button, Card, Empty, Modal, toast } from "@/components/ui";
 import { CallInvite } from "@/components/Scheduling";
 import { PersonEmail } from "@/components/PersonEmail";
@@ -179,6 +180,7 @@ function Person() {
         <Path steps={STAGES} current={stageOf(c, chats)} label="Relationship" />
       </RecordHeader>
 
+      <NameWarning c={c} />
       <SeniorNotice c={c} />
       <PersonEmail c={c} />
 

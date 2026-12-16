@@ -90,6 +90,9 @@ export async function runGmailSchedule(): Promise<string> {
     const st = useStore.getState();
     st.updateContacts(afterScheduleRun(st.contacts, sent, sent.map((id) => ({ id, ok: false, error: `the extension didn't finish: ${msg}` }))));
     keepLog({ at: new Date().toISOString(), items: sent.map((id) => ({ name: names.get(id) ?? id, ok: false, error: msg })) });
+    // The extension often keeps going after the wait runs out (owner, 2026-12-16: 5 emails marked "didn't finish"
+    // were all in Gmail's Scheduled folder): look again in a minute and in four.
+    recheckLater();
     throw e;
   }
   const results = Array.isArray(r?.results) ? r.results : [];
@@ -107,6 +110,9 @@ export async function runGmailSchedule(): Promise<string> {
   }
   const after = useStore.getState().contacts;
   const state = (id: string) => after.find((c) => c.id === id)?.gmailSchedule;
+  // Gmail's Scheduled folder can lag a few seconds behind the "Send scheduled" banner (Lena Chen showed "said done,
+  // but it isn't in Gmail's Scheduled folder" while it was): look again for anything that failed.
+  if (sent.some((id) => state(id)?.state === "failed")) recheckLater();
   keepLog({
     at: new Date().toISOString(),
     items: sent.map((id) => {
@@ -165,4 +171,13 @@ async function prepare(): Promise<number> {
   }
   if (patches.length) useStore.getState().updateContacts(patches);
   return moved;
+}
+
+/** Re-read Gmail's Scheduled folder after 1 and 4 minutes (confirms or clears failed hand-offs). */
+function recheckLater() {
+  if (typeof window === "undefined") return;
+  for (const ms of [60_000, 240_000])
+    window.setTimeout(() => {
+      void import("./gmailScheduled").then((m) => m.applyGmailScheduled().catch(() => -1));
+    }, ms);
 }

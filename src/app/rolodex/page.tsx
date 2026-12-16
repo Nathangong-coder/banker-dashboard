@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookUser, Download, ExternalLink, Search } from "lucide-react";
+import { BookUser, ChevronDown, Download, ExternalLink, Search } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { TIE_LABEL, filterRolodex, rolodex, rolodexCsv, type RolodexEntry, type Tie } from "@/lib/rolodex";
-import { Button, Card, Empty, Input, PageHeader, Select } from "@/components/ui";
+import { TIE_LABEL, filterRolodex, rolodex, rolodexCsv, rolodexLeftOut, type RolodexEntry, type Tie } from "@/lib/rolodex";
+import { Button, Card, Empty, Input, Menu, PageHeader, Select, toast } from "@/components/ui";
+import type { Contact } from "@/lib/types";
 import { Tabs } from "@/components/crm";
 import { Cell, ListTable, NameCell, Row } from "@/components/FollowupsUi";
 
@@ -34,6 +35,15 @@ export default function RolodexPage() {
   const router = useRouter();
   const contacts = useStore((s) => s.contacts);
   const all = useMemo(() => rolodex(contacts), [contacts]);
+  const leftOut = useMemo(() => rolodexLeftOut(contacts), [contacts]);
+  const update = useStore((s) => s.updateContact);
+  const [showLeft, setShowLeft] = useState(false);
+  /** Your mark on someone (Referred you / not a contact / keep), with Undo. */
+  const mark = (c: Contact, rolodexMark: Contact["rolodex"], said: string) => {
+    const before = c.rolodex;
+    update(c.id, { rolodex: rolodexMark }, { at: new Date().toISOString(), type: "note", note: `Rolodex: ${said}` });
+    toast.ok(`${c.name}: ${said}`, [{ label: "Undo", onClick: () => update(c.id, { rolodex: before }) }]);
+  };
   const [tie, setTie] = useState<Tie | "all">("all");
   const [q, setQ] = useState("");
   const [bank, setBank] = useState("");
@@ -90,47 +100,111 @@ export default function RolodexPage() {
             {all.length ? "Try another search or tab." : "People show up here once they reply, you talk, or they refer you."}
           </Empty>
         ) : (
-          <ListTable head={["Person", "Reach them", "Relationship", "Last contact"]}>
-            {shown.map((e) => (
-              <Row key={e.c.id}>
-                <Cell main>
-                  <NameCell
-                    name={e.c.name}
-                    sub={[e.c.position, e.c.bank, [e.c.location || (e.c.region !== "Other" ? e.c.region : ""), e.c.team].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")}
-                    onOpen={() => router.push(`/person?id=${encodeURIComponent(e.c.id)}`)}
-                  />
-                </Cell>
-                <Cell className="text-[12.5px]">
-                  {e.c.email && (
-                    <a href={`mailto:${e.c.email}`} className="block truncate text-brass-ink hover:underline lg:max-w-[240px]">
-                      {e.c.email}
-                    </a>
-                  )}
-                  <div className="flex gap-3 text-muted">
-                    {e.c.phone && <span className="num">{e.c.phone}</span>}
-                    {e.c.linkedin && (
-                      <a href={e.c.linkedin} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-brass-ink hover:underline">
-                        LinkedIn <ExternalLink className="size-3" aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                </Cell>
-                <Cell className="max-w-[440px] text-[12.5px]">
-                  <div className="text-ink-2">
-                    {tieLine(e)}
-                    {e.flags.length > 0 && <span className="text-muted"> · {e.flags.join(", ")}</span>}
-                  </div>
-                  {e.note && <div className="truncate text-[12px] text-muted" title={e.note}>{e.note}</div>}
-                </Cell>
-                <Cell className="num text-[12px] whitespace-nowrap text-muted">
-                  {ago(e.lastContact)}
-                  {e.next && <div className="text-amber">{e.next}</div>}
-                </Cell>
-              </Row>
-            ))}
+          <ListTable head={["Person", "Reach them", "Relationship", "Last contact", ""]}>
+            {(["referred", "talked", "replied"] as const).map((t) => {
+              const group = shown.filter((e) => e.tie === t);
+              if (!group.length) return null;
+              return (
+                <Group key={t} title={TIE_LABEL[t]} hint={HINT[t]} count={group.length} show={tie === "all"}>
+                  {group.map((e) => (
+                    <Row key={e.c.id}>
+                      <Cell main>
+                        <NameCell
+                          name={e.c.name}
+                          sub={[e.c.position, e.c.bank, [e.c.location || (e.c.region !== "Other" ? e.c.region : ""), e.c.team].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")}
+                          onOpen={() => router.push(`/person?id=${encodeURIComponent(e.c.id)}`)}
+                        />
+                      </Cell>
+                      <Cell className="text-[12.5px]">
+                        {e.c.email && (
+                          <a href={`mailto:${e.c.email}`} className="block truncate text-brass-ink hover:underline lg:max-w-[240px]">
+                            {e.c.email}
+                          </a>
+                        )}
+                        <div className="flex gap-3 text-muted">
+                          {e.c.phone && <span className="num">{e.c.phone}</span>}
+                          {e.c.linkedin && (
+                            <a href={e.c.linkedin} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-brass-ink hover:underline">
+                              LinkedIn <ExternalLink className="size-3" aria-hidden="true" />
+                            </a>
+                          )}
+                        </div>
+                      </Cell>
+                      <Cell className="max-w-[440px] text-[12.5px]">
+                        <div className="text-ink-2">
+                          {tieLine(e)}
+                          {e.flags.length > 0 && <span className="text-muted"> · {e.flags.join(", ")}</span>}
+                        </div>
+                        {e.note && <div className="truncate text-[12px] text-muted" title={e.note}>{e.note}</div>}
+                      </Cell>
+                      <Cell className="num text-[12px] whitespace-nowrap text-muted">
+                        {ago(e.lastContact)}
+                        {e.next && <div className="text-amber">{e.next}</div>}
+                      </Cell>
+                      <Cell shrink>
+                        <Menu
+                          label={`More for ${e.c.name}`}
+                          items={[
+                            e.tie !== "referred" && { label: "They referred me", hint: "Passed your resume along, introduced you", onClick: () => mark(e.c, "referred", "marked as referred you") },
+                            e.tie === "referred" && !e.c.referral && { label: "Not a referral", onClick: () => mark(e.c, "show", "not a referral") },
+                            { label: "Remove from Rolodex", hint: "Not a real contact (a recruiter, a shared inbox)", onClick: () => mark(e.c, "hide", "removed from the Rolodex") },
+                          ]}
+                        />
+                      </Cell>
+                    </Row>
+                  ))}
+                </Group>
+              );
+            })}
           </ListTable>
         )}
       </Card>
+      {leftOut.length > 0 && (
+        <div className="mt-3 rounded-lg border border-line bg-panel">
+          <button type="button" onClick={() => setShowLeft((x) => !x)} aria-expanded={showLeft} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13px]">
+            <ChevronDown className={`size-4 text-muted transition-transform ${showLeft ? "" : "-rotate-90"}`} aria-hidden="true" />
+            <span className="font-semibold">Left out</span>
+            <span className="num text-muted">{leftOut.length}</span>
+            <span className="text-[12px] text-muted">Shared inboxes, interview coordinators and people you removed</span>
+          </button>
+          {showLeft && (
+            <ul className="divide-y divide-line border-t border-line text-[13px]">
+              {leftOut.map(({ c, why }) => (
+                <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+                  <span className="font-medium">{c.name}</span>
+                  <span className="text-[12px] text-muted">{c.bank}</span>
+                  <span className="text-[12px] text-muted">· {why}</span>
+                  <button type="button" onClick={() => mark(c, "show", "put back in the Rolodex")} className="ml-auto text-[12px] font-medium text-brass-ink hover:underline">
+                    Put back
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+const HINT: Record<Tie, string> = {
+  referred: "Passed your resume along or introduced you",
+  talked: "You had a call or coffee chat",
+  replied: "Wrote back, no chat yet",
+};
+
+/** A tie's rows under a plain group header (only in Everyone; a tab already says which group it is). */
+function Group({ title, hint, count, show, children }: { title: string; hint: string; count: number; show: boolean; children: React.ReactNode }) {
+  return (
+    <>
+      {show && (
+        <tr className="border-b border-line bg-subtle max-lg:block">
+          <td colSpan={5} className="px-4 py-1.5 text-[12px] max-lg:block">
+            <span className="font-semibold text-ink-2">{title}</span> <span className="num text-muted">{count}</span> <span className="text-muted">· {hint}</span>
+          </td>
+        </tr>
+      )}
+      {children}
     </>
   );
 }

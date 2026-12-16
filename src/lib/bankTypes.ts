@@ -30,14 +30,33 @@ export function bankTypeOf(row: { key: string; tier?: string }, coverage: { tier
   return kind === "bank" || tier ? "Investment Bank" : "Other firms";
 }
 
-/** Items grouped by type, in BANK_TYPES order (empty groups dropped); order inside a group is kept. */
-export function groupByType<T>(items: T[], typeOf: (t: T) => BankType): { type: BankType; items: T[] }[] {
-  const by = new Map<BankType, T[]>();
+/**
+ * Banks in a running process or done with one need no cold outreach (owner, 2026-12-16: "remove all of the currently
+ * running banks from the bulge, MM, EB categories and put them into ongoing processes", e.g. BofA, Solomon, Mizuho at
+ * First round): they get their own groups, "Ongoing processes" first and "Closed" last.
+ */
+export type LaneType = BankType | "Ongoing processes" | "Closed";
+export const LANE_ORDER: LaneType[] = ["Ongoing processes", ...BANK_TYPES, "Closed"];
+const RUNNING = new Set(["first", "superday", "offer"]);
+
+/** The Process column means "interviewing / offer" or "closed". */
+export const inProcess = (column: string | undefined) => !!column && (RUNNING.has(column) || column === "closed");
+
+/** A bank's group: its process when it's past the application, else its type. */
+export function laneOf(row: { key: string; tier?: string }, coverage: Parameters<typeof bankTypeOf>[1], column?: string): LaneType {
+  if (column && RUNNING.has(column)) return "Ongoing processes";
+  if (column === "closed") return "Closed";
+  return bankTypeOf(row, coverage);
+}
+
+/** Items grouped by lane, in LANE_ORDER (empty groups dropped); order inside a group is kept. */
+export function groupByType<T>(items: T[], typeOf: (t: T) => LaneType): { type: LaneType; items: T[] }[] {
+  const by = new Map<LaneType, T[]>();
   for (const it of items) {
     const t = typeOf(it);
     by.set(t, [...(by.get(t) ?? []), it]);
   }
-  return BANK_TYPES.filter((t) => by.has(t)).map((type) => ({ type, items: by.get(type)! }));
+  return LANE_ORDER.filter((t) => by.has(t)).map((type) => ({ type, items: by.get(type)! }));
 }
 
 /** A lane's summary: how many banks per health color and per process step (first-seen order). */
