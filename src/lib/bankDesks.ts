@@ -1,8 +1,8 @@
-import { liveKind, wasEmailed, type LiveKind } from "./bankWork";
+import { gotReply, liveKind, wasEmailed, type LiveKind } from "./bankWork";
 import { locationMatches, teamMatches } from "./desks";
 import { teamOf } from "./locationTeam";
 import { emailUsable } from "./outreach";
-import { dayLabel as shortDay, pendingSend, type NextAction } from "./followups";
+import { dayLabel as shortDay, lastEmailOf, pendingSend, sendLabel, type NextAction } from "./followups";
 import type { Contact } from "./types";
 
 /**
@@ -115,6 +115,12 @@ export interface DeskStats {
   scheduled: Contact[];
   /** A follow-up due now (late ones included). */
   due: Contact[];
+  /** Everyone on this desk you haven't passed on (the sections below list each of them once: deskSections). */
+  people: Contact[];
+  /** Moved on / bounced / left / said no: not shown, only counted. */
+  passedOn: Contact[];
+  /** Found with a checked email but VP+ with no tie (your rule): not offered for Draft & schedule. */
+  held: Contact[];
   cap: number;
   /** Open slots: cap − outstanding, 0 once someone is live there. */
   open: number;
@@ -122,8 +128,11 @@ export interface DeskStats {
 
 const LIVE: LiveKind[] = ["live", "referral"];
 
-export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now(), warmOf?: WarmOf): DeskStats {
-  const here = contacts.filter((c) => onThisDesk(c, d, desks));
+export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now(), warmOf?: WarmOf, held?: (c: Contact) => boolean): DeskStats {
+  return statsOf(contacts.filter((c) => onThisDesk(c, d, desks)), d, cap, actionOf, now, warmOf, held);
+}
+
+function statsOf(here: Contact[], d: Desk, cap: number, actionOf: (c: Contact) => NextAction, now: number, warmOf?: WarmOf, held?: (c: Contact) => boolean): DeskStats {
   const kind = new Map(here.map((c) => [c.id, liveKind(c, now)]));
   const live = here.filter((c) => LIVE.includes(kind.get(c.id)!));
   const outstanding = here.filter((c) => kind.get(c.id) === "awaiting");
@@ -156,7 +165,10 @@ export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: numb
     emailed: here.filter(wasEmailed),
     outstanding,
     live,
-    ready: fresh.filter((c) => !!c.email && emailUsable(c)),
+    ready: fresh.filter((c) => !!c.email && emailUsable(c) && !held?.(c)),
+    held: fresh.filter((c) => !!c.email && emailUsable(c) && !!held?.(c)),
+    people: here.filter((c) => c.status !== "ignored"),
+    passedOn: here.filter((c) => c.status === "ignored"),
     noEmail: fresh.filter((c) => !c.email || !emailUsable(c)),
     // Scheduled from anywhere (the person page, Outreach, Cold outreach) = not offered again here (owner, 2026-12-04).
     drafted: here.filter((c) => c.status === "drafted" && !!c.draft && !c.sentAt && !pendingSend(c, now)),
@@ -171,6 +183,8 @@ export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: numb
 
 export interface BankTally {
   desks: DeskStats[];
+  /** People at the bank on none of these desks (no office yet, or an office / team you don't target), not passed on. */
+  unplaced: DeskStats;
   emailed: number;
   outstanding: number;
   /** cap × desks: the bottom of "Y / 2X". */
@@ -184,18 +198,94 @@ export interface BankTally {
   soon: number;
 }
 
-export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now(), warmOf?: WarmOf): BankTally {
-  const stats = desks.map((d) => deskStats(contacts, d, desks, cap, actionOf, now, warmOf));
+export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now(), warmOf?: WarmOf, held?: (c: Contact) => boolean): BankTally {
+  const stats = desks.map((d) => deskStats(contacts, d, desks, cap, actionOf, now, warmOf, held));
+  const off = contacts.filter((c) => !desks.some((d) => onThisDesk(c, d, desks)));
+  const unplaced = statsOf(off, { office: "", team: "" }, cap, actionOf, now, warmOf, held);
+  // Desk numbers (Y / 2X) count the desks only; to-dos also count people on no desk (they still need doing).
   const sum = (f: (s: DeskStats) => number) => stats.reduce((n, s) => n + f(s), 0);
+  const all = (f: (s: DeskStats) => number) => sum(f) + f(unplaced);
   return {
     desks: stats,
+    unplaced,
     emailed: sum((s) => s.emailed.length),
     outstanding: sum((s) => s.outstanding.length),
     capacity: cap * desks.length,
     live: sum((s) => s.live.length),
     open: sum((s) => s.open),
-    due: sum((s) => s.due.length),
-    todo: sum((s) => s.todo.filter((t) => !t.soon).length),
-    soon: sum((s) => s.todo.filter((t) => t.soon).length),
+    due: all((s) => s.due.length),
+    todo: all((s) => s.todo.filter((t) => !t.soon).length),
+    soon: all((s) => s.todo.filter((t) => t.soon).length),
   };
+}
+
+/* ---- One desk as sections: everyone on it, each person once (owner, 2026-12-15: "only 4 out of the 20 are shown") ---- */
+
+export type DeskSectionId = "todo" | "talking" | "scheduled" | "drafted" | "waiting" | "replied" | "ready" | "held" | "noEmail" | "other";
+export interface DeskSection {
+  id: DeskSectionId;
+  title: string;
+  people: { c: Contact; note: string; todo?: DeskTodo }[];
+}
+export const DESK_SECTION_TITLE: Record<DeskSectionId, string> = {
+  todo: "To do",
+  talking: "Talking",
+  scheduled: "Scheduled",
+  drafted: "Drafted, not scheduled",
+  waiting: "Waiting on a reply",
+  replied: "Replied earlier",
+  ready: "Ready to email",
+  held: "Held: VP and above",
+  noEmail: "Need an email",
+  other: "Not emailed",
+};
+const SECTION_ORDER: DeskSectionId[] = ["todo", "talking", "scheduled", "drafted", "waiting", "replied", "ready", "held", "noEmail", "other"];
+const md = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+};
+const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
+
+/** Why a talking person counts as talking: "Referred you", "Chat 12/3", "Replied 12/12". */
+function talkingNote(c: Contact): string {
+  if (c.referral) return "Referred you";
+  const heard = [c.lastHeardAt, c.repliedAt].filter((x): x is string => !!x).sort().pop();
+  if (c.call?.at) return join(Date.parse(c.call.at) > Date.now() ? `Call ${md(c.call.at)}` : `Talked ${md(c.call.at)}`, c.position);
+  if (heard) return join(`Replied ${md(heard)}`, c.position);
+  return join(c.liveMark === "live" ? "Marked live" : "Talking", c.position);
+}
+
+/**
+ * Everyone on a desk (or on no desk: BankTally.unplaced) in the order you'd act on them. A person sits in the first
+ * section that fits: to do → talking → scheduled → drafted → waiting → replied earlier → ready → held (VP+) → need an
+ * email → not emailed (anything else, e.g. a draft you deleted in Gmail). Passed-on people are only counted
+ * (DeskStats.passedOn). Empty sections are left out.
+ */
+export function deskSections(d: DeskStats, actionOf: (c: Contact) => NextAction, now = Date.now()): DeskSection[] {
+  const placed = new Set<string>();
+  const out = new Map<DeskSectionId, DeskSection["people"]>();
+  const put = (id: DeskSectionId, c: Contact, note: string, todo?: DeskTodo) => {
+    if (placed.has(c.id) || c.status === "ignored") return;
+    placed.add(c.id);
+    out.set(id, [...(out.get(id) ?? []), { c, note, todo }]);
+  };
+  for (const t of d.todo) put("todo", t.c, t.what, t);
+  for (const c of d.live) put("talking", c, talkingNote(c));
+  for (const c of d.scheduled) {
+    const p = pendingSend(c, now);
+    put("scheduled", c, p ? join(c.sentAt ? "Follow-up" : "First email", sendLabel(p.at), p.how === "coverage" ? "Coverage sends it" : p.how === "gmail" ? "in Gmail" : "waiting for Gmail") : c.position);
+  }
+  for (const c of d.drafted) put("drafted", c, c.position);
+  for (const c of d.outstanding) {
+    const last = lastEmailOf(c, new Date(now));
+    const a = actionOf(c);
+    const next = a.kind === "follow_up" && a.due ? `follow-up #${c.followUps + 1} ${shortDay(a.due)}` : a.kind === "move_on" && a.due ? `moves on ${shortDay(a.due)}` : undefined;
+    put("waiting", c, join(last ? `${c.followUps ? `Follow-up #${c.followUps} sent` : "Emailed"} ${md(last)}` : "Emailed", next));
+  }
+  for (const c of d.people) if (gotReply(c)) put("replied", c, join(c.repliedAt || c.lastHeardAt ? `Replied ${md((c.lastHeardAt ?? c.repliedAt)!)}` : "Replied", "nothing owed now"));
+  for (const c of d.ready) put("ready", c, c.position);
+  for (const c of d.held) put("held", c, join(c.position, "no shared tie"));
+  for (const c of d.noEmail) put("noEmail", c, c.position);
+  for (const c of d.people) put("other", c, c.deletedDraft ? "You deleted the draft in Gmail" : wasEmailed(c) ? join("Emailed", c.position) : c.position);
+  return SECTION_ORDER.filter((id) => out.has(id)).map((id) => ({ id, title: DESK_SECTION_TITLE[id], people: out.get(id)! }));
 }

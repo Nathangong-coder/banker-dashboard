@@ -33,9 +33,13 @@ export async function POST(req: Request) {
       `https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=${encodeURIComponent(`${name} investment bank OR financial services company`)}`,
     );
     const want = words(name);
-    // The first result whose title shares the firm's distinctive words (not "List of investment banks").
-    const hit = (search.query?.search ?? []).find((s) => !/^list of/i.test(s.title) && want.every((w) => s.title.toLowerCase().includes(w)))
-      ?? (search.query?.search ?? []).find((s) => !/^list of/i.test(s.title) && want.some((w) => s.title.toLowerCase().includes(w)));
+    // The closest result whose title has the firm's distinctive words (not "List of investment banks", and not a fund or
+    // trust named after it: "JP Morgan" matched "JPMorgan India Growth & Income", an investment trust, on 2026-12-15).
+    const fundy = /\b(fund|trust|income|etf|portfolio)\b/i;
+    const usable = (search.query?.search ?? []).filter((s) => !/^list of/i.test(s.title) && (fundy.test(name) || !fundy.test(s.title)));
+    const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const closest = (list: typeof usable) => [...list].sort((a, b) => words(a.title).length - words(b.title).length)[0];
+    const hit = closest(usable.filter((s) => want.every((w) => flat(s.title).includes(w)))) ?? closest(usable.filter((s) => want.some((w) => flat(s.title).includes(w))));
     if (!hit) return Response.json({ found: false });
     const sum = await get<{ title: string; extract?: string; type?: string; wikibase_item?: string; content_urls?: { desktop?: { page?: string } } }>(
       `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title.replace(/ /g, "_"))}`,

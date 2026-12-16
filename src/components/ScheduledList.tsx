@@ -1,14 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarClock, RefreshCw, Send } from "lucide-react";
+import { RefreshCw, Send } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
 import { scheduledRows } from "@/lib/scheduledRows";
 import { handoffItems } from "@/lib/handoff";
 import { useExtension } from "@/lib/applyBridge";
 import { useExtensionOutdated } from "./ExtensionUpdateBar";
-import { Button, Card, Empty, toast } from "@/components/ui";
+import { Button, Card, toast } from "@/components/ui";
 import { EditContactButton } from "@/components/EditContact";
 
 /**
@@ -186,9 +186,7 @@ export function ScheduledList() {
           ))}
         </div>
       ) : (
-        <Empty icon={<CalendarClock className="size-5" />} title="Nothing scheduled">
-          Schedule drafts from the steps above. If you scheduled some in Gmail, press Refresh from Gmail.
-        </Empty>
+        <p className="px-4 py-3 text-[13px] text-muted">Nothing scheduled. If you scheduled emails in Gmail yourself, press Refresh from Gmail.</p>
       )}
     </Card>
   );

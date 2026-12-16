@@ -209,7 +209,7 @@ export function BankDetail({ x }: { x: BankDetailView }) {
 }
 
 /** People you emailed at this bank who aren't in the tracker yet (from your sent mail), with Add. */
-export function OffSheetHere({ bank }: { bank: string }) {
+export function OffSheetHere({ bank, className }: { bank: string; className?: string }) {
   const off = useStore((s) => s.offSheet);
   const contacts = useStore((s) => s.contacts);
   const [list, setList] = useState<OffSheetPerson[]>([]);
@@ -222,7 +222,7 @@ export function OffSheetHere({ bank }: { bank: string }) {
   }, [off, contacts, bank]);
   if (!list.length) return null;
   return (
-    <div className="mt-2 rounded-md border border-amber/40 bg-amber-soft/40 px-3 py-2 text-[12px]">
+    <div className={cn("mt-2 rounded-md border border-amber/40 bg-amber-soft/40 px-3 py-2 text-[12px]", className)}>
       <span className="font-medium text-ink">Emailed, not in the tracker:</span>
       <span className="ml-1 inline-flex flex-wrap gap-1.5">
         {list.map((p) => (

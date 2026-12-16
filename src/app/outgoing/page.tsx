@@ -15,6 +15,7 @@ import { pendingFollowUpDraft } from "@/lib/followups";
 import { emailUsable } from "@/lib/outreach";
 import { sendModeOf } from "@/lib/outreachRun";
 import type { Contact } from "@/lib/types";
+import { cn } from "@/lib/util";
 import { EditContactButton } from "@/components/EditContact";
 
 /**
@@ -23,7 +24,21 @@ import { EditContactButton } from "@/components/EditContact";
  * Scheduled folder, waiting for Gmail, or Coverage's queue) → Sent in the last 14 days. Click a name to edit the email
  * on their page. docs/DESIGN.md L-3.
  */
-const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** Sent emails by day, newest first: "Today", "Yesterday", "Mon 12/14". */
+function byDay<T extends { at: string }>(list: T[]): [string, T[]][] {
+  const key = (iso: string) => new Date(iso).toDateString();
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const label = (iso: string) => {
+    const k = key(iso);
+    if (k === today.toDateString()) return "Today";
+    if (k === yesterday.toDateString()) return "Yesterday";
+    return new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" });
+  };
+  const out = new Map<string, T[]>();
+  for (const x of list) out.set(label(x.at), [...(out.get(label(x.at)) ?? []), x]);
+  return [...out.entries()];
+}
 const DAY = 86_400_000;
 
 const queued = (c: Contact) =>
@@ -122,41 +137,58 @@ export default function OutgoingPage() {
           </Button>
         </div>
         {drafts.length ? (
-          <ul className="divide-y divide-line text-[13px]">
-            {drafts.map((c) => {
-              const fu = pendingFollowUpDraft(c);
-              const subject = fu ? fu.subject || "Re: (their thread)" : c.draft?.subject;
-              return (
-                <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
-                  {pickable.includes(c) ? (
-                    <Checkbox
-                      checked={sel.has(c.id)}
-                      onChange={() =>
-                        setSel((x) => {
-                          const n = new Set(x);
-                          if (n.has(c.id)) n.delete(c.id);
-                          else n.add(c.id);
-                          return n;
-                        })
-                      }
-                      label={`Schedule ${c.name}`}
-                    />
-                  ) : (
-                    <span className="w-3.5" />
-                  )}
-                  <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline" title="Open their page to edit the email">
-                    {c.name}
-                  </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
-                  <span className="text-[12px] text-muted">{c.bank}</span>
-                  <span className="min-w-0 flex-1 truncate text-ink-2">{subject}</span>
-                  <span className="text-[12px] text-muted">{fu ? `Follow-up #${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailUsable(c) ? "Only in Coverage" : "Needs a verified email"}</span>
-                  <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="text-[12px] font-medium text-brass-ink hover:underline">
-                    Edit
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          [
+            { title: "First emails", list: drafts.filter((c) => !pendingFollowUpDraft(c)) },
+            { title: "Follow-ups", list: drafts.filter((c) => !!pendingFollowUpDraft(c)) },
+          ]
+            .filter((g) => g.list.length)
+            .map((g) => (
+              <div key={g.title}>
+                <div className="flex items-baseline gap-2 border-b border-line bg-subtle px-4 py-1.5 text-[12px]">
+                  <span className="font-semibold text-ink-2">{g.title}</span>
+                  <span className="num text-muted">{g.list.length}</span>
+                </div>
+                <ul className="divide-y divide-line text-[13px]">
+                  {g.list.map((c) => {
+                    const fu = pendingFollowUpDraft(c);
+                    const subject = fu ? (fu.subject && !/^re:\s*$/i.test(fu.subject.trim()) ? fu.subject : "Reply in your thread with them") : c.draft?.subject;
+                    return (
+                      <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+                        {pickable.includes(c) ? (
+                          <Checkbox
+                            checked={sel.has(c.id)}
+                            onChange={() =>
+                              setSel((x) => {
+                                const n = new Set(x);
+                                if (n.has(c.id)) n.delete(c.id);
+                                else n.add(c.id);
+                                return n;
+                              })
+                            }
+                            label={`Schedule ${c.name}`}
+                          />
+                        ) : (
+                          <span className="w-3.5" />
+                        )}
+                        <span className="inline-flex items-center gap-0.5">
+                          <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline" title="Open their page to edit the email">
+                            {c.name}
+                          </Link>
+                          <EditContactButton id={c.id} name={c.name} />
+                        </span>
+                        <span className="text-[12px] text-muted">{c.bank}</span>
+                        <span className={cn("min-w-0 flex-1 truncate", fu && subject === "Reply in your thread with them" ? "text-muted" : "text-ink-2")}>{subject}</span>
+                        <span className="text-[12px] text-muted">{fu ? `#${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailUsable(c) ? "Only in Coverage" : "Needs a verified email"}</span>
+                        {c.gmailSchedule?.state === "failed" && <span className="text-[12px] text-amber" title={c.gmailSchedule.error}>Scheduling failed: see Scheduled</span>}
+                        <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="text-[12px] font-medium text-brass-ink hover:underline">
+                          Edit
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
         ) : (
           <Empty icon={<Inbox className="size-5" />} title="No drafts waiting">
             Write them from <Link href="/outreach" className="text-brass-ink hover:underline">Outreach</Link> or a person&apos;s page.
@@ -176,18 +208,29 @@ export default function OutgoingPage() {
           <h3 className="text-[14px] font-semibold">Sent in the last 14 days</h3>
         </div>
         {sent.length ? (
-          <ul className="divide-y divide-line text-[13px]">
-            {sent.map(({ c, at }) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
-                <span className="num w-36 shrink-0 text-ink-2">{when(at)}</span>
-                <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
-                  {c.name}
-                </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
-                <span className="text-[12px] text-muted">{c.bank}</span>
-                <span className="ml-auto text-[12px] text-ink-2">{c.followUps ? `Follow-up #${c.followUps}` : "First email"}</span>
-              </li>
-            ))}
-          </ul>
+          byDay(sent).map(([day, list]) => (
+            <div key={day}>
+              <div className="flex items-baseline gap-2 border-b border-line bg-subtle px-4 py-1.5 text-[12px]">
+                <span className="font-semibold text-ink-2">{day}</span>
+                <span className="num text-muted">{list.length}</span>
+              </div>
+              <ul className="divide-y divide-line text-[13px]">
+                {list.map(({ c, at }) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+                    <span className="num w-16 shrink-0 text-[12px] text-muted">{new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+                        {c.name}
+                      </Link>
+                      <EditContactButton id={c.id} name={c.name} />
+                    </span>
+                    <span className="text-[12px] text-muted">{c.bank}</span>
+                    <span className="ml-auto text-[12px] text-ink-2">{c.followUps ? `Follow-up #${c.followUps}` : "First email"}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
         ) : (
           <Empty icon={<Send className="size-5" />} title="Nothing sent in the last 14 days" />
         )}

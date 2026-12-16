@@ -43,6 +43,7 @@ npm run check:sync                            # account sync docs: round trip, o
 npm run check:outreachhome                    # Outreach home: board ranking, LinkedIn queries / cards, word-for-word follow-ups
 npm run check:followtiming                    # follow-up timing (draft day 5 / warn 6 / due + alert 7), smart lines, alerts
 npm run check:rolodex                         # Rolodex: who replied / talked / referred, order, filters, CSV
+npm run check:pageviews                       # bank page desk sections (everyone once), Cold outreach + Outreach home sections
 npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
 npm run check:emailfind                       # email lookup: Apollo / Hunter answers (mocked) → steps, candidates, actions, the Find emails box's lines
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
@@ -715,6 +716,28 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Click-tested 2026-12-15 on 127.0.0.1 demo (demo gained Noah Bennett day 5, Chloe Nguyen day 6): Rolodex, Cold
   outreach Ready to draft + bulk tick, Lazard desk, To-do, Settings card; 390 px no overflow, console clean. **Not
   run:** a real smart-line draft in Gmail, real notifications (browser permission / ntfy / WhatsApp).
+
+- **Same day, round 2 (owner: "only 4 of the 20 are shown" on a bank's teams; "too much info"; Cold outreach "sections
+  like chatting, gone cold, 20+ cold emails"; same pass on Outreach home, Find people, Email drafts, Outgoing;
+  `check:pageviews`):** `bankDesks.ts#deskSections` = everyone on a desk once, in action order (To do → Talking →
+  Scheduled → Drafted → Waiting on a reply (emailed date + next follow-up) → Replied earlier → Ready → Held: VP and
+  above (`DeskStats.held`, the outreachRun#seniorBlocked rule via useBankViews) → Need an email → Not emailed);
+  passed-on people only counted (`passedOn`, "See everyone" → spreadsheet). People on no desk (region Other / blank,
+  or an office you don't target: Sanchit Joshi at JPM) = `BankTally.unplaced` → a "No desk yet" column; their to-dos
+  count in `todo` / `due`, not in Y / 2X. Long Waiting / Replied / Held / Not emailed lists fold after 5. Bank page:
+  6 highlights (Tier, Desks, application, Emailed, Waiting, Chats); Website / Job portal / SA opened moved into About;
+  BankDetail (What to do here, urgency bars, plan chips) replaced by `components/BankPeople.tsx` (everyone incl.
+  passed on, folded; ⋯ = PersonMenu). `api/firms/info` picks the closest Wikipedia title and skips funds / trusts
+  (JP Morgan had matched "JPMorgan India Growth & Income"; a stored wrong About needs Edit). Cold outreach =
+  `lib/coldSections.ts` (firm × office rows: Talking / Waiting on replies / `MANY_EMAILS` (8)+ emails, no replies /
+  Gone quiet (folded)); "N due" filters + scrolls to the queue; calendar folded at the bottom; no inner scroll box.
+  Outreach home's bank table = `outreachBoard.ts#boardSection` sections (Ready to email / Need email addresses /
+  Need people / Enough people), the color square dropped. Find people: company list "N picked", banks with room
+  first then "Enough people already". Email drafts: send window once in the toolbar (not on every row), "N others
+  emailed here" muted. Outgoing: drafts split First emails / Follow-ups ("Reply in your thread with them" instead of
+  "Re: (their thread)"), failed scheduling flagged on the draft, Sent grouped by day, one-line empty Scheduled.
+  Click-tested on 127.0.0.1 demo + read-only on production; 390 px no overflow on all six pages. **Not seen live:**
+  the "No desk yet" column with real data (covered by the check), a production deploy.
 
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 

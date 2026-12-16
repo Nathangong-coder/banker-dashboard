@@ -183,6 +183,7 @@ function DraftsInner() {
           <FilterBar f={f} setF={setF} contacts={contacts} />
           <div className="flex flex-wrap items-center gap-2 border-b border-line bg-subtle px-3 py-2">
             <span className="text-[12.5px] text-ink-2">{sel.size} selected</span>
+            <span className="hidden text-[12px] text-muted md:inline" title="Settings → Email → Sending">· sends {windowLabel(windowOf({ sendWindow: settings.sendWindow }))}</span>
             <div className="flex-1" />
             {phase ? (
               <div className="w-72">
@@ -278,9 +279,8 @@ function DraftsInner() {
                         {(() => {
                           const others = (reachedByBank.get(c.bank) ?? []).filter((o) => o.id !== c.id);
                           return others.length ? (
-                            <div className="mt-0.5 text-[11.5px] text-amber" title={others.map((o) => `${o.name} (${o.status.replace("_", " ")})`).join("\n")}>
-                              {others.length} already contacted here: {others.slice(0, 2).map((o) => o.firstName || o.name).join(", ")}
-                              {others.length > 2 ? "…" : ""}
+                            <div className="mt-0.5 text-[11.5px] text-muted" title={others.map((o) => `${o.name} (${o.status.replace("_", " ")})`).join("\n")}>
+                              {others.length} other{others.length === 1 ? "" : "s"} emailed here
                             </div>
                           ) : null;
                         })()}
@@ -394,10 +394,6 @@ function RowChecks({ c, onLeft }: { c: Contact; onLeft: (employer: string) => vo
   const senior = vpPlusWarning(c, rules);
   const left = leftFirm(c);
   const verified = emailVerified(c);
-  // Select the stored value and derive outside: windowOf returns a new object each call, which loops forever in zustand v5.
-  const saved = useStore((s) => s.settings.sendWindow);
-  const w = windowOf({ sendWindow: saved });
-  const send = { label: windowLabel(w), hourPT: w.start };
   return (
     <div className="mt-0.5 space-y-0.5 text-[11.5px]">
       {senior && (
@@ -422,8 +418,6 @@ function RowChecks({ c, onLeft }: { c: Contact; onLeft: (employer: string) => vo
           Email not verified ({c.emailSource}: {c.emailStatus || "unknown"}). No draft until it is: check it or use it anyway on their page.
         </div>
       ))}
-      {!c.profile && <div className="text-muted">Check their LinkedIn: title, team and office come from the current profile.</div>}
-      <div className="text-muted">Send at {send.label}</div>
     </div>
   );
 }

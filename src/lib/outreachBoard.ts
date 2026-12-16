@@ -114,6 +114,19 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
 }
 
 /**
+ * What a bank needs next on Outreach home (owner, 2026-12-15: sections instead of one long list): ready = people to
+ * email (or drafts to schedule) → emails = found people with no checked address → people = room left, nobody to email
+ * → full = enough people there. `check:pageviews`.
+ */
+export type BoardSectionId = "ready" | "emails" | "people" | "full";
+export function boardSection(r: Pick<BoardRow, "ready" | "drafted" | "needEmail" | "missing">): BoardSectionId {
+  if (r.ready.length || r.drafted.length) return "ready";
+  if (r.needEmail.length) return "emails";
+  if (r.missing > 0) return "people";
+  return "full";
+}
+
+/**
  * The board's inputs from your data: the same banks as Bank coverage (not hidden, not PE, offered somewhere). A bank
  * with no tier on your lists gets the built-in one (Goldman = bulge bracket), so prestige still ranks it.
  */

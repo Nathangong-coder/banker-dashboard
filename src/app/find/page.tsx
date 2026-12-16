@@ -143,7 +143,7 @@ function FindInner() {
             <dt className="text-muted">Companies</dt>
             <dd>
               {chosen.length ? chosen.map((x) => x.r.bank).slice(0, 6).join(", ") : "None of them still need people"}
-              {chosen.length > 6 ? ` +${chosen.length - 6}` : ""} <span className="text-muted">({people} people)</span>
+              {chosen.length > 6 ? ` +${chosen.length - 6}` : ""} <span className="text-muted">({people} {people === 1 ? "person" : "people"} to find)</span>
             </dd>
             <dt className="text-muted">Levels</dt>
             <dd>{opts.levels.map((l) => SENIORITY_LABEL[l]).join(", ")}</dd>
@@ -322,7 +322,7 @@ function LinkedInWarning({ extVersion }: { extVersion?: string }) {
 
 function Companies({ board, picked, setPicked, byKey }: { board: BoardRow[]; picked: Picked; setPicked: (f: (m: Picked) => Picked) => void; byKey: Map<string, BoardRow> }) {
   const [q, setQ] = useState("");
-  const list = board.filter((r) => !q.trim() || r.bank.toLowerCase().includes(q.trim().toLowerCase()));
+  const list = board.filter((r) => !q.trim() || r.bank.toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => Number(b.missing > 0) - Number(a.missing > 0));
   const toggle = (r: BoardRow) =>
     setPicked((m) => {
       const n = new Map(m);
@@ -350,11 +350,18 @@ function Companies({ board, picked, setPicked, byKey }: { board: BoardRow[]; pic
             {picked.size > 0 && <QuickChip onClick={() => setPicked(() => new Map())}>Clear</QuickChip>}
           </div>
         </div>
+        <div className="flex items-center justify-between border-b border-line bg-subtle px-3 py-1 text-[12px] text-muted">
+          <span>{picked.size ? `${picked.size} picked` : "Pick one or more"}</span>
+          <span>{list.filter((r) => r.missing > 0).length} need people</span>
+        </div>
         <ul className="flex-1 overflow-y-auto">
-          {list.map((r) => {
+          {list.map((r, i) => {
             const on = picked.has(r.key);
+            // Banks with room first, then a divider before the ones that already have enough people.
+            const divider = r.missing === 0 && (i === 0 || list[i - 1].missing > 0);
             return (
               <li key={r.key}>
+                {divider && <div className="border-b border-line bg-subtle px-3 py-1 text-[12px] font-semibold text-muted">Enough people already</div>}
                 <button type="button" aria-pressed={on} onClick={() => toggle(r)} className={cn("flex w-full items-center gap-2.5 border-b border-line px-3 py-2 text-left hover:bg-subtle", on && "bg-brass-soft shadow-[inset_2px_0_0_var(--color-brass-strong)]")}>
                   <span className={cn("grid size-4 shrink-0 place-items-center rounded border", on ? "border-brass-strong bg-brass-strong text-white" : "border-line-2")}>{on && <Check className="size-3" />}</span>
                   <span className="min-w-0 flex-1">
@@ -391,7 +398,7 @@ function Companies({ board, picked, setPicked, byKey }: { board: BoardRow[]; pic
                           <span className="font-medium">
                             {o.office} {o.team}
                           </span>
-                          <span className="block text-[11.5px] text-muted">{o.full ? "Someone's live here" : `${o.awaiting} emailed · ${o.found} found`}</span>
+                          <span className="block text-[11.5px] text-muted">{o.full ? "Full: someone's talking to you here" : `${o.awaiting} emailed · ${o.found} found`}</span>
                         </span>
                         <span className="flex items-center gap-1" aria-label={`People to find at ${o.office}`}>
                           <button type="button" aria-label="Fewer" onClick={() => setNeed(key, o.office, need - 1)} className="grid size-6 place-items-center rounded border border-line-2 hover:bg-hover">

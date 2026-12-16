@@ -152,20 +152,26 @@ export interface ColdBank {
   teams: { label: string; people: ColdPerson[] }[];
 }
 
+/** Where one person you've emailed stands now (undefined = never emailed, nothing queued). */
+export function coldPersonOf(c: Contact, now = Date.now()): ColdPerson | undefined {
+  const last = yourEmailDays(c).filter((x) => Date.parse(x) <= now).sort().pop();
+  const queued = queuedFor(c, now);
+  if (!last && !queued) return undefined;
+  const heard = [c.lastHeardAt, c.repliedAt].filter((x): x is string => !!x).sort().pop();
+  if (queued) return { c, state: `Scheduled ${md(queued)}`, at: queued, tone: "scheduled" };
+  if (heard && (!last || heard > last)) return { c, state: `Replied ${md(heard)}`, at: heard, tone: "replied" };
+  if (outOfPlay(c)) return { c, state: `Moved on · last email ${md(last!)}`, at: last!, tone: "done" };
+  if (c.followUps > 0) return { c, state: `Follow-up #${c.followUps} sent ${md(last!)}`, at: last!, tone: "waiting" };
+  return { c, state: `Emailed ${md(last!)}`, at: last!, tone: heard ? "replied" : "waiting" };
+}
+
 /** Everyone you've emailed, by bank → office · team (like Bank coverage's expanded rows). */
 export function coldBankPeople(contacts: Contact[], now = Date.now(), taste?: Taste | null): ColdBank[] {
   const by = new Map<string, ColdBank & { byTeam: Map<string, ColdPerson[]> }>();
   for (const c of contacts) {
-    const last = yourEmailDays(c).filter((x) => Date.parse(x) <= now).sort().pop();
-    const queued = queuedFor(c, now);
-    if (!last && !queued) continue;
+    const p = coldPersonOf(c, now);
+    if (!p) continue;
     const heard = [c.lastHeardAt, c.repliedAt].filter((x): x is string => !!x).sort().pop();
-    let p: ColdPerson;
-    if (queued) p = { c, state: `Scheduled ${md(queued)}`, at: queued, tone: "scheduled" };
-    else if (heard && (!last || heard > last)) p = { c, state: `Replied ${md(heard)}`, at: heard, tone: "replied" };
-    else if (outOfPlay(c)) p = { c, state: `Moved on · last email ${md(last!)}`, at: last!, tone: "done" };
-    else if (c.followUps > 0) p = { c, state: `Follow-up #${c.followUps} sent ${md(last!)}`, at: last!, tone: "waiting" };
-    else p = { c, state: `Emailed ${md(last!)}`, at: last!, tone: heard ? "replied" : "waiting" };
     const key = canonBank(c.bank || "Unknown") || "unknown";
     let b = by.get(key);
     if (!b) by.set(key, (b = { key, bank: c.bank || "Unknown", emailed: 0, waiting: 0, replied: 0, lastAt: "", teams: [], byTeam: new Map() }));

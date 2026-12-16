@@ -16,9 +16,12 @@ import { appRowForCycle, targetSummer } from "@/lib/programs";
 import { canonBank } from "@/lib/banks";
 import { isPrivateEquity } from "@/lib/bankTabs";
 import type { ProgressBank } from "@/lib/digestFormat";
+import type { Contact } from "@/lib/types";
 import type { BankDetailView } from "./BankDetail";
 import { toggleTasteFirm, useTaste } from "@/lib/tasteActions";
 import { inTaste, tasteOffices, tasteRank, tasteTeams } from "@/lib/taste";
+import { vpPlusWarning } from "@/lib/seniority";
+import { rulesOf } from "@/lib/outreach";
 
 /**
  * Every bank you're tracking with what the Process tracker and Bank coverage show for it (owner, 2026-11-21):
@@ -89,6 +92,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
   const coverage = useStore((s) => s.coverage);
   const banks = useStore((s) => s.banks);
   const followUp = useStore((s) => s.settings.followUp);
+  const outreachRules = useStore((s) => s.settings.outreach);
   const jobs = useStore((s) => s.apply.jobs);
   const gradDate = useStore((s) => s.apply.profile.gradDate);
   const classYear = useStore((s) => s.settings.profile.year);
@@ -102,6 +106,12 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
     const ratings = coverage.ratings ?? NO_RATINGS;
     const cap = Math.max(1, followUp.livePerBank);
     const warmOf = warmRule(now);
+    // VP+ with no tie (your rule; outreachRun#seniorBlocked): shown as held on the bank page, never offered to email.
+    const rules = rulesOf({ outreach: outreachRules });
+    const held = (c: Contact) => {
+      const w = vpPlusWarning(c, rules);
+      return !!w && !w.tie;
+    };
     const views: BankView[] = [];
     for (const r of rows) {
       if (r.bucket === "hidden" || (scoped && r.notOffered)) continue;
@@ -117,7 +127,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
       const offices = officesFor(r.name, r.desks, DESK_PRESETS, r.specialty?.teams);
       const deskBase = offices.map((o) => ({ office: o.office, team: o.team }));
       const desks = targetDesks(deskBase, coverage.deskPick?.[r.key], coverage.deskFocus, inTaste(taste, r.key) ? { teams: tasteTeams(taste, r.key), offices: tasteOffices(taste, r.key) } : undefined);
-      const tally = bankTally(r.allContacts, desks, cap, (c) => nextAction(c, followUp, banks[bankKey(c.bank, c.region)]), now, warmOf);
+      const tally = bankTally(r.allContacts, desks, cap, (c) => nextAction(c, followUp, banks[bankKey(c.bank, c.region)]), now, warmOf, held);
       const slots = officeSlots(r.allContacts, offices, cap, now);
       const set = coverage.processTargets?.[r.key];
       const health = bankHealth(r.allContacts);
@@ -154,7 +164,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
       });
     }
     return { views, rows, cycle: cyc };
-  }, [contacts, tables, targets, coverage, banks, followUp, jobs, gradDate, classYear, scoped, cycleYear, now, taste]);
+  }, [contacts, tables, targets, coverage, banks, followUp, outreachRules, jobs, gradDate, classYear, scoped, cycleYear, now, taste]);
 }
 
 /** Star / unstar a bank = add it to / take it off your top 10 (lib/tasteActions.ts; an 11th asks which to replace). */

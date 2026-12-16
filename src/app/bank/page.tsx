@@ -7,7 +7,7 @@ import { BookOpen, Briefcase, Building2, ExternalLink, Globe, MessageSquareText,
 import { useStore } from "@/lib/store";
 import { columnsOf } from "@/lib/processTracker";
 import { chatCount, chatsToCheck } from "@/lib/chatEvidence";
-import { BankDetail } from "@/components/BankDetail";
+import { BankPeople } from "@/components/BankPeople";
 import { moveToColumn, toggleStar, useBankViews } from "@/components/useBankViews";
 import { Path, RecordHeader, RelatedCard } from "@/components/crm";
 import { Button, Card, Empty } from "@/components/ui";
@@ -98,9 +98,6 @@ function Bank() {
             <Button icon={<Star className={cn("size-4", v.starred && "fill-current")} />} onClick={() => toggleStar(v.r.key, v.r.name)} aria-pressed={v.starred}>
               {v.starred ? "Starred" : "Star"}
             </Button>
-            <Link href={`/drafts?bank=${enc(v.r.name)}`} className="inline-flex h-8 items-center gap-1.5 rounded border border-line-2 bg-panel px-3 text-[13px] font-medium text-brass-ink hover:bg-hover">
-              Drafts
-            </Link>
             <BankGmailButton bank={v.r.name} />
             <Link href={`/find?banks=${enc(v.r.name)}`} className="inline-flex h-8 items-center gap-1.5 rounded bg-brass-strong px-3 text-[13px] font-medium text-white hover:bg-brass-hover">
               <Search className="size-4" /> Find people
@@ -109,31 +106,11 @@ function Bank() {
         }
         fields={[
           { label: "Tier", value: v.r.tier || "—" },
-          {
-            label: "Website",
-            value: profile?.website ? (
-              <a href={profile.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brass-ink hover:underline">
-                {hostOf(profile.website)} <ExternalLink className="size-3" />
-              </a>
-            ) : (
-              "—"
-            ),
-          },
-          {
-            label: "Job portal",
-            value: (
-              <a href={careers.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brass-ink hover:underline" title={careers.source === "search" ? "No portal saved yet: Edit to add it" : undefined}>
-                {careers.label} <ExternalLink className="size-3" />
-              </a>
-            ),
-          },
           { label: "Desks", value: offices || "—" },
           { label: `Summer ${cycle.cycle}`, value: v.app ? APP_WORD[v.app] : "No application yet" },
-          { label: "SA opened", value: <OpenedField bankKey={v.r.key} /> },
           { label: "Emailed", value: v.tally.emailed },
-          { label: "Waiting on a reply", value: `${v.tally.outstanding} of ${v.tally.capacity}${v.tally.live ? ` · ${v.tally.live} live` : ""}` },
+          { label: "Waiting on a reply", value: `${v.tally.outstanding} of ${v.tally.capacity}` },
           { label: "Chats", value: <>{v.health.chats}{v.health.toCheck > 0 && <span className="text-amber"> (+{v.health.toCheck} to confirm)</span>}</> },
-          { label: "How it's going", value: v.health.why },
         ]}
       >
         <Path steps={steps} current={v.column.id} onPick={(id) => moveToColumn(v.r.key, id === v.column.id ? null : id, cycle)} label="Process step" />
@@ -154,9 +131,7 @@ function Bank() {
       <DeskDashboard v={v} />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <Card className="min-w-0 p-4">
-          <BankDetail x={v} />
-        </Card>
+        <BankPeople v={v} />
         <div className="grid content-start gap-3">
           <RelatedCard
             title="About"
@@ -192,16 +167,28 @@ function Bank() {
               <p className="text-[13px] text-muted">{needsInfo ? "Looking it up on Wikipedia…" : "Nothing yet. Edit to add what the firm does."}</p>
             )}
             {profile?.notes && <p className="mt-2 border-t border-line pt-2 text-[13px] whitespace-pre-line text-ink">{profile.notes}</p>}
-            <div className="mt-2 flex flex-wrap gap-x-3 text-[12px]">
-              <a href={careers.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brass-ink hover:underline">
-                <Briefcase className="size-3.5" /> Apply / careers
-              </a>
-              {profile?.website && (
-                <a href={profile.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brass-ink hover:underline">
-                  <Globe className="size-3.5" /> Website
+            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-line pt-2 text-[12.5px]">
+              <dt className="text-muted">Job portal</dt>
+              <dd>
+                <a href={careers.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-brass-ink hover:underline" title={careers.source === "search" ? "No portal saved yet: Edit to add it" : undefined}>
+                  <Briefcase className="size-3.5 shrink-0" /> <span className="truncate">{careers.label}</span>
                 </a>
+              </dd>
+              {profile?.website && (
+                <>
+                  <dt className="text-muted">Website</dt>
+                  <dd>
+                    <a href={profile.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-brass-ink hover:underline">
+                      <Globe className="size-3.5" /> {hostOf(profile.website)} <ExternalLink className="size-3" />
+                    </a>
+                  </dd>
+                </>
               )}
-            </div>
+              <dt className="text-muted">SA opened</dt>
+              <dd>
+                <OpenedField bankKey={v.r.key} />
+              </dd>
+            </dl>
           </RelatedCard>
           <RelatedCard title="Chats here" icon={<MessageSquareText />} count={v.health.chats}>
             {talked.length ? (

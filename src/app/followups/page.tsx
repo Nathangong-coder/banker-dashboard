@@ -99,11 +99,27 @@ export default function FollowupsPage() {
         }
       />
 
-      {/* One page, no tabs (owner, 2026-11-24): who you emailed by bank, the calendar, then what to send. */}
+      {/* One page (owner, 2026-12-15): firms by where they stand, then what to send, then the calendar (folded). */}
       <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
-        <ColdOverview />
-        <FollowupCalendar contacts={s.contacts} mode="cold" />
-        <DueList key={queue.n} initialView={queue.view} bank={queue.bank} onClearBank={() => setQueue({ view: queue.view, n: queue.n + 1 })} onOpen={setOpen} onSync={runSync} syncing={!!sync} />
+        <ColdOverview
+          onDue={(bank) => {
+            setQueue({ view: "due", bank, n: queue.n + 1 });
+            requestAnimationFrame(() => document.getElementById("queue")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+          }}
+        />
+        <div id="queue" className="scroll-mt-28">
+          <DueList key={queue.n} initialView={queue.view} bank={queue.bank} onClearBank={() => setQueue({ view: queue.view, n: queue.n + 1 })} onOpen={setOpen} onSync={runSync} syncing={!!sync} />
+        </div>
+        <details className="group rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[14px] font-semibold text-ink hover:bg-subtle">
+            <ChevronDown className="size-4 -rotate-90 text-muted transition-transform group-open:rotate-0" aria-hidden="true" />
+            Calendar of your emails
+            <span className="text-[12px] font-normal text-muted">Each day: who you emailed and who wrote back</span>
+          </summary>
+          <div className="border-t border-line">
+            <FollowupCalendar contacts={s.contacts} mode="cold" />
+          </div>
+        </details>
       </div>
 
       <ContactModal contact={open} onClose={() => setOpen(null)} />

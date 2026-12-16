@@ -10,7 +10,7 @@ import { Badge, Button, Card, Checkbox, Empty, Menu, Modal, toast } from "@/comp
 import { PersonLinks } from "@/components/PersonLinks";
 import { ScheduledList } from "@/components/ScheduledList";
 import { bankKey, useStore } from "@/lib/store";
-import { boardInputs, outreachBoard, starsOf, type BoardRow } from "@/lib/outreachBoard";
+import { boardInputs, boardSection, outreachBoard, starsOf, type BoardRow, type BoardSectionId } from "@/lib/outreachBoard";
 import { nextAction, pendingFollowUpDraft } from "@/lib/followups";
 import { followUpTemplate } from "@/lib/template";
 import { templateCheck } from "@/lib/templateCheck";
@@ -37,7 +37,6 @@ import { byConnection } from "@/lib/plannedConnection";
  * banks still missing people ranked by prestige and how many are missing (darker = more missing; open one to work
  * on that bank alone, drafts included), and the follow-ups due as your template word for word.
  */
-const SHADE = ["", "bg-step-1", "bg-step-2", "bg-step-3", "bg-step-4"] as const;
 
 export default function OutreachHome() {
   const router = useRouter();
@@ -152,13 +151,7 @@ export default function OutreachHome() {
           </Link>
         </div>
       )}
-      {!linkedinOn && (
-        <div className="text-[12px] text-muted">
-          {extVersion
-            ? "To search LinkedIn from here, turn on “LinkedIn people search” in the Coverage extension's Options (test build), then reload this tab."
-            : "With the Coverage extension (test build) and “LinkedIn people search” on, Find people searches LinkedIn for you. Without it, Find people opens the search page."}
-        </div>
-      )}
+      {!linkedinOn && extVersion && <div className="text-[12px] text-muted">To search LinkedIn from here, turn on “LinkedIn people search” in the Coverage extension&apos;s Options (test build), then reload this tab.</div>}
       {run.text && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-[13px]">
           {run.running && <span className="size-2 animate-pulse rounded-full bg-brass-strong" aria-hidden="true" />}
@@ -325,6 +318,8 @@ function BankTable(p: {
 }) {
   const [showFull, setShowFull] = useState(false);
   const rows = showFull ? p.board : p.board.filter((r) => r.missing > 0 || r.found.length);
+  // Sections by what each bank needs next (owner, 2026-12-15): send → find emails → find people → enough people.
+  const groups = BOARD_SECTIONS.map((s) => ({ ...s, rows: rows.filter((r) => boardSection(r) === s.id) })).filter((g) => g.rows.length);
   if (!p.board.length)
     return (
       <Card>
@@ -336,7 +331,7 @@ function BankTable(p: {
   return (
     <Card data-tour="outreach-board">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <h3 className="text-[14px] font-semibold">Banks missing people</h3>
+        <h3 className="text-[14px] font-semibold">Banks</h3>
         <label className="flex items-center gap-1.5 text-[12px] text-muted">
           <Checkbox checked={showFull} onChange={setShowFull} label="Show full banks too" /> Show banks with enough people
         </label>
@@ -348,13 +343,22 @@ function BankTable(p: {
               <th className="w-8 px-2 py-2" />
               <th className="px-2 py-2 font-semibold">Bank</th>
               <th className="px-2 py-2 font-semibold">Offices (emailed + found / cap)</th>
-              <th className="px-2 py-2 text-right font-semibold">Missing</th>
+              <th className="px-2 py-2 text-right font-semibold" title="People still to find so every office has its cap emailed">To find</th>
               <th className="px-2 py-2 font-semibold">Found, not emailed</th>
               <th className="px-2 py-2" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
-            {rows.map((r) => {
+          {groups.map((g) => (
+          <tbody key={g.id} className="divide-y divide-line border-t border-line">
+            <tr className="bg-panel">
+              <td colSpan={6} className="px-4 pt-3 pb-1.5">
+                <span className="text-[13px] font-semibold text-ink">{g.title}</span>
+                <span className="num ml-2 text-[12px] text-muted">
+                  {g.rows.length} {g.rows.length === 1 ? "bank" : "banks"} · {g.hint}
+                </span>
+              </td>
+            </tr>
+            {g.rows.map((r) => {
               const isOpen = p.open === r.key;
               return (
                 <Fragment key={r.key}>
@@ -379,10 +383,7 @@ function BankTable(p: {
                       </div>
                     </td>
                     <td className="px-2 py-2 text-right">
-                      <span className="inline-flex items-center gap-2">
-                        <span className="num font-semibold">{r.missing || "—"}</span>
-                        <span className={cn("size-4 rounded-sm border border-line", SHADE[r.shade])} aria-hidden="true" />
-                      </span>
+                      <span className="num font-semibold">{r.missing || <span className="font-normal text-muted">—</span>}</span>
                     </td>
                     <td className="px-2 py-2 text-[12px] text-ink-2">
                       {[r.needEmail.length && `${r.needEmail.length} need email`, r.ready.length && `${r.ready.length} ready`, r.drafted.length && `${r.drafted.length} drafted`, r.held.length && `${r.held.length} VP+ held`].filter(Boolean).join(" · ") || <span className="text-muted">—</span>}
@@ -402,11 +403,19 @@ function BankTable(p: {
               );
             })}
           </tbody>
+          ))}
         </table>
       </div>
     </Card>
   );
 }
+
+const BOARD_SECTIONS: { id: BoardSectionId; title: string; hint: string }[] = [
+  { id: "ready", title: "Ready to email", hint: "people with a checked email, or drafts to schedule" },
+  { id: "emails", title: "Need email addresses", hint: "people found, no checked email yet" },
+  { id: "people", title: "Need people", hint: "room on a desk and nobody found to email" },
+  { id: "full", title: "Enough people", hint: "every office has its cap emailed or someone live" },
+];
 
 /** The one next thing for this bank, as a button. */
 function RowAction({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule }: { r: BoardRow; busy: string | null; linkedinOn: boolean; onFind: (r: BoardRow) => void; onEmails: (l: Contact[]) => void; onDraft: (l: Contact[]) => void; onSchedule: (l: Contact[]) => void }) {

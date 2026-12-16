@@ -1,16 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, LayoutGrid, MailPlus, Search, SlidersHorizontal } from "lucide-react";
 import Link from "@/components/Link";
-import { useStore } from "@/lib/store";
-import { deskChoices, deskId, deskLabel, focusOn, type Desk, type DeskStats, type DeskTodo } from "@/lib/bankDesks";
+import { bankKey, useStore } from "@/lib/store";
+import { deskChoices, deskId, deskLabel, deskSections, focusOn, type Desk, type DeskSectionId, type DeskStats, type DeskTodo } from "@/lib/bankDesks";
 import { cn } from "@/lib/util";
 import { markHandled } from "./CalendarActions";
 import { askSignIn } from "@/lib/session";
 import { locationMatches } from "@/lib/desks";
-import { pendingSend, sendLabel } from "@/lib/followups";
+import { nextAction, type NextAction } from "@/lib/followups";
 import type { Contact } from "@/lib/types";
 import { BatchSchedule } from "./BatchSchedule";
 import { BulkAddPeople } from "./BulkAddPeople";
@@ -39,6 +39,8 @@ export function DeskDashboard({ v }: { v: BankView }) {
   const router = useRouter();
   const focus = useStore((s) => s.coverage.deskFocus);
   const pick = useStore((s) => s.coverage.deskPick?.[v.r.key]);
+  const followUpRules = useStore((s) => s.settings.followUp);
+  const banks = useStore((s) => s.banks);
   const [editing, setEditing] = useState(false);
   const [batch, setBatch] = useState<Contact[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -102,15 +104,18 @@ export function DeskDashboard({ v }: { v: BankView }) {
   const findEmails = (list: Contact[]) => openEmailFinder({ ids: list.map((c) => c.id), bank: v.r.name });
 
   const focused = focusOn(focus);
+  const actionOf = useCallback((c: Contact) => nextAction(c, followUpRules, banks[bankKey(c.bank, c.region)]), [followUpRules, banks]);
+  const unplaced = t.unplaced.people.length > 0;
+  const passed = t.desks.reduce((n, d) => n + d.passedOn.length, 0) + t.unplaced.passedOn.length;
   return (
     <section id="desks" className="scroll-mt-28 rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-2">
         <LayoutGrid className="size-[18px] text-muted" aria-hidden="true" />
-        <h2 className="text-[14px] font-semibold text-ink">Desks</h2>
+        <h2 className="text-[14px] font-semibold text-ink">People by desk</h2>
         <span className="num text-[12px] text-muted">
-          <b className="font-semibold text-ink">{t.outstanding}/{t.capacity}</b> waiting · {t.live} live · {t.emailed} emailed
+          {t.emailed} emailed · <b className="font-semibold text-ink">{t.outstanding} of {t.capacity}</b> waiting
+          {t.live > 0 && ` · ${t.live} talking`}
           {t.todo > 0 && <span className="text-red"> · {t.todo} to do</span>}
-          {t.soon > 0 && <span> · {t.soon} to draft ahead</span>}
           {pick?.length ? " · desks set by you" : ""}
         </span>
         <div className="flex-1" />
@@ -119,15 +124,24 @@ export function DeskDashboard({ v }: { v: BankView }) {
           Desks here
         </Button>
       </header>
-      {t.desks.length ? (
+      {t.desks.length || unplaced ? (
         <div className="grid gap-px border-t border-line bg-line sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
           {t.desks.map((d) => (
-            <DeskColumn key={deskId(d.desk)} d={d} bank={v.r.name} busy={busy} sel={sel} setSel={setSel} onNew={emailNew} onFollowUp={followUp} onSchedule={(l) => setBatch(l)} onEmails={findEmails} />
+            <DeskColumn key={deskId(d.desk)} d={d} bank={v.r.name} actionOf={actionOf} busy={busy} sel={sel} setSel={setSel} onNew={emailNew} onFollowUp={followUp} onSchedule={(l) => setBatch(l)} onEmails={findEmails} />
           ))}
+          {unplaced && <DeskColumn d={t.unplaced} bank={v.r.name} actionOf={actionOf} busy={busy} sel={sel} setSel={setSel} onNew={emailNew} onFollowUp={followUp} onSchedule={(l) => setBatch(l)} onEmails={findEmails} />}
         </div>
       ) : (
         <p className="border-t border-line px-4 py-3 text-[13px] text-muted">
           {focused ? "No desk here matches your focus (only " + [focus?.offices?.[0], focus?.teams?.[0]].filter(Boolean).join(" / ") + "). Clear it, or add a desk with Desks here." : "No desks yet. Add one with Desks here."}
+        </p>
+      )}
+      {passed > 0 && (
+        <p className="border-t border-line px-4 py-2 text-[12px] text-muted">
+          {passed} {passed === 1 ? "person" : "people"} you passed on (moved on, bounced, left or said no) {passed === 1 ? "isn't" : "aren't"} shown.{" "}
+          <Link href={`/sheet?view=contacts&bank=${encodeURIComponent(v.r.name)}`} className="text-brass-ink hover:underline">
+            See everyone
+          </Link>
         </p>
       )}
       <BulkAddPeople v={v} />
@@ -141,9 +155,14 @@ export function DeskDashboard({ v }: { v: BankView }) {
   );
 }
 
+const SECTION_TONE: Partial<Record<DeskSectionId, "red" | "green" | "amber">> = { talking: "green", held: "amber" };
+/** Sections that start folded once they're long (people you're not acting on right now). */
+const FOLD_AT = 5;
+
 function DeskColumn({
   d,
   bank,
+  actionOf,
   busy,
   sel,
   setSel,
@@ -154,6 +173,7 @@ function DeskColumn({
 }: {
   d: DeskStats;
   bank: string;
+  actionOf: (c: Contact) => NextAction;
   busy: string | null;
   sel: Set<string>;
   setSel: (s: Set<string>) => void;
@@ -162,9 +182,16 @@ function DeskColumn({
   onSchedule: (l: Contact[]) => void;
   onEmails: (l: Contact[]) => void;
 }) {
+  const [now] = useState(() => Date.now());
+  const noDesk = !d.desk.office;
   // The connection each first email will use (lib/plannedConnection.ts); Ready to email goes strongest first.
-  const plans = useConnectionPlans(useMemo(() => [...d.ready, ...d.drafted, ...d.noEmail], [d.ready, d.drafted, d.noEmail]));
-  const ready = useMemo(() => byConnection(d.ready, (c) => plans.get(c.id)), [d.ready, plans]);
+  const plans = useConnectionPlans(useMemo(() => [...d.ready, ...d.drafted, ...d.noEmail, ...d.held], [d.ready, d.drafted, d.noEmail, d.held]));
+  const sections = useMemo(() => {
+    const s = deskSections(d, actionOf, now);
+    const ready = s.find((x) => x.id === "ready");
+    if (ready) ready.people = byConnection(ready.people.map((p) => p.c), (c) => plans.get(c.id)).map((c) => ready.people.find((p) => p.c.id === c.id)!);
+    return s;
+  }, [d, actionOf, now, plans]);
   const ticked = d.ready.filter((c) => sel.has(c.id));
   const toggle = (id: string) => {
     const n = new Set(sel);
@@ -172,122 +199,89 @@ function DeskColumn({
     else n.add(id);
     setSel(n);
   };
-  // Each person once: someone on the to-do list or scheduled isn't repeated under Waiting / Live.
-  const shown = new Set([...d.todo.map((t) => t.c.id), ...d.scheduled.map((c) => c.id)]);
-  const waiting = d.outstanding.filter((c) => !shown.has(c.id));
-  const live = d.live.filter((c) => !shown.has(c.id));
   const coldDue = d.todo.filter((t) => t.kind === "follow_up").map((t) => t.c);
-  const empty = !d.todo.length && !d.drafted.length && !d.scheduled.length && !d.ready.length && !d.noEmail.length && !waiting.length && !live.length;
   const state = d.live.length ? { text: "Talking to someone", dot: "bg-green" } : d.open === 0 ? { text: "Full", dot: "bg-green" } : { text: `Room for ${d.open}`, dot: "bg-amber" };
   return (
     <div className="bg-panel px-5 pt-4 pb-5">
       <div className="flex items-center gap-2">
-        <h3 className="text-[15px] font-semibold text-ink">{deskLabel(d.desk)}</h3>
-        <span className="ml-auto">
-          <OfficeGmailLink bank={bank} office={d.desk.office} />
-        </span>
+        <h3 className="text-[15px] font-semibold text-ink">{noDesk ? "No desk yet" : deskLabel(d.desk)}</h3>
+        <span className="num text-[12px] text-muted">{d.people.length}</span>
+        {!noDesk && (
+          <span className="ml-auto">
+            <OfficeGmailLink bank={bank} office={d.desk.office} />
+          </span>
+        )}
       </div>
-      <div className="num mt-1 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
-        <span className={cn("size-1.5 rounded-full", state.dot)} aria-hidden="true" />
-        <span className="text-ink-2">{state.text}</span>
-        <span aria-hidden="true">·</span>
-        <span title="Emailed, no reply yet, not moved on">
-          <b className="font-semibold text-ink">{d.outstanding.length}/{d.cap}</b> waiting
-        </span>
-        <span aria-hidden="true">·</span>
-        <span title="Talking: a chat booked or had, a reply this week, a referral">
-          <b className="font-semibold text-ink">{d.live.length}</b> live
-        </span>
-        <span aria-hidden="true">·</span>
-        <span title="Everyone you've emailed here, ever">
-          <b className="font-semibold text-ink">{d.emailed.length}</b> emailed
-        </span>
-      </div>
+      {noDesk ? (
+        <p className="mt-1 text-[12.5px] text-muted">No office set, or an office / team you don&apos;t target here. Edit someone (✎) to set their office and they move onto that desk.</p>
+      ) : (
+        <div className="num mt-1 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
+          <span className={cn("size-1.5 rounded-full", state.dot)} aria-hidden="true" />
+          <span className="text-ink-2">{state.text}</span>
+          <span aria-hidden="true">·</span>
+          <span title="Emailed, no reply yet, not moved on">
+            <b className="font-semibold text-ink">{d.outstanding.length} of {d.cap}</b> waiting
+          </span>
+          <span aria-hidden="true">·</span>
+          <span title="Everyone you've emailed here, ever">{d.emailed.length} emailed</span>
+        </div>
+      )}
 
-      <div className="mt-5 space-y-5">
-        {d.todo.length > 0 && (
-          <Section title="To do" count={d.todo.length} tone={d.todo.some((x) => !x.soon) ? "red" : undefined}>
-            {d.todo.map((t) => (
-              <Row key={t.c.id} c={t.c} sub={<span className={t.soon === "draft" ? "text-muted" : t.soon === "warn" ? "text-amber" : TODO_TONE[t.kind]}>{t.what}</span>} right={t.kind !== "follow_up" && <DoneButton c={t.c} kind={t.kind} />} />
+      <div className="mt-4 space-y-4">
+        {sections.map((s) => (
+          <Section
+            key={s.id}
+            title={s.title}
+            count={s.people.length}
+            tone={s.id === "todo" ? (s.people.some((p) => !p.todo?.soon) ? "red" : undefined) : SECTION_TONE[s.id]}
+            fold={s.id === "replied" || s.id === "other" || s.id === "held" || s.id === "waiting" ? FOLD_AT : undefined}
+            action={
+              s.id === "scheduled" ? (
+                <Link href="/outgoing" className="text-[12px] font-medium text-brass-ink hover:underline">
+                  Change times
+                </Link>
+              ) : s.id === "ready" ? (
+                <button type="button" className="text-[12px] font-medium text-brass-ink hover:underline" onClick={() => setSel(ticked.length === d.ready.length ? new Set([...sel].filter((id) => !d.ready.some((c) => c.id === id))) : new Set([...sel, ...d.ready.map((c) => c.id)]))}>
+                  {ticked.length === d.ready.length ? "Clear" : "Pick all"}
+                </button>
+              ) : undefined
+            }
+            rows={s.people.map((p) => (
+              <Row
+                key={p.c.id}
+                c={p.c}
+                sub={<span className={s.id === "todo" ? (p.todo?.soon === "draft" ? "text-muted" : p.todo?.soon === "warn" ? "text-amber" : TODO_TONE[p.todo!.kind]) : undefined}>{noDesk ? [placeOf(p.c), p.note].filter(Boolean).join(" · ") : p.note}</span>}
+                pick={s.id === "ready" ? <Checkbox checked={sel.has(p.c.id)} onChange={() => toggle(p.c.id)} label={`Pick ${p.c.name}`} /> : undefined}
+                right={s.id === "todo" ? p.todo!.kind !== "follow_up" && <DoneButton c={p.c} kind={p.todo!.kind} /> : s.id === "ready" || s.id === "drafted" || s.id === "held" ? <ConnectionChip plan={plans.get(p.c.id)} className="min-w-0 max-w-full" /> : undefined}
+              />
             ))}
-            {coldDue.length > 0 && (
+          >
+            {s.id === "todo" && coldDue.length > 0 && (
               <Button size="sm" variant="primary" className="mt-2" loading={busy === "fu"} disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onFollowUp(coldDue)}>
                 Draft &amp; schedule {coldDue.length} follow-up{coldDue.length === 1 ? "" : "s"}
               </Button>
             )}
-          </Section>
-        )}
-        {d.drafted.length > 0 && (
-          <Section title="Drafted, not scheduled" count={d.drafted.length}>
-            {d.drafted.map((c) => (
-              <Row key={c.id} c={c} sub={c.position} right={<ConnectionChip plan={plans.get(c.id)} className="min-w-0 max-w-full" />} />
-            ))}
-            <Button size="sm" className="mt-2" disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onSchedule(d.drafted)}>
-              Schedule {d.drafted.length}
-            </Button>
-          </Section>
-        )}
-        {d.scheduled.length > 0 && (
-          <Section title="Scheduled" count={d.scheduled.length} action={<Link href="/outgoing" className="text-[12px] font-medium text-brass-ink hover:underline">Change times</Link>}>
-            {d.scheduled.map((c) => {
-              const p = pendingSend(c);
-              return (
-                <Row
-                  key={c.id}
-                  c={c}
-                  sub={p ? <span title={p.how === "waiting" ? "On “To schedule in Gmail”: the extension (or you) schedules it in Gmail" : undefined}>{c.sentAt ? "Follow-up" : "First email"} · {sendLabel(p.at)} · {HOW[p.how]}</span> : c.position}
-                />
-              );
-            })}
-          </Section>
-        )}
-        {d.ready.length > 0 && (
-          <Section
-            title="Ready to email"
-            count={d.ready.length}
-            action={
-              <button type="button" className="text-[12px] font-medium text-brass-ink hover:underline" onClick={() => setSel(ticked.length === d.ready.length ? new Set([...sel].filter((id) => !d.ready.some((c) => c.id === id))) : new Set([...sel, ...d.ready.map((c) => c.id)]))}>
-                {ticked.length === d.ready.length ? "Clear" : "Pick all"}
-              </button>
-            }
-          >
-            {ready.map((c) => (
-              <Row key={c.id} c={c} sub={c.position} pick={<Checkbox checked={sel.has(c.id)} onChange={() => toggle(c.id)} label={`Pick ${c.name}`} />} right={<ConnectionChip plan={plans.get(c.id)} className="min-w-0 max-w-full" />} />
-            ))}
-            {ticked.length > 0 && (
+            {s.id === "drafted" && (
+              <Button size="sm" className="mt-2" disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onSchedule(d.drafted)}>
+                Schedule {d.drafted.length}
+              </Button>
+            )}
+            {s.id === "ready" && ticked.length > 0 && (
               <Button size="sm" className="mt-2" variant={d.todo.length ? "secondary" : "primary"} loading={busy === "new"} disabled={!!busy} icon={<MailPlus className="size-3.5" />} onClick={() => onNew(ticked)}>
                 Draft &amp; schedule {ticked.length}
               </Button>
             )}
-            {ticked.length > d.open && !d.live.length && <p className="mt-1.5 text-[12px] text-amber">More than the {d.open} open here (your cap is {d.cap} waiting at once).</p>}
+            {s.id === "ready" && !noDesk && ticked.length > d.open && !d.live.length && <p className="mt-1.5 text-[12px] text-amber">More than the {d.open} open here (your cap is {d.cap} waiting at once).</p>}
+            {s.id === "held" && <p className="mt-1 text-[12px] text-muted">Your rule: no VP+ without a tie. Open someone to email them anyway.</p>}
+            {s.id === "noEmail" && (
+              <Button size="sm" className="mt-2" disabled={!!busy} onClick={() => onEmails(d.noEmail)} title="Look them up with Apollo / Hunter and see what each found">
+                Find emails…
+              </Button>
+            )}
           </Section>
-        )}
-        {d.noEmail.length > 0 && (
-          <Section title="Need an email" count={d.noEmail.length}>
-            {d.noEmail.map((c) => (
-              <Row key={c.id} c={c} sub={c.position} />
-            ))}
-            <Button size="sm" className="mt-2" disabled={!!busy} onClick={() => onEmails(d.noEmail)} title="Look them up with Apollo / Hunter and see what each found">
-              Find emails…
-            </Button>
-          </Section>
-        )}
-        {waiting.length > 0 && (
-          <Section title="Waiting on a reply" count={waiting.length}>
-            {waiting.map((c) => (
-              <Row key={c.id} c={c} sub={c.position} />
-            ))}
-          </Section>
-        )}
-        {live.length > 0 && (
-          <Section title="Live" count={live.length} tone="green">
-            {live.map((c) => (
-              <Row key={c.id} c={c} sub={c.position} />
-            ))}
-          </Section>
-        )}
-        {empty && <p className="text-[13px] text-muted">Nobody found here yet.</p>}
-        {!d.ready.length && !d.noEmail.length && d.open > 0 && (
+        ))}
+        {!sections.length && <p className="text-[13px] text-muted">Nobody found here yet.</p>}
+        {!noDesk && !d.ready.length && !d.noEmail.length && d.open > 0 && (
           <Link
             href={`/find?banks=${encodeURIComponent(bank)}&desk=${encodeURIComponent(`${d.desk.office}|${d.desk.team}`)}`}
             className="inline-flex items-center gap-1.5 text-[13px] font-medium text-brass-ink hover:underline"
@@ -299,6 +293,9 @@ function DeskColumn({
     </div>
   );
 }
+
+/** "NY", "Menlo Park", "office unknown" (the No desk yet column says where each person is). */
+const placeOf = (c: Contact) => (c.region && c.region !== "Other" ? c.region : c.location?.trim() || "office unknown");
 
 /** Already handled outside what Coverage sees (a text, LinkedIn, an email it missed): settles it (`handledAt`). */
 function DoneButton({ c, kind }: { c: Contact; kind: DeskTodo["kind"] }) {
@@ -318,17 +315,24 @@ function DoneButton({ c, kind }: { c: Contact; kind: DeskTodo["kind"] }) {
 }
 
 const TODO_TONE: Record<DeskTodo["kind"], string> = { reply: "text-red", thank: "text-red", follow_up: "text-red", check_in: "text-ink-2" };
-const HOW = { coverage: "Coverage sends it", gmail: "in Gmail", waiting: "waiting for Gmail" } as const;
 
-function Section({ title, count, tone, action, children }: { title: string; count: number; tone?: "red" | "green"; action?: React.ReactNode; children: React.ReactNode }) {
+function Section({ title, count, tone, action, rows, fold, children }: { title: string; count: number; tone?: "red" | "green" | "amber"; action?: React.ReactNode; rows: React.ReactNode[]; fold?: number; children?: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const shown = fold && !open && rows.length > fold + 1 ? rows.slice(0, fold) : rows;
   return (
     <section>
       <div className="flex items-baseline gap-2">
-        <h4 className={cn("text-[12px] font-semibold", tone === "red" ? "text-red" : tone === "green" ? "text-green" : "text-muted")}>{title}</h4>
+        <h4 className={cn("text-[12px] font-semibold", tone === "red" ? "text-red" : tone === "green" ? "text-green" : tone === "amber" ? "text-amber" : "text-muted")}>{title}</h4>
         <span className="num text-[12px] text-muted">{count}</span>
         {action && <span className="ml-auto">{action}</span>}
       </div>
-      <ul className="mt-1.5">{children}</ul>
+      <ul className="mt-1">{shown}</ul>
+      {shown.length < rows.length && (
+        <button type="button" className="mt-0.5 text-[12px] font-medium text-brass-ink hover:underline" onClick={() => setOpen(true)}>
+          Show {rows.length - shown.length} more
+        </button>
+      )}
+      {children}
     </section>
   );
 }
