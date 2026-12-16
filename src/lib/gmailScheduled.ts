@@ -66,6 +66,17 @@ export function applyGmailScheduled(opts: { interactive?: boolean } = {}): Promi
     }
     if (patches.length) useStore.getState().updateContacts(patches);
     useStore.getState().setOffSheet({ scheduled: r.items, scheduledCheckedAt: new Date().toISOString() });
+    // Emails that left Gmail's Scheduled folder because they went out (owner, 2026-12-16: Dhilan, Amanda, Sean
+    // Macsween stayed on Scheduled after 9 AM): read those conversations, then settle the hand-offs again.
+    const { handoffsToCheck } = await import("./handoff");
+    const check = handoffsToCheck(useStore.getState().contacts, now);
+    if (check.length) {
+      const { syncLedgers } = await import("./ledgerSync");
+      await syncLedgers({ ids: check, force: true }).catch(() => 0);
+      const again = confirmHandoff(useStore.getState().contacts, r.items, Date.now());
+      if (again.length) useStore.getState().updateContacts(again);
+      return patches.length + again.length;
+    }
     return patches.length;
   })().finally(() => {
     running = null;

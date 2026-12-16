@@ -1,6 +1,7 @@
 "use client";
 
 import { useStore } from "./store";
+import { isDemo } from "./session";
 import { gmailModify } from "./gmail";
 import { googleClientId } from "./keys";
 import { sendableDraft } from "./serverSync";
@@ -74,6 +75,8 @@ export async function labelBatch(n: number, interactive = false): Promise<boolea
   const st = useStore.getState();
   const b = batches().find((x) => x.n === n);
   if (!b || b.removedAt) return false;
+  // A quiet try never asks the demo to sign in (it popped "Sign in to connect Google" after every schedule).
+  if (!interactive && isDemo()) return false;
   const call = await gmailModify(googleClientId(st.settings), interactive);
   if (!call) return false;
   const rules = st.settings.labels ?? DEFAULT_LABELS;
@@ -141,7 +144,8 @@ export function announceBatch(b: OutreachBatch, labeled: boolean) {
     toast.ok(`${batchTitle(b)}, labelled “${name}” in Gmail.`, [{ label: `Open batch ${b.n} in Gmail`, onClick: () => openBatch(b.n) }]);
     return;
   }
-  toast.info(`${batchTitle(b)}. Label it in Gmail to see just these emails there (Gmail asks once for permission to change labels).`, [
+  // Not labelled yet: no "Open batch N in Gmail" (that label is empty until it's put on).
+  toast.info(`${batchTitle(b)}. Label it to find these emails together in Gmail.`, [
     {
       label: "Label it in Gmail",
       onClick: () =>
@@ -149,7 +153,6 @@ export function announceBatch(b: OutreachBatch, labeled: boolean) {
           .then((ok) => ok && toast.ok(`Labelled “${name}” in Gmail.`, [{ label: `Open batch ${b.n} in Gmail`, onClick: () => openBatch(b.n) }]))
           .catch((e: Error) => toast.err(e.message)),
     },
-    { label: `Open batch ${b.n} in Gmail`, onClick: () => openBatch(b.n) },
   ]);
 }
 

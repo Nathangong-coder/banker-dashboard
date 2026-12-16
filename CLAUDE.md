@@ -775,6 +775,33 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   mode (badge 10 → 9), Clean inbox empty state, Rolodex groups. **Not run:** 390 px (the window wouldn't resize),
   a real inbox read / archive, the name warning on real data.
 
+## Scheduling truth + the Scheduled tab by batch (owner, 2026-12-16; `check:followups`)
+
+- **Sent hand-offs kept showing** (Dhilan, Amanda Chang, Sean Macsween: a failed 06:01Z extension run, then sent at
+  9:01-9:06 AM by Gmail; their conversations weren't re-read, so followUps / sentAt never moved): `handoff.ts#
+  handoffsToCheck` (slot passed ≤ 14 days, not counted as sent, conversation not read since the slot) → `applyGmailScheduled`
+  forces `syncLedgers({ids, force})` and re-runs `confirmHandoff`. `syncLedgers` with ids waits for a running read
+  instead of returning its answer.
+- **Why 10 sat on "To schedule in Gmail"**: they went through Cold outreach's "Draft only", which used to `addToHandoff`
+  at automatic times (planSends) and never started the extension. "Draft only" now only drafts (toast "Pick times…");
+  only the Schedule dialog (`scheduleAtTimes`) and `scheduleDrafts` put emails on the list and start the extension.
+- **"14 selected"**: the selection survived a schedule (now `BatchSchedule onScheduled` unticks them, also on the bank
+  desks) and `canSchedule` counted emails already in Gmail's Scheduled folder (`pendingSend(c).how === "gmail"` now out).
+- **Scheduled tab** (`components/HandoffPanel.tsx`, `handoff.ts#handoffGroups`): "Scheduling in Gmail" = every hand-off
+  grouped by batch (newest first, then "Not in a batch"), in send order, one status each (Needs attention / Waiting for
+  Gmail / In Gmail), your time + theirs, per-batch "Change this batch's times", ⋯ per row; See in Gmail / With Claude /
+  extension runs in the header ⋯. The table below lists only Coverage's own queue + untracked Gmail-scheduled mail (no
+  duplicates); the toolbar's retime button is "Change Coverage send times" and only for that queue.
+- **Due list**: bulk actions live in the list's sticky toolbar (ticking no longer pushes rows down mid-click; the old
+  bar above the card did by ~60 px); "Schedule all N…" when everyone has a draft; drafted rows are a dot + "Follow-up #1
+  drafted / Not scheduled yet" (the green pill with an unpicked time is gone). Schedule dialog: preview in send order,
+  From / To on one line, "had passed" said once. Toasts say "ready for Gmail, not scheduled there yet" until it is;
+  the batch toast offers "Open batch N" only once labelled. Demo: `labelBatch` (quiet) and `gmailScheduledOverlap`
+  skip, so scheduling no longer pops "Sign in to connect Google".
+- Demo has 12 more made-up people with drafted follow-up #1s (Owen Price … Liam Brennan) for scheduling click-tests.
+  Click-tested 2026-12-16 on 127.0.0.1: three batches in a row (spread, tomorrow 9:00, as soon as possible), Scheduled
+  tab grouped 3 / 2 / 4, no sign-in popup. **Not run:** 390 px (window wouldn't resize), the extension on live Gmail.
+
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 
 - **What broke:** the worker sent every page / status of a people run with `askDashboard`, i.e. to the LAST Coverage

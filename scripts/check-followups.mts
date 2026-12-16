@@ -11,7 +11,7 @@ import { canonBank } from "../src/lib/banks";
 import { todoFor } from "../src/lib/thinkAbout";
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { nextAction } from "../src/lib/followups";
-import { confirmHandoff, handoffItems } from "../src/lib/handoff";
+import { confirmHandoff, handoffGroups, handoffItems, handoffsToCheck } from "../src/lib/handoff";
 import type { Contact } from "../src/lib/types";
 
 let failed = 0;
@@ -215,6 +215,51 @@ check("cold by bank: each person says where it stands", gsb?.teams.flatMap((t) =
   check("VP rule: blocked without a tie", !vpPlusWarning(vp)?.tie);
   check("VP rule: 'Email them anyway' on the person lifts it", !!vpPlusWarning({ ...vp, seniorOk: new Date().toISOString() })?.tie);
   check("VP rule: the setting turned off lifts it for everyone", !!vpPlusWarning(vp, { ...(await import("../src/lib/outreach")).DEFAULT_OUTREACH_RULES, allowSenior: true })?.tie);
+}
+
+// Owner, 2026-12-16: Dhilan / Amanda / Sean Macsween went out from Gmail's Scheduled folder at 9 AM but stayed on
+// Scheduled as "failed" (nothing re-read their conversation). A hand-off whose time passed with no sent email seen
+// gets its conversation read.
+{
+  const now = Date.parse("2026-12-16T18:30:00Z");
+  const g = (state: "waiting" | "failed" | "scheduled", at: string, step = 2) => ({ draftId: "d", messageId: "m", subject: "", step, at, state, updatedAt: "2026-12-16T06:01:00Z" });
+  const people = [
+    { ...base, id: "dhilan", status: "followed_up" as const, followUps: 1, gmailSchedule: g("failed", "2026-12-16T17:02:00Z") },
+    { ...base, id: "sean", status: "drafted" as const, sentAt: undefined, followUps: 0, gmailSchedule: g("failed", "2026-12-16T17:01:00Z", 0) },
+    { ...base, id: "goomer", status: "sent" as const, followUps: 0, gmailSchedule: g("scheduled", "2026-12-17T02:01:00Z", 1) },
+    { ...base, id: "done", status: "followed_up" as const, followUps: 2, gmailSchedule: g("failed", "2026-12-16T17:03:00Z") },
+    { ...base, id: "old", status: "followed_up" as const, followUps: 1, gmailSchedule: g("failed", "2026-11-20T17:03:00Z") },
+  ] as Contact[];
+  const ids = handoffsToCheck(people, now);
+  check("hand-offs whose time passed with no sent email seen are re-read (failed first email + follow-up)", ids.includes("dhilan") && ids.includes("sean"), ids);
+  check("…not one still ahead, one already counted as sent, or one weeks old", !ids.includes("goomer") && !ids.includes("done") && !ids.includes("old"), ids);
+  const read = handoffsToCheck([{ ...people[0], mail: { checkedAt: "2026-12-16T18:00:00Z", messages: [] } } as Contact], now);
+  check("…nor one whose conversation was already read after its time (no re-read on every refresh)", read.length === 0, read);
+}
+
+// Owner, 2026-12-16: "play around with scheduling 3 different batches": the Scheduled tab groups emails by batch
+// (newest first), each with its status: needs attention / waiting for Gmail / in Gmail.
+{
+  const now = Date.parse("2026-12-16T18:40:00Z");
+  const g = (state: "waiting" | "failed" | "scheduled", at: string) => ({ draftId: "d", messageId: "m", subject: "", step: 1, at, state, updatedAt: "2026-12-16T18:30:00Z" });
+  const p = (id: string, x: Partial<Contact>) => ({ ...base, id, status: "sent" as const, followUps: 0, ...x }) as Contact;
+  const people = [
+    p("a", { gmailSchedule: g("waiting", "2026-12-16T18:50:00Z") }),
+    p("b", { gmailSchedule: g("waiting", "2026-12-16T18:46:00Z") }),
+    p("c", { gmailSchedule: g("scheduled", "2026-12-17T02:00:00Z") }),
+    p("d", { gmailSchedule: g("failed", "2026-12-17T03:00:00Z") }),
+    p("e", { gmailSchedule: g("waiting", "2026-12-18T17:00:00Z") }),
+    p("gone", { gmailSchedule: g("scheduled", "2026-12-15T17:00:00Z") }),
+  ];
+  const batches = [
+    { n: 2, at: "2026-12-16T18:35:00Z", kind: "follow_up" as const, items: [{ contactId: "a", step: 1, draftId: "d" }, { contactId: "b", step: 1, draftId: "d" }] },
+    { n: 1, at: "2026-12-16T18:10:00Z", kind: "follow_up" as const, items: [{ contactId: "c", step: 1, draftId: "d" }, { contactId: "d", step: 1, draftId: "d" }] },
+  ];
+  const gs = handoffGroups(people, batches as never, now);
+  check("groups: newest batch first, then emails in no batch", gs.map((x) => x.batch ?? 0).join() === "2,1,0", gs.map((x) => x.batch));
+  check("inside a group: in send order", gs[0].rows.map((r) => r.c.id).join() === "b,a", gs[0].rows.map((r) => r.c.id));
+  check("statuses: failed = attention, waiting, scheduled ahead = in Gmail", gs[1].rows.map((r) => r.status).join() === "in_gmail,attention", gs[1].rows.map((r) => r.status));
+  check("a scheduled email whose time passed isn't listed", !gs.some((x) => x.rows.some((r) => r.c.id === "gone")));
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");

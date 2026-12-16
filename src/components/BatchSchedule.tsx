@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Pencil, RotateCcw, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { notBeforeOf, sendableDraft } from "@/lib/serverSync";
+import { pendingSend } from "@/lib/followups";
 import { isoDayIn, planBatch, windowOf, daysLabel, type BatchOptions, type BatchPlan } from "@/lib/sendWindow";
 import { scheduleAtTimes, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
 import { BATCH_SIZE, fillBatch, shortBatch, shortBatchText } from "@/lib/outreachBatches";
@@ -30,11 +31,16 @@ function seeded(seed: number) {
   };
 }
 
+const PASSED_NOTE = /had passed/i;
+
 /** Day choices: today / tomorrow / a date are all "date" in the planner. */
 type DayPick = "keep" | "today" | "tomorrow" | "date" | "auto";
 
 /** Already sent to Coverage's queue, waiting on the Gmail list, or a Gmail draft ready to go. */
-export const canSchedule = (c: Contact) => !!c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "failed" || !!sendableDraft(c);
+export const canSchedule = (c: Contact) =>
+  // Already in Gmail's Scheduled folder: change it in Gmail, never a second copy (owner, 2026-12-16: 4 emails Gmail had
+  // just scheduled were counted again with the next 10 as "Draft & schedule 14").
+  pendingSend(c)?.how !== "gmail" && (!!c.serverSend || c.gmailSchedule?.state === "waiting" || c.gmailSchedule?.state === "failed" || !!sendableDraft(c));
 const currentAt = (c: Contact) => c.serverSend?.sendAt ?? (c.gmailSchedule && c.gmailSchedule.state !== "scheduled" ? c.gmailSchedule.at : undefined);
 
 /**
@@ -44,7 +50,7 @@ const currentAt = (c: Contact) => c.serverSend?.sendAt ?? (c.gmailSchedule && c.
  * both send modes: Coverage's queue, or the "To schedule in Gmail" list. Nothing here is blocked by your send days or
  * the follow-up spacing: those are flagged in the preview, and a time that has passed today moves to the next minute.
  */
-export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contact[]; onClose: () => void }) {
+export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { contacts: Contact[]; onClose: () => void; onScheduled?: (ids: string[]) => void }) {
   // Re-read after "Put in Gmail first" (their Gmail draft ids are new).
   const [contacts, setContacts] = useState(initial);
   const saved = useStore((s) => s.settings.sendWindow);
@@ -121,6 +127,9 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
     return fillBatch(firsts, ready, BATCH_SIZE - short);
   }, [short, usable, contacts, everyone, settings]);
   const warnings = [...plan.values()].filter((p) => p.warn).length;
+  // "9:01 AM had passed: moved to the next free minute" said once, not on every row.
+  const movedN = [...plan.values()].filter((p) => p.note && PASSED_NOTE.test(p.note)).length;
+  const movedNote = movedN ? `${movedN === usable.length ? "Today's window had started, so these" : `${movedN} of these`} go at the next free minutes.` : "";
   const passed = [...plan.values()].filter((p) => p.warn?.includes("already passed")).length;
   const set = (patch: Partial<BatchOptions>) => setOpts((o) => ({ ...o, ...patch }));
   const fmt = (d: Date, tz: string) => `${d.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ${tzLabel(tz, d)}`;
@@ -143,7 +152,7 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
           </div>
         </Field>
         <Field label="Time">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
             <Select className="min-w-0 flex-1" value={opts.time.mode} onChange={(e) => set({ time: { ...opts.time, mode: e.target.value as BatchOptions["time"]["mode"] } })}>
               {anyQueued && <option value="keep">Keep each one&apos;s time</option>}
               <option value="asap">As soon as possible (from 10 min)</option>
@@ -151,11 +160,11 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
               <option value="exact">Starting at…</option>
             </Select>
             {opts.time.mode === "spread" && (
-              <>
-                <Input type="time" step={60} className="w-auto" value={hhmm(opts.time.start ?? 540)} onChange={(e) => set({ time: { ...opts.time, start: mins(e.target.value) } })} aria-label="From" />
+              <div className="flex items-center gap-2">
+                <Input type="time" step={60} className="min-w-0 flex-1" value={hhmm(opts.time.start ?? 540)} onChange={(e) => set({ time: { ...opts.time, start: mins(e.target.value) } })} aria-label="From" />
                 <span className="text-[12px] text-muted">to</span>
-                <Input type="time" step={60} className="w-auto" value={hhmm(opts.time.end ?? 660)} onChange={(e) => set({ time: { ...opts.time, end: mins(e.target.value) } })} aria-label="To" />
-              </>
+                <Input type="time" step={60} className="min-w-0 flex-1" value={hhmm(opts.time.end ?? 660)} onChange={(e) => set({ time: { ...opts.time, end: mins(e.target.value) } })} aria-label="To" />
+              </div>
             )}
             {opts.time.mode === "exact" && <Input type="time" step={60} className="w-auto" value={hhmm(opts.time.at ?? 540)} onChange={(e) => set({ time: { ...opts.time, at: mins(e.target.value) } })} aria-label="Time" />}
           </div>
@@ -209,8 +218,9 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
             </button>
           )}
         </div>
+        {movedNote && <p className="mb-1 text-[12px] text-muted">{movedNote}</p>}
         <ul className="max-h-[320px] divide-y divide-line overflow-y-auto rounded-md border border-line text-[12.5px]">
-          {usable.map((c) => {
+          {[...usable].sort((a, b) => plan.get(a.id)!.at.getTime() - plan.get(b.id)!.at.getTime()).map((c) => {
             const p = plan.get(c.id)!;
             const cur = currentAt(c);
             return (
@@ -247,7 +257,7 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
                 <button type="button" aria-label={`Leave ${c.name} out`} title="Leave out of this batch" className="grid size-6 place-items-center rounded text-muted hover:bg-hover hover:text-ink" onClick={() => setDropped((s) => new Set(s).add(c.id))}>
                   <X className="size-3.5" />
                 </button>
-                {(p.warn || p.note) && <span className={`w-full text-[11.5px] ${p.warn ? "text-amber" : "text-muted"}`}>{p.warn ? `⚠ ${p.warn}` : p.note}</span>}
+                {(p.warn || (p.note && !PASSED_NOTE.test(p.note))) && <span className={`w-full text-[11.5px] ${p.warn ? "text-amber" : "text-muted"}`}>{p.warn ? `⚠ ${p.warn}` : p.note}</span>}
                 <NameWarning c={c} compact className="w-full" />
               </li>
             );
@@ -289,7 +299,11 @@ export function BatchSchedule({ contacts: initial, onClose }: { contacts: Contac
             setBusy(true);
             try {
               const r = await scheduleAtTimes(new Map([...plan].map(([id, p]) => [id, p.at])));
-              if (r.n) toast.ok(`Scheduled ${r.n} email${r.n === 1 ? "" : "s"}.${r.note ? ` ${r.note}` : ""}`);
+              // The batch is done: whoever was ticked for it starts unticked (owner, 2026-12-16: "14 selected" after a
+              // batch of 4 then 10).
+              onScheduled?.(contacts.map((c) => c.id));
+              // Say where they really are (owner, 2026-12-16: "Scheduled 4" when they were only on the Gmail list).
+              if (r.n) toast.ok(r.note ?? `${r.n} email${r.n === 1 ? "" : "s"} queued: Coverage sends each from your Gmail at its time.`);
               if (r.skipped.length) toast.info(`Left out: ${r.skipped.slice(0, 4).join(", ")}${r.skipped.length > 4 ? ` (+${r.skipped.length - 4} more)` : ""}.`);
               onClose();
             } catch (e) {

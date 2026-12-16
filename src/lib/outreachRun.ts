@@ -296,7 +296,7 @@ export async function scheduleAtTimes(times: Map<string, Date>): Promise<{ n: nu
     if (r.n && useExtension.getState().features.gmailSchedule) {
       const { startGmailSchedule } = await import("./gmailScheduleRun");
       note = startGmailSchedule(r.n);
-    } else if (r.n) note = `${r.n} on "To schedule in Gmail" at the times you picked. Press "Schedule ${r.n} in Gmail" under Scheduled (or turn on the extension's Gmail scheduling to have it done right away).`;
+    } else if (r.n) note = `${r.n} ready for Gmail at the times you picked, not scheduled there yet: press "Schedule ${r.n} in Gmail" under Scheduled (with the extension's Gmail scheduling on, it happens by itself).`;
   }
   if (!batched && n) await batchNew();
   return { n, skipped, note };

@@ -41,7 +41,7 @@ import { OpenBadge } from "@/components/OpenBadge";
 import { ColdOverview } from "@/components/ColdOverview";
 import { FollowupCalendar } from "@/components/FollowupCalendar";
 import { HandoffPanel } from "@/components/HandoffPanel";
-import { addToHandoff, removeFromHandoff } from "@/lib/handoffActions";
+import { removeFromHandoff } from "@/lib/handoffActions";
 
 
 export default function FollowupsPage() {
@@ -264,11 +264,14 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
     }
     setBulk(null);
     if (made) {
-      // Onto the "to schedule in Gmail" list (Scheduled tab): the extension or Claude puts them in Gmail's Schedule send.
+      // Drafts only (owner, 2026-12-16: "Draft only" used to also list them on "To schedule in Gmail" at times it
+      // picked, with no time picker and no extension run, so a batch of 10 sat "waiting"). Scheduling is one click
+      // away: the same dialog as every other batch.
       const ids = new Set(list.map(({ c }) => c.id));
-      const listed = await addToHandoff(useStore.getState().contacts.filter((c) => ids.has(c.id))).catch(() => 0);
-      if (listed) await import("@/lib/batchRun").then((b) => b.batchAfterScheduling([...ids])).catch(() => null);
-      toast.ok(`${made} follow-up draft${made > 1 ? "s" : ""} in Gmail, each in its original thread${listed ? `; ${listed} on your list to schedule (Scheduled tab)` : ""}.`);
+      setAll([...ids], false);
+      toast.ok(`${made} follow-up draft${made > 1 ? "s" : ""} in Gmail, each in its original thread. Not scheduled yet.`, [
+        { label: "Pick times…", onClick: () => setBatch(useStore.getState().contacts.filter((c) => ids.has(c.id))) },
+      ]);
     }
     if (failed.length) toast.err(`Not drafted: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? ` (+${failed.length - 3} more)` : ""}`);
   };
@@ -441,7 +444,8 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
   const replaceCount = fails.suspected.length + fails.failed.length;
   // Every scheduled EMAIL (Gmail's Scheduled folder + Coverage's queue), not one row per person (lib/scheduledRows.ts).
   const gmailScheduled = useStore((s) => s.offSheet.scheduled);
-  const sRows = useMemo(() => scheduledRows(gmailScheduled, contacts), [gmailScheduled, contacts]);
+  // Hand-offs (waiting / in Gmail / needs attention) are listed once, by batch, in "Scheduling in Gmail" above.
+  const sRows = useMemo(() => scheduledRows(gmailScheduled, contacts).filter((r) => !r.contact?.gmailSchedule || r.contact.serverSend), [gmailScheduled, contacts]);
   const shownView: View = view;
 
   /** "Select all" for one list (the table header checkbox). */
@@ -453,7 +457,6 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
 
   const row = ({ c, a }: { c: Contact; a: NextAction }) => {
     const fu = pendingFollowUpDraft(c);
-    const slot = nextSendSlot(c, windowOf(settings));
     const busyHere = busy === c.id || busy === `sched-${c.id}`;
     const draftOne = async () => {
       setBusy(c.id);
@@ -491,15 +494,17 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
           <PersonLinks c={c} className="mt-0.5" />
         </Cell>
         <Cell>
+          {/* Plain text for "drafted, not scheduled" (B-3: a pill only where it changes what you do next; owner,
+              2026-12-16: the same green pill on every row, with a time nobody picked). */}
           {a.kind === "send" ? (
-            <Badge tone="neutral">Send · {slot.label}</Badge>
+            <StepText dot="bg-line-2" main="First email drafted" sub="Not scheduled yet" />
           ) : fu ? (
-            <a href={`https://mail.google.com/mail/u/0/#drafts?compose=${fu.messageId}`} target="_blank" rel="noreferrer" title={`Open the draft and use Schedule send for ${slot.label}`}>
-              <Badge tone="green">Draft #{fu.step} ready · schedule {slot.label}</Badge>
-            </a>
+            <StepText dot="bg-brass-strong" main={`Follow-up #${fu.step} drafted`} sub="Not scheduled yet" href={`https://mail.google.com/mail/u/0/#drafts?compose=${fu.messageId}`} />
+          ) : a.stage === "draft" ? (
+            <StepText dot="bg-line-2" main={a.label} sub={`Ready to draft, due ${relDays(a.due)}`} />
           ) : (
-            <Badge tone={a.kind === "move_on" || a.stage === "draft" ? "neutral" : a.stage === "warn" ? "amber" : "red"}>
-              {a.label} {a.lateDays ? `· ${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : a.stage === "warn" ? "· due tomorrow" : a.stage === "draft" ? `· ready to draft, ${relDays(a.due)}` : a.due && `· ${relDays(a.due)}`}
+            <Badge tone={a.kind === "move_on" ? "neutral" : a.stage === "warn" ? "amber" : "red"}>
+              {a.label} {a.lateDays ? `· ${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : a.stage === "warn" ? "· due tomorrow" : a.due && `· ${relDays(a.due)}`}
             </Badge>
           )}
         </Cell>
@@ -605,13 +610,13 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
   ) : shownView === "due" ? (
     <>
       {!auto && toDraft.length > 0 && (
-        <Button size="sm" variant="ghost" icon={<MailPlus className="size-3.5" />} onClick={() => draftAll()} title="Writes each follow-up into its original Gmail thread and gives it your next send slot">
+        <Button size="sm" variant="ghost" icon={<MailPlus className="size-3.5" />} onClick={() => draftAll()} title="Writes each follow-up into its original Gmail thread. Nothing is scheduled: pick times after">
           Draft only
         </Button>
       )}
       {toSchedule.length > 0 && (
         <Button size="sm" variant="primary" icon={<CalendarClock className="size-3.5" />} onClick={() => draftAndSchedule(undefined, true)} title="Writes each follow-up into its original Gmail thread, then lets you pick the day and time (today included)">
-          Draft &amp; schedule {behindSelected ? `${toSchedule.length} selected` : `all ${toSchedule.length}`}…
+          {toSchedule.some(({ c }) => !pendingFollowUpDraft(c)) ? "Draft & schedule" : "Schedule"} {behindSelected ? `${toSchedule.length} selected` : `all ${toSchedule.length}`}…
         </Button>
       )}
     </>
@@ -627,18 +632,20 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
       )}
     </>
   ) : shownView === "scheduled" ? (
-    retimable.length > 0 && (
+    // Gmail hand-offs have their own "Change times…" in Scheduling in Gmail; this one is for Coverage's own queue.
+    retimable.some((c) => c.serverSend) && (
       <Button
         size="sm"
         variant="primary"
         icon={<Clock className="size-3.5" />}
         onClick={() => {
-          const ticked = retimable.filter((c) => sel.has(c.id));
-          setBatch(ticked.length ? ticked : retimable);
+          const queued = retimable.filter((c) => c.serverSend);
+          const ticked = queued.filter((c) => sel.has(c.id));
+          setBatch(ticked.length ? ticked : queued);
         }}
         title="Move many at once: today, another day, a new time, or each one by hand"
       >
-        Change day / time{retimable.some((c) => sel.has(c.id)) ? " (selected)" : ""}…
+        Change Coverage send times{retimable.some((c) => c.serverSend && sel.has(c.id)) ? " (selected)" : ""}…
       </Button>
     )
   ) : null;
@@ -706,18 +713,37 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
         <SeniorGmailCheck />
       </div>
 
-      {selected.length > 0 && (
-        <div className="sticky top-14 md:top-[100px] z-20 flex flex-wrap items-center gap-2 rounded-xl border border-brass-strong/40 bg-panel px-4 py-2 shadow-[0_6px_20px_rgba(15,23,42,0.10)]">
-          <span className="text-[13px] font-medium">{selected.length} selected</span>
-          <span className="hidden text-[12px] text-muted sm:inline">List buttons use only these.</span>
+      <Card className="overflow-visible">
+        {/* One toolbar for the list (owner, 2026-12-16): ticking rows swaps the list's buttons for the bulk actions in
+            place, like HubSpot / Salesforce, instead of a bar above that pushed every row down mid-click. Sticky. */}
+        <div className="sticky top-14 z-20 flex flex-wrap items-center gap-2 rounded-t-lg border-b border-line bg-panel px-4 py-2.5 md:top-[92px]">
+          <Segmented
+            value={shownView}
+            onChange={setView}
+            options={views.map(([v, label, n]) => [
+              v,
+              <span key={v} className="inline-flex items-center gap-1.5">
+                {label}
+                <span className={cn("num rounded-full px-1.5 text-[11px]", n && v === "due" ? "bg-red-soft text-red" : "bg-track text-muted")}>{n}</span>
+              </span>,
+            ])}
+          />
           <div className="flex-1" />
+          {selected.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[12.5px] text-ink-2">
+                <span className="num font-semibold">{selected.length}</span> selected
+              </span>
+              <button type="button" onClick={() => setSel(new Set())} className="mr-2 text-[12.5px] font-medium text-brass-ink hover:underline">
+                Clear
+              </button>
           {selNeedDraft.length > 0 ? (
-            <Button size="sm" variant="brass" icon={<CalendarClock className="size-3.5" />} onClick={() => draftThenPick([...selNeedDraft, ...selSchedulable.filter((c) => !selNeedDraft.includes(c))])} title="Draft the follow-ups that need one, then pick the day and time for all of them">
+            <Button size="sm" variant="primary" icon={<CalendarClock className="size-3.5" />} onClick={() => draftThenPick([...selNeedDraft, ...selSchedulable.filter((c) => !selNeedDraft.includes(c))])} title="Draft the follow-ups that need one, then pick the day and time for all of them">
               Draft &amp; schedule {selNeedDraft.length + selSchedulable.filter((c) => !selNeedDraft.includes(c)).length}…
             </Button>
           ) : (
             selSchedulable.length > 0 && (
-              <Button size="sm" variant="brass" icon={<CalendarClock className="size-3.5" />} onClick={() => setBatch(selSchedulable)} title="Today, any day, a time range, or each one by hand">
+              <Button size="sm" variant="primary" icon={<CalendarClock className="size-3.5" />} onClick={() => setBatch(selSchedulable)} title="Today, any day, a time range, or each one by hand">
                 Schedule {selSchedulable.length}…
               </Button>
             )
@@ -748,27 +774,10 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
               { label: `Delete ${selected.length} contact${selected.length === 1 ? "" : "s"}`, icon: <Trash2 />, danger: true, onClick: () => deleteContacts(selected) },
             ]}
           />
-          <Button size="sm" variant="ghost" onClick={() => setSel(new Set())} aria-label="Clear selection">
-            Clear
-          </Button>
-        </div>
-      )}
-
-      <Card className="overflow-visible">
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-          <Segmented
-            value={shownView}
-            onChange={setView}
-            options={views.map(([v, label, n]) => [
-              v,
-              <span key={v} className="inline-flex items-center gap-1.5">
-                {label}
-                <span className={cn("num rounded-full px-1.5 text-[11px]", n && v === "due" ? "bg-red-soft text-red" : "bg-track text-muted")}>{n}</span>
-              </span>,
-            ])}
-          />
-          <div className="flex-1" />
-          <div className="flex flex-wrap items-center gap-1.5">{toolbarAction}</div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">{toolbarAction}</div>
+          )}
         </div>
 
 
@@ -879,7 +888,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
       </Modal>
 
       <Modal open={!!batch} onClose={() => setBatch(null)} title={`Schedule ${batch?.length ?? 0} email${batch?.length === 1 ? "" : "s"}`} wide>
-        {batch && <BatchSchedule contacts={batch} onClose={() => setBatch(null)} />}
+        {batch && <BatchSchedule contacts={batch} onClose={() => setBatch(null)} onScheduled={(ids) => setAll(ids, false)} />}
       </Modal>
     </div>
   );
@@ -1023,3 +1032,24 @@ function EarlySendsBanner() {
     </Notice>
   );
 }
+
+/** The Next step column without a pill: a dot, what it is, and one muted line. */
+function StepText({ dot, main, sub, href }: { dot: string; main: string; sub: string; href?: string }) {
+  const title = <span className="text-[12.5px] font-medium text-ink-2">{main}</span>;
+  return (
+    <span className="flex items-start gap-2">
+      <span className={`mt-1.5 size-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+      <span className="leading-tight">
+        {href ? (
+          <a href={href} target="_blank" rel="noreferrer" className="hover:underline" title="Open the draft in Gmail">
+            {title}
+          </a>
+        ) : (
+          title
+        )}
+        <span className="block text-[12px] text-muted">{sub}</span>
+      </span>
+    </span>
+  );
+}
+

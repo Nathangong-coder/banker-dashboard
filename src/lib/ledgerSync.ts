@@ -44,6 +44,8 @@ export function ledgerCandidates(contacts: Contact[], now = Date.now()) {
 }
 
 export function syncLedgers(opts: { ids?: string[]; force?: boolean; max?: number } = {}): Promise<number> {
+  // A read for named people waits for the one in progress, then runs (it used to get the other read's answer).
+  if (running && opts.ids) return running.catch(() => 0).then(() => syncLedgers(opts));
   if (running) return running;
   running = (async () => {
     const st = useStore.getState();

@@ -378,7 +378,8 @@ export function notBeforeOf(c: Contact) {
 export async function gmailScheduledOverlap(contacts: Contact[]) {
   const st = useStore.getState();
   const clientId = googleClientId(st.settings);
-  if (!clientId || !contacts.length) return new Map<string, string>();
+  // A check, not an action: the demo has no Gmail to read, so it never asks the demo to sign in.
+  if (!clientId || !contacts.length || useSession.getState().mode === "demo") return new Map<string, string>();
   const sched = await scheduledByRecipient(clientId).catch(() => null);
   const out = new Map<string, string>();
   if (!sched) return out;

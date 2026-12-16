@@ -150,7 +150,7 @@ export function DeskDashboard({ v }: { v: BankView }) {
         <DeskEditor v={v} onDone={() => setEditing(false)} />
       </Modal>
       <Modal open={!!batch} onClose={() => setBatch(null)} title={`Schedule ${batch?.length ?? 0} email${batch?.length === 1 ? "" : "s"}`} wide>
-        {batch && <BatchSchedule contacts={batch} onClose={() => setBatch(null)} />}
+        {batch && <BatchSchedule contacts={batch} onClose={() => setBatch(null)} onScheduled={(ids) => setSel((x) => new Set([...x].filter((id) => !ids.includes(id))))} />}
       </Modal>
     </section>
   );

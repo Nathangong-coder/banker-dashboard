@@ -34,6 +34,30 @@ const PEOPLE: P[] = [
   // Day 5 / day 6 since the first email: "ready to draft" and "due tomorrow" (follow-up timing, 2026-12-15).
   ["Noah Bennett", "Lazard", "NY", "Generalist", "Analyst", "sent", 5],
   ["Chloe Nguyen", "Jefferies", "SF", "Tech", "Associate", "sent", 6],
+  // Follow-ups already drafted in their Gmail threads, ready to schedule (Cold outreach → Drafted; the Schedule dialog).
+  ...([
+    ["Jordan Ellis", "Barclays", "NY", "Generalist", "Analyst", 9],
+    ["Sam Whitaker", "Citi", "NY", "Tech", "Analyst", 10],
+    ["Leah Morgan", "UBS", "SF", "Tech", "Associate", 8],
+    ["Victor Osei", "Houlihan Lokey", "LA", "Tech", "Analyst", 11],
+    ["Nina Kowalski", "Wells Fargo", "SF", "Tech", "Analyst", 9],
+    ["Ben Adler", "RBC Capital Markets", "NY", "Generalist", "Associate", 12],
+    ["Tessa Ruiz", "Deutsche Bank", "NY", "Generalist", "Analyst", 8],
+    ["Kai Nakamura", "Piper Sandler", "SF", "Tech", "Analyst", 10],
+    ["Ella Fischer", "Mizuho", "SF", "Tech", "Analyst", 9],
+    ["Owen Price", "BMO Capital Markets", "LA", "Generalist", "Analyst", 13],
+    ["Zoe Carter", "Guggenheim", "NY", "Generalist", "Analyst", 8],
+    ["Liam Brennan", "KeyBanc", "SF", "Tech", "Associate", 11],
+  ] as const).map(([name, bank, region, team, position, d], i): P => [
+    name,
+    bank,
+    region,
+    team,
+    position,
+    "sent",
+    d,
+    { threadId: `demo-th-${i}`, followUpDraft: { gmailDraftId: `demo-draft-${i}`, messageId: `demo-msg-${i}`, step: 1, createdAt: ago(0, 9) } },
+  ]),
 ];
 
 function contact([name, bank, region, team, position, status, sent, extra]: P, i: number): Contact {

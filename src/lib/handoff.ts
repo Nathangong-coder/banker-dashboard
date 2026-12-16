@@ -1,5 +1,5 @@
 import type { GmailScheduledItem } from "./scheduledRows";
-import type { Contact } from "./types";
+import type { Contact, OutreachBatch } from "./types";
 
 /**
  * The "to schedule in Gmail" list (owner, 2026-11-23): Google's API can't create Schedule-send emails, so Coverage
@@ -46,6 +46,24 @@ export function handoffSent(c: Pick<Contact, "sentAt" | "followUps" | "lastEmail
   if (g.step === 0) return !!c.sentAt;
   if (g.step > 0) return (c.followUps ?? 0) >= g.step;
   return !!(c.lastEmailedAt && c.lastEmailedAt > g.updatedAt);
+}
+
+/**
+ * Hand-offs whose time has passed in the last 14 days with no sent email seen yet (owner, 2026-12-16: Dhilan, Amanda
+ * and Sean Macsween went out from Gmail's Scheduled folder but stayed "failed" on Scheduled): their conversations are
+ * read from Gmail so the sent follow-up is counted and the item clears.
+ */
+export function handoffsToCheck(contacts: Contact[], now = Date.now()): string[] {
+  return contacts
+    .filter((c) => {
+      const g = c.gmailSchedule;
+      if (!g || !c.email) return false;
+      const at = Date.parse(g.at);
+      // Read after its time already (and still not sent): no re-read on every refresh.
+      if (c.mail?.checkedAt && Date.parse(c.mail.checkedAt) > at) return false;
+      return at <= now && now - at <= 14 * 86_400_000 && !handoffSent(c, g);
+    })
+    .map((c) => c.id);
 }
 
 /** A failed hand-off that Gmail shows scheduled to them at ANOTHER time (you picked a different time in Gmail). */
@@ -122,3 +140,36 @@ export function afterScheduleRun(
   }
   return out;
 }
+
+/**
+ * The Scheduled tab's list (owner, 2026-12-16: three batches in a row became one flat list of 11 with no status): every
+ * hand-off grouped by the batch it went out in, newest batch first, then emails in no batch; each row's status is
+ * "attention" (failed), "waiting" (not in Gmail yet) or "in_gmail" (Gmail's Scheduled folder shows it, time ahead).
+ */
+export type HandoffStatus = "attention" | "waiting" | "in_gmail";
+export interface HandoffRow {
+  c: Contact;
+  status: HandoffStatus;
+  at: string;
+  step: number;
+}
+export function handoffGroups(contacts: Contact[], batches: OutreachBatch[] = [], now = Date.now()): { batch?: number; at?: string; rows: HandoffRow[] }[] {
+  const rows: HandoffRow[] = [];
+  for (const c of contacts) {
+    const g = c.gmailSchedule;
+    if (!g || c.serverSend) continue;
+    if (g.state === "scheduled" && Date.parse(g.at) <= now) continue;
+    if (g.state === "failed" && now - Date.parse(g.at) > 14 * 86_400_000) continue;
+    rows.push({ c, status: g.state === "failed" ? "attention" : g.state === "waiting" ? "waiting" : "in_gmail", at: g.at, step: g.step });
+  }
+  const batchOf = (r: HandoffRow) => batches.find((b) => b.items.some((i) => i.contactId === r.c.id && i.step === r.step));
+  const by = new Map<number, HandoffRow[]>();
+  for (const r of rows) {
+    const n = batchOf(r)?.n ?? 0;
+    by.set(n, [...(by.get(n) ?? []), r]);
+  }
+  return [...by.entries()]
+    .sort(([a], [b]) => (a === 0 ? 1 : b === 0 ? -1 : b - a))
+    .map(([n, list]) => ({ batch: n || undefined, at: batches.find((b) => b.n === n)?.at, rows: list.sort((x, y) => x.at.localeCompare(y.at)) }));
+}
+
