@@ -10,6 +10,7 @@ import { pendingFollowUpDraft } from "./followups";
 import { addSmartMention } from "./mentionDrafts";
 import { aiReady, googleClientId } from "./keys";
 import { bodyToPlain, withSignature } from "./emailFormat";
+import { smartFollowUpLines, withSmartLines } from "./followUpSmart";
 
 /**
  * Write follow-up #n for one person and put it in Gmail as a draft in the original thread (updating the one made
@@ -27,6 +28,10 @@ export async function draftFollowUp(c: Contact, opts: { mailtoFallback: boolean;
   if (!c.email) throw new Error(`${c.name} has no email yet.`);
   const subject = followUpSubject(c, t.subject);
   let body = fillPlaceholders(t.body, c, s.settings);
+  // Smart lines (owner, 2026-12-15): what really happened since your last email, from your own data (an application
+  // to their firm), joined to the follow-up paragraph. Your template otherwise stays word for word.
+  const smart = opts.templateOnly ? [] : smartFollowUpLines(c, { jobs: s.apply?.jobs ?? [] });
+  body = withSmartLines(body, smart);
   if (!opts.templateOnly) body = (await addSmartMention(c, body, "follow_up", aiReady(s.settings))).body;
   // Your template, no AI: nothing may go to Gmail with a "{{…}}" still in it (an empty profile field, a missing fact).
   if (opts.templateOnly) {
@@ -75,7 +80,7 @@ export async function draftFollowUp(c: Contact, opts: { mailtoFallback: boolean;
   useStore.getState().updateContact(
     c.id,
     { followUpDraft: { gmailDraftId: d.id, messageId: d.message.id, step, createdAt: new Date().toISOString(), body, subject } },
-    { at: new Date().toISOString(), type: "note", note: `Follow-up #${step} drafted in Gmail${opts.templateOnly ? " (your template, no AI)" : ""}` },
+    { at: new Date().toISOString(), type: "note", note: `Follow-up #${step} drafted in Gmail${opts.templateOnly ? " (your template, no AI)" : ""}${smart.length ? ` · added: ${smart.map((l) => l.why).join("; ")}` : ""}` },
   );
   return true;
 }

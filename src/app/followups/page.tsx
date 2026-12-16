@@ -8,7 +8,7 @@ import { CalendarClock, Check, ChevronDown, Clock, MailPlus, MessageSquare, Refr
 import { bankKey, useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { isVpPlus } from "@/lib/seniority";
-import { followUpKey, nextAction, pendingFollowUpDraft, sendLabel, type NextAction } from "@/lib/followups";
+import { followUpKey, nextAction, stageDays, pendingFollowUpDraft, sendLabel, type NextAction } from "@/lib/followups";
 import { dismissNudge } from "@/lib/nudgeActions";
 import { nextSendSlot, windowLabel, windowOf } from "@/lib/sendWindow";
 import { connectGmail, deleteDraft, gmailConnected } from "@/lib/gmail";
@@ -200,7 +200,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
   const [batch, setBatch] = useState<Contact[] | null>(null);
   const toggle = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const setAll = (ids: string[], on: boolean) => setSel((x) => { const n = new Set(x); for (const id of ids) if (on) n.add(id); else n.delete(id); return n; });
-  const { behind, drafted, due, upcoming, scheduled, unknown, kindOf } = useMemo(() => {
+  const { behind, ready, drafted, due, upcoming, scheduled, unknown, kindOf } = useMemo(() => {
     const all = contacts
       .map((c) => ({ c, a: nextAction(c, settings.followUp, banks[bankKey(c.bank, c.region)]) }))
       .filter(({ a }) => ["follow_up", "move_on", "send", "scheduled"].includes(a.kind));
@@ -214,7 +214,9 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
       behind: due.filter((x) => x.a.kind !== "send"),
       // Oldest draft first.
       drafted: due.filter((x) => x.a.kind === "send").sort((x, y) => (x.c.draft?.createdAt ?? "").localeCompare(y.c.draft?.createdAt ?? "")),
-      upcoming: dated.filter((x) => !x.a.isDue).slice(0, 15),
+      // Day 5 / 6 since your last email (owner, 2026-12-15): ready to draft ahead, listed with the due ones' tools.
+      ready: dated.filter((x) => !x.a.isDue && x.a.kind === "follow_up" && x.a.stage),
+      upcoming: dated.filter((x) => !x.a.isDue && !x.a.stage).slice(0, 15),
       scheduled: sorted.filter((x) => x.a.kind === "scheduled"),
       unknown: sorted.filter((x) => x.a.unknownDate).length,
       kindOf,
@@ -223,8 +225,9 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
 
   // Follow-ups that still need a Gmail draft (move-on rows have nothing to send).
   const picked = <T extends { c: Contact }>(list: T[]) => (list.some(({ c }) => sel.has(c.id)) ? list.filter(({ c }) => sel.has(c.id)) : list);
-  const behindPick = picked(behind);
-  const behindSelected = behind.some(({ c }) => sel.has(c.id));
+  // Ticked rows from Due and Ready to draft; nothing ticked = everyone due (never the early ones by themselves).
+  const behindPick = [...behind, ...ready].some(({ c }) => sel.has(c.id)) ? [...behind, ...ready].filter(({ c }) => sel.has(c.id)) : behind;
+  const behindSelected = [...behind, ...ready].some(({ c }) => sel.has(c.id));
   const toDraft = behindPick.filter(({ c, a }) => a.kind === "follow_up" && c.email && !pendingFollowUpDraft(c));
   const draftAll = async (only?: Contact[]) => {
     const list = only ? only.map((c) => ({ c })) : toDraft;
@@ -479,8 +482,8 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
               <Badge tone="green">Draft #{fu.step} ready · schedule {slot.label}</Badge>
             </a>
           ) : (
-            <Badge tone={a.kind === "move_on" ? "neutral" : "red"}>
-              {a.label} {a.lateDays ? `· ${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : a.due && `· ${relDays(a.due)}`}
+            <Badge tone={a.kind === "move_on" || a.stage === "draft" ? "neutral" : a.stage === "warn" ? "amber" : "red"}>
+              {a.label} {a.lateDays ? `· ${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : a.stage === "warn" ? "· due tomorrow" : a.stage === "draft" ? `· ready to draft, ${relDays(a.due)}` : a.due && `· ${relDays(a.due)}`}
             </Badge>
           )}
         </Cell>
@@ -754,7 +757,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
 
 
         {shownView === "due" &&
-          (behind.length === 0 && !upcoming.length ? (
+          (behind.length === 0 && !ready.length && !upcoming.length ? (
             <Empty icon={<Check className="size-6" />} title={due.length || scheduled.length ? "You’re caught up" : "No follow-ups pending"}>
               Once you mark people as sent (or sync with Gmail), reminders show up here {settings.followUp.firstAfterDays} days later.
             </Empty>
@@ -768,6 +771,18 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
                 </tr>
               )}
               {behind.map(row)}
+              {ready.length > 0 && (
+                <>
+                  <tr className="bg-subtle max-lg:block">
+                    <td colSpan={5} className="px-4 py-1.5 text-[11px] font-medium tracking-wide text-muted uppercase max-lg:block">
+                      <span className="mr-2 inline-block align-middle normal-case">{selectAll(ready)}</span>
+                      Ready to draft · {ready.length}
+                      <span className="ml-2 normal-case tracking-normal">day {stageDays(settings.followUp, 1).draft}+ since your last email; tick them to draft ahead</span>
+                    </td>
+                  </tr>
+                  {ready.map(row)}
+                </>
+              )}
               {upcoming.length > 0 && (
                 <>
                   <tr className="bg-subtle max-lg:block">

@@ -39,10 +39,12 @@ export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | 
   for (const c of contacts) {
     const t = todoFor(c, now);
     if (t && !t.hidden && Date.parse(t.due) <= now) out.push({ key: `w:${c.id}:${t.key}`, kind: t.kind, c, title: `${LABEL[t.kind]} ${c.name}`, why: t.why, due: t.due, dismissKey: t.key });
-    const a = nextAction(c, fu, banks[`${c.bank}|${c.region}`]);
-    if (a.kind === "follow_up" && a.due && a.isDue && !a.unknownDate) {
-      const k = followUpKey(c);
-      out.push({ key: `f:${c.id}`, kind: "follow_up", c, title: `${a.label} to ${c.name}`, why: `No reply since your last email`, due: a.due.toISOString(), dismissKey: k });
+    const a = nextAction(c, fu, banks[`${c.bank}|${c.region}`], new Date(now));
+    if (a.kind === "follow_up" && a.due && !a.unknownDate && (a.isDue || a.stage)) {
+      const k = followUpKey(c, new Date(now));
+      // Day 5 = ready to draft, day 6 = due tomorrow (owner, 2026-12-15), listed under This week until due.
+      const why = a.isDue ? "No reply since your last email" : a.stage === "warn" ? "No reply yet · due tomorrow" : `No reply yet · ready to draft, due ${new Date(a.due).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" })}`;
+      out.push({ key: `f:${c.id}`, kind: "follow_up", c, title: `${a.label} to ${c.name}`, why, due: a.due.toISOString(), dismissKey: k });
     }
     for (const r of chatsToCheck(c, now)) out.push({ key: `c:${c.id}:${r.day}`, kind: "chat", c, title: `Did you talk with ${c.name}?`, why: r.why, due: r.at, chatDay: r.day });
   }

@@ -41,6 +41,8 @@ npm run check:apply                           # application autofill planning: p
 npm run check:jobs                            # job finder: career boards from links, internship / banking / US filters, dedupe; recruiters
 npm run check:sync                            # account sync docs: round trip, one edit = one doc, tombstones, two tabs adding, push batches
 npm run check:outreachhome                    # Outreach home: board ranking, LinkedIn queries / cards, word-for-word follow-ups
+npm run check:followtiming                    # follow-up timing (draft day 5 / warn 6 / due + alert 7), smart lines, alerts
+npm run check:rolodex                         # Rolodex: who replied / talked / referred, order, filters, CSV
 npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
 npm run check:emailfind                       # email lookup: Apollo / Hunter answers (mocked) → steps, candidates, actions, the Find emails box's lines
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
@@ -687,6 +689,32 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   a quiet status line (dot + "Room for 1 · 1/2 waiting · 0 live · 1 emailed", no stat tiles), To do first (Done =
   `markHandled`, one "Draft & schedule N follow-ups"), two-line rows, each person listed once (Waiting / Live skip
   anyone on To do or Scheduled), Draft & schedule shows only once someone is ticked ("Pick all").
+
+## Follow-up timing, smart follow-ups, Rolodex (owner, 2026-12-15; `check:followtiming`, `check:rolodex`)
+
+- **Why:** "draft smart email replies to contacts who need a follow-up email (for JPM there's 3 people… 5 days since
+  last contact). Within 5 days it starts showing up to be able to draft, within 6 it warns and within 7 it starts
+  fully sending notifications." The 3 were David Jacob / Sanchit Joshi / John Barrett, emailed 12/10, no reply (cold).
+- **Stages** (`followups.ts#stageDays`, `followUpStage`; `NextAction.stage`): days since your last email (local days):
+  `followUp.draftFromDays` (5) = "draft", `warnFromDays` (6) = "warn", `firstAfterDays` (7) = due. Later follow-ups keep
+  the same lead before `nextAfterDays`. `nextAction(c, s, bank, now)` takes `now` now. Shown: bank page desk To do
+  (`DeskTodo.soon`, muted / amber, `BankTally.soon` "N to draft ahead"; red only for due), To-do (This week), Cold
+  outreach's Due tab "Ready to draft" group (tickable; bulk acts on ticks, nothing ticked = due only). Settings → Email
+  → Sending → Follow-up timing. Nothing is drafted by itself (memory: no unapproved drafts).
+- **Smart follow-ups** (`lib/followUpSmart.ts`): `draftFollowUp` joins one sentence to the follow-up paragraph when
+  you applied to their firm (submitted / confirmed / interview, not AI-added) after your last email; facts only, no
+  model; history note says why. Plus the existing smart mention. `templateOnly` gets neither.
+- **Alerts** (`lib/followUpAlerts.ts`, Shell `useFollowUpAlerts`): from 9 AM, once per person per follow-up
+  (`scheduled["fualert:<id>:<fu key>"]`, synced), one message: browser notification / ntfy / WhatsApp, each when set
+  up and not off (`followUp.alerts`). Replaces the daily "N due" browser nudge unless the browser channel is off.
+- **Rolodex** (`/rolodex`, Follow-ups nav; `lib/rolodex.ts`): everyone who wrote back (ledger / reply dates / Replied
+  status), talked (counted chats, a past call) or referred you; not a `mail.otherPerson` address. Tie order referred →
+  talked → replied, then latest contact (emails, chats, reply date, referral). Shows reach-them info, chats, who they
+  referred you to, a booked call, the newest chat note / reply summary, what you owe (`todoFor`), Declined / Left
+  flags; search, bank filter, Export CSV. Derived only: nothing new is stored.
+- Click-tested 2026-12-15 on 127.0.0.1 demo (demo gained Noah Bennett day 5, Chloe Nguyen day 6): Rolodex, Cold
+  outreach Ready to draft + bulk tick, Lazard desk, To-do, Settings card; 390 px no overflow, console clean. **Not
+  run:** a real smart-line draft in Gmail, real notifications (browser permission / ntfy / WhatsApp).
 
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 

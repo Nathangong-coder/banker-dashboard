@@ -27,6 +27,8 @@
     "check:night": "tsx scripts/check-night.mts",
     "check:accuracy": "tsx scripts/check-accuracy.mts",
     "check:followups": "tsx scripts/check-followups.mts",
+    "check:followtiming": "tsx scripts/check-followtiming.mts",
+    "check:rolodex": "tsx scripts/check-rolodex.mts",
     "check:grid": "tsx scripts/check-grid.mts",
     "check:conversations": "tsx scripts/check-conversations.mts",
     "build:plugin": "node scripts/build-plugin.mjs",

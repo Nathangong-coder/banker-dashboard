@@ -514,6 +514,14 @@ export interface Settings {
     moveOnAfterDays: number;
     /** Max people "in flight" (drafted/sent/followed up, no reply yet) per bank at once. */
     livePerBank: number;
+    /**
+     * Follow-up timing (owner, 2026-12-15): days after your last email a follow-up shows as ready to draft (default 5)
+     * and is warned about (6); it's due and you're notified on `firstAfterDays` (7). Later follow-ups keep the lead.
+     */
+    draftFromDays?: number;
+    warnFromDays?: number;
+    /** Where the "follow-ups due today" alert goes (lib/followUpAlerts.ts). undefined = on for the channels you set up. */
+    alerts?: { browser?: boolean; ntfy?: boolean; whatsapp?: boolean };
   };
   prospect: {
     criteria: string;

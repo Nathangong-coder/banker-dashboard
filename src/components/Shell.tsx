@@ -20,6 +20,7 @@ import { ConsentBanner } from "./Consent";
 import { aiReady, googleClientId, hasKey } from "@/lib/keys";
 import { sendWhatsAppDigest, textTime, whatsappDigest } from "@/lib/reminders";
 import { callApi } from "@/lib/api";
+import { alertText, newlyDue } from "@/lib/followUpAlerts";
 import { syncServer } from "@/lib/serverSync";
 import { setSignatureLogoSource } from "@/lib/gmail";
 import { savedSignatureLogo } from "@/lib/signatureLogo";
@@ -79,6 +80,59 @@ function useDailyNudge(due: number) {
     }
     new Notification("Follow-ups due", { body: `${due} banker${due > 1 ? "s" : ""} to follow up with today.` });
   }, [due]);
+}
+
+/**
+ * Follow-ups due (owner, 2026-12-15: day 7 "starts fully sending notifications reminding you to follow-up"): from
+ * 9 AM, each person whose follow-up is due gets one alert (lib/followUpAlerts.ts), together in one message per check:
+ * a browser notification, ntfy and WhatsApp, each when set up and not turned off (Settings → Email → Sending →
+ * Follow-up timing). Marked in `scheduled` (synced, so another browser doesn't repeat it) and localStorage (other tabs).
+ * The 9 PM text keeps listing them until they're done.
+ */
+function useFollowUpAlerts(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    const run = async () => {
+      const now = new Date();
+      if (now.getHours() < 9) return;
+      const s = useStore.getState();
+      const items = newlyDue(s.contacts, s.banks, s.settings.followUp, s.scheduled, now);
+      if (!items.length) return;
+      const k = s.settings.keys;
+      const on = s.settings.followUp.alerts ?? {};
+      const browser = on.browser !== false && typeof Notification !== "undefined" && Notification.permission === "granted";
+      const ntfy = on.ntfy !== false && !!k.ntfyTopic;
+      const whatsapp = on.whatsapp !== false && !!k.whatsappPhone && !!k.whatsappApiKey;
+      if (!browser && !ntfy && !whatsapp) return;
+      const lock = `fualert:${items.map((x) => x.key).join("|")}`;
+      try {
+        if (localStorage.getItem(lock)) return;
+        localStorage.setItem(lock, now.toISOString());
+      } catch {
+        /* no storage: the synced marks below still stop repeats */
+      }
+      for (const x of items) s.markScheduled(x.key, now.toISOString());
+      const { title, message } = alertText(items);
+      if (browser) new Notification(title, { body: message, tag: "coverage-followups" });
+      const send = (channel: "ntfy" | "whatsapp") =>
+        callApi(
+          "/api/notify",
+          {
+            channel,
+            title,
+            message: `${message}\n${window.location.origin}/todo`,
+            ntfy: channel === "ntfy" ? { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } : undefined,
+            whatsapp: channel === "whatsapp" ? { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } : undefined,
+          },
+          s.settings,
+        ).catch((e) => toast.err(`Follow-up alert (${channel}) didn't go out: ${(e as Error).message}`));
+      if (ntfy) await send("ntfy");
+      if (whatsapp) await send("whatsapp");
+    };
+    void run();
+    const timer = setInterval(() => void run(), 10 * 60_000);
+    return () => clearInterval(timer);
+  }, [ready]);
 }
 
 /**
@@ -270,7 +324,9 @@ export function Shell({ children }: { children: ReactNode }) {
       coldDueCount(contacts, banks, fu),
     [contacts, banks, fu],
   );
-  useDailyNudge(ready ? due : 0);
+  // The daily "N due" notification only when the per-person alerts' browser channel is off.
+  useDailyNudge(ready && settings.followUp.alerts?.browser === false ? due : 0);
+  useFollowUpAlerts(ready && mode !== "demo");
   useDailyWhatsApp(ready);
   useExcelEdits(ready);
   useServerSync(ready);

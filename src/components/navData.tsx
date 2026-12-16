@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Puzzle, BarChart3, BellRing, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -37,6 +37,7 @@ export const NAV: NavCategory[] = [
       { href: "/todo", label: "To-do", icon: ListTodo, hint: "Everything that needs you, cold and warm, by when it's due" },
       { href: "/followups", label: "Cold outreach", icon: IceCube, hint: "Follow up on emails with no reply yet" },
       { href: "/think", label: "Warm follow-ups", icon: Flame, hint: "Replies, thank-yous and check-ins with people you've talked to" },
+      { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Everyone who wrote back, met you or referred you" },
       { href: "/ongoing", label: "Ongoing threads", icon: MessagesSquare, hint: "Every live conversation, and what's already scheduled to go out" },
       { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text: what's in it, when it updates, where it goes" },
     ],
@@ -116,7 +117,7 @@ export const categoryOf = (path: string) =>
 export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = [
   { label: "Your profile", href: "/settings?tab=profile", words: "name school year major phone linkedin pitch club hometown resume graduation" },
   { label: "Signature, font & hooks", href: "/settings?tab=email&sub=writing", words: "signature font logo hook pitch writing smart mentions" },
-  { label: "Send window & follow-up rules", href: "/settings?tab=email&sub=sending", words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens" },
+  { label: "Send window & follow-up rules", href: "/settings?tab=email&sub=sending", words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens follow-up timing draft warn notify alerts notifications day 5 day 6 day 7" },
   { label: "Call availability & invites", href: "/settings?tab=email&sub=scheduling", words: "availability calendar invite call length scheduling reply times" },
   { label: "Experiments", href: "/settings?tab=email&sub=experiments", words: "experiments a/b test shared wording base generator" },
   { label: "Search hooks", href: "/settings?tab=email&sub=search", words: "search hooks find people linkedin tailored examples" },

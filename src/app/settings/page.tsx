@@ -13,7 +13,8 @@ import { HooksEditor } from "@/components/Hooks";
 import { useStore } from "@/lib/store";
 import { EMAIL_FONTS, type EmailFont, type Settings } from "@/lib/types";
 import { cn, download } from "@/lib/util";
-import { Badge, Button, Card, CardHeader, Checkbox, Field, Input, PageHeader, Select, Textarea, toast } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, Checkbox, Field, Input, PageHeader, Select, Switch, Textarea, toast } from "@/components/ui";
+import { DRAFT_FROM_DAYS, WARN_FROM_DAYS, stageDays } from "@/lib/followups";
 import { AiVault, KeyVault, testKey } from "@/components/KeyVault";
 import { aiReady, googleClientId, hasKey } from "@/lib/keys";
 import { GmailSetup } from "@/components/GmailSetup";
@@ -393,6 +394,7 @@ function SettingsBody() {
             <Field label="Live people per team" hint="Emailed, no reply yet. Counted per bank + office + team (SF Tech and NY Tech are separate)"><Input type="number" min={1} max={20} value={fu.livePerBank} onChange={(e) => setFu({ livePerBank: Number(e.target.value) || 1 })} /></Field>
           </div>
         </Card>
+        <FollowUpTiming fu={fu} setFu={setFu} keys={settings.keys} />
 
           </>
         )}
@@ -763,6 +765,48 @@ function BackgroundSync() {
           </Select>
         }
       />
+    </Card>
+  );
+}
+
+/**
+ * Follow-up timing (owner, 2026-12-15): ready to draft from day 5, a warning on day 6, due + alerts on day 7 (the
+ * "First follow-up after" number). Days count from your last email to them.
+ */
+function FollowUpTiming({ fu, setFu, keys }: { fu: Settings["followUp"]; setFu: (p: Partial<Settings["followUp"]>) => void; keys: Settings["keys"] }) {
+  const st = stageDays(fu, 1);
+  const on = fu.alerts ?? {};
+  const setAlert = (p: NonNullable<Settings["followUp"]["alerts"]>) => setFu({ alerts: { ...on, ...p } });
+  const perm = typeof Notification !== "undefined" ? Notification.permission : "denied";
+  return (
+    <Card>
+      <CardHeader title="Follow-up timing" sub={`Days after your last email with no reply: ready to draft on day ${st.draft}, a warning on day ${st.warn}, due and you're alerted on day ${st.due}`} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4 md:grid-cols-3">
+        <Field label="Ready to draft from day" hint="Shows on the bank page and To-do so you can draft it ahead">
+          <Input type="number" min={1} max={fu.firstAfterDays} value={fu.draftFromDays ?? DRAFT_FROM_DAYS} onChange={(e) => setFu({ draftFromDays: Number(e.target.value) || DRAFT_FROM_DAYS })} />
+        </Field>
+        <Field label="Warn from day" hint="Marked “due tomorrow”">
+          <Input type="number" min={1} max={fu.firstAfterDays} value={fu.warnFromDays ?? WARN_FROM_DAYS} onChange={(e) => setFu({ warnFromDays: Number(e.target.value) || WARN_FROM_DAYS })} />
+        </Field>
+        <Field label="Due and alert on day" hint="Same as “First follow-up after” above">
+          <Input type="number" min={1} value={fu.firstAfterDays} onChange={(e) => setFu({ firstAfterDays: Number(e.target.value) || 1 })} />
+        </Field>
+      </div>
+      <div className="border-t border-line px-4 py-2">
+        <p className="py-1 text-[12px] text-muted">When a follow-up is due, from 9 AM: one alert per person per follow-up while a Coverage tab is open. The 9 PM text lists them every night until done.</p>
+        <Switch
+          checked={on.browser !== false && perm === "granted"}
+          disabled={perm === "denied"}
+          onChange={async (v) => {
+            if (v && typeof Notification !== "undefined" && Notification.permission === "default") await Notification.requestPermission();
+            setAlert({ browser: v });
+          }}
+          label="Browser notification"
+          hint={perm === "denied" ? "Blocked in this browser's site settings" : perm === "default" ? "Asks this browser for permission" : undefined}
+        />
+        <Switch checked={on.ntfy !== false && !!keys.ntfyTopic} disabled={!keys.ntfyTopic} onChange={(v) => setAlert({ ntfy: v })} label="ntfy push" hint={keys.ntfyTopic ? undefined : "Set up ntfy under Reminders first"} />
+        <Switch checked={on.whatsapp !== false && !!keys.whatsappPhone} disabled={!keys.whatsappPhone || !keys.whatsappApiKey} onChange={(v) => setAlert({ whatsapp: v })} label="WhatsApp" hint={keys.whatsappPhone ? "A short message with the names, besides the 9 PM text" : "Set up WhatsApp under Reminders first"} />
+      </div>
     </Card>
   );
 }

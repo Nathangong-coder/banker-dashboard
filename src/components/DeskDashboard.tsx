@@ -110,6 +110,7 @@ export function DeskDashboard({ v }: { v: BankView }) {
         <span className="num text-[12px] text-muted">
           <b className="font-semibold text-ink">{t.outstanding}/{t.capacity}</b> waiting · {t.live} live · {t.emailed} emailed
           {t.todo > 0 && <span className="text-red"> · {t.todo} to do</span>}
+          {t.soon > 0 && <span> · {t.soon} to draft ahead</span>}
           {pick?.length ? " · desks set by you" : ""}
         </span>
         <div className="flex-1" />
@@ -205,9 +206,9 @@ function DeskColumn({
 
       <div className="mt-5 space-y-5">
         {d.todo.length > 0 && (
-          <Section title="To do" count={d.todo.length} tone="red">
+          <Section title="To do" count={d.todo.length} tone={d.todo.some((x) => !x.soon) ? "red" : undefined}>
             {d.todo.map((t) => (
-              <Row key={t.c.id} c={t.c} sub={<span className={TODO_TONE[t.kind]}>{t.what}</span>} right={t.kind !== "follow_up" && <DoneButton c={t.c} kind={t.kind} />} />
+              <Row key={t.c.id} c={t.c} sub={<span className={t.soon === "draft" ? "text-muted" : t.soon === "warn" ? "text-amber" : TODO_TONE[t.kind]}>{t.what}</span>} right={t.kind !== "follow_up" && <DoneButton c={t.c} kind={t.kind} />} />
             ))}
             {coldDue.length > 0 && (
               <Button size="sm" variant="primary" className="mt-2" loading={busy === "fu"} disabled={!!busy} icon={<CalendarClock className="size-3.5" />} onClick={() => onFollowUp(coldDue)}>
@@ -316,7 +317,7 @@ function DoneButton({ c, kind }: { c: Contact; kind: DeskTodo["kind"] }) {
   );
 }
 
-const TODO_TONE: Record<DeskTodo["kind"], string> = { reply: "text-red", thank: "text-red", follow_up: "text-amber", check_in: "text-ink-2" };
+const TODO_TONE: Record<DeskTodo["kind"], string> = { reply: "text-red", thank: "text-red", follow_up: "text-red", check_in: "text-ink-2" };
 const HOW = { coverage: "Coverage sends it", gmail: "in Gmail", waiting: "waiting for Gmail" } as const;
 
 function Section({ title, count, tone, action, children }: { title: string; count: number; tone?: "red" | "green"; action?: React.ReactNode; children: React.ReactNode }) {

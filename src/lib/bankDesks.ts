@@ -2,7 +2,7 @@ import { liveKind, wasEmailed, type LiveKind } from "./bankWork";
 import { locationMatches, teamMatches } from "./desks";
 import { teamOf } from "./locationTeam";
 import { emailUsable } from "./outreach";
-import { pendingSend, type NextAction } from "./followups";
+import { dayLabel as shortDay, pendingSend, type NextAction } from "./followups";
 import type { Contact } from "./types";
 
 /**
@@ -91,6 +91,8 @@ export interface DeskTodo {
   kind: DeskTodoKind;
   /** "Reply owed", "Follow-up #2 · 24 days late". */
   what: string;
+  /** A follow-up not due yet: ready to draft (day 5) or due tomorrow (day 6) (followups.ts#stageDays). */
+  soon?: "draft" | "warn";
 }
 /** The warm item for a person, if any (the hook passes reminders.ts#relationshipItem mapped to these kinds). */
 export type WarmOf = (c: Contact) => { kind: Exclude<DeskTodoKind, "follow_up">; what: string } | null;
@@ -131,6 +133,7 @@ export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: numb
     return a.kind === "follow_up" && a.isDue && !a.unknownDate;
   });
   // A warm item wins over a cold follow-up for the same person (same order as bankWork's "What to do here").
+  // Follow-ups show from day 5 (ready to draft) and day 6 (due tomorrow), after the ones due.
   const todo: DeskTodo[] = [];
   for (const c of here) {
     if (c.status === "ignored") continue;
@@ -139,9 +142,14 @@ export function deskStats(contacts: Contact[], d: Desk, desks: Desk[], cap: numb
     else if (due.includes(c)) {
       const a = actionOf(c);
       todo.push({ c, kind: "follow_up", what: `${a.label}${a.lateDays ? ` · ${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : " · due"}` });
+    } else {
+      const a = actionOf(c);
+      if (a.kind === "follow_up" && a.stage && a.due && !a.unknownDate)
+        todo.push({ c, kind: "follow_up", soon: a.stage, what: `${a.label} · ${a.stage === "warn" ? "due tomorrow" : `ready to draft, due ${shortDay(a.due)}`}` });
     }
   }
-  todo.sort((a, b) => TODO_ORDER.indexOf(a.kind) - TODO_ORDER.indexOf(b.kind));
+  const soonRank = (t: DeskTodo) => (t.soon === "draft" ? 2 : t.soon === "warn" ? 1 : 0);
+  todo.sort((a, b) => TODO_ORDER.indexOf(a.kind) - TODO_ORDER.indexOf(b.kind) || soonRank(a) - soonRank(b));
   return {
     desk: d,
     todo,
@@ -170,8 +178,10 @@ export interface BankTally {
   live: number;
   open: number;
   due: number;
-  /** Every desk's to-dos (DeskStats.todo). */
+  /** Every desk's to-dos due now (DeskStats.todo without the early follow-ups). */
   todo: number;
+  /** Follow-ups you can draft ahead (day 5 / 6: DeskTodo.soon). */
+  soon: number;
 }
 
 export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actionOf: (c: Contact) => NextAction, now = Date.now(), warmOf?: WarmOf): BankTally {
@@ -185,6 +195,7 @@ export function bankTally(contacts: Contact[], desks: Desk[], cap: number, actio
     live: sum((s) => s.live.length),
     open: sum((s) => s.open),
     due: sum((s) => s.due.length),
-    todo: sum((s) => s.todo.length),
+    todo: sum((s) => s.todo.filter((t) => !t.soon).length),
+    soon: sum((s) => s.todo.filter((t) => t.soon).length),
   };
 }

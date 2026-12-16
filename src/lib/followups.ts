@@ -18,15 +18,56 @@ export interface NextAction {
    * text, and nothing ever moved them on). Moving on stays your call: Stop following up / Move on.
    */
   lateDays?: number;
+  /**
+   * A follow-up not due yet but close (owner, 2026-12-15: "within 5 days it starts showing up to be able to draft,
+   * within 6 it warns and within 7 it starts fully sending notifications"): "draft" = you can draft it now, "warn" =
+   * due tomorrow-ish. Days count from your last email (`stageDays`). Never set when `isDue`.
+   */
+  stage?: "draft" | "warn";
+}
+
+export type FollowUpStage = "draft" | "warn" | "due";
+/** Days the follow-ups are drafted / warned about by default (Settings → Email → Sending). */
+export const DRAFT_FROM_DAYS = 5;
+export const WARN_FROM_DAYS = 6;
+
+/**
+ * Days after your last email that follow-up #`step` is draftable, warned about and due (due = notified). The draft /
+ * warn numbers are set for follow-up #1 and keep the same lead before a later follow-up's due day; kept in order and
+ * at least a day after the email.
+ */
+export function stageDays(s: Settings["followUp"], step: number) {
+  const first = s.firstAfterDays;
+  const due = step <= 1 ? first : s.nextAfterDays;
+  const lead = (n: number | undefined, d: number) => Math.max(0, first - (n ?? d));
+  const warn = Math.max(1, Math.min(due, due - lead(s.warnFromDays, WARN_FROM_DAYS)));
+  const draft = Math.max(1, Math.min(warn, due - lead(s.draftFromDays, DRAFT_FROM_DAYS)));
+  return { draft, warn, due };
+}
+
+/** Whole local days from `from` to `to` (Dec 10 any time → Dec 15 any time = 5). */
+export function localDaysBetween(from: Date | string, to: Date) {
+  const a = new Date(from);
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((start(to) - start(a)) / 86_400_000);
+}
+
+/** Where someone's next follow-up is: ready to draft, warned, due; null when none is near (or nothing to follow up). */
+export function followUpStage(c: Contact, s: Settings["followUp"], now = new Date(), bank?: BankMeta) {
+  const a = nextAction(c, s, bank, now);
+  if (a.kind !== "follow_up" || !a.due || a.unknownDate) return null;
+  const stage: FollowUpStage | undefined = a.isDue ? "due" : a.stage;
+  if (!stage) return null;
+  const last = lastEmailOf(c, now);
+  return { stage, step: c.followUps + 1, days: last ? localDaysBetween(last, now) : 0, due: a.due, action: a };
 }
 
 const QUIET = new Set(["replied", "call_scheduled", "done", "ignored"]);
 
-export function nextAction(c: Contact, s: Settings["followUp"], bank?: BankMeta): NextAction {
+export function nextAction(c: Contact, s: Settings["followUp"], bank?: BankMeta, now = new Date()): NextAction {
   if (bank && (bank.status === "moved_on" || bank.status === "paused"))
     return { kind: "none", isDue: false, label: bank.status === "paused" ? "Bank paused" : "Bank moved on" };
   if (QUIET.has(c.status)) return { kind: "none", isDue: false, label: "" };
-  const now = new Date();
   // Queued with Gmail's Schedule send or on the server: nothing to do until it goes out (the follow-up clock starts then).
   // A hand-off still waiting for Gmail counts too (pendingSend), so it's never offered as a draft to send again.
   const queued = pendingSend(c, now.getTime());
@@ -43,7 +84,7 @@ export function nextAction(c: Contact, s: Settings["followUp"], bank?: BankMeta)
   // A scheduled send whose time has passed went out then (until a Gmail sync confirms the exact time).
   // Gmail's latest sent date counts too: the server's tracking updates it when a follow-up you scheduled in Gmail goes out.
   const last = lastEmailOf(c, now);
-  const endOfToday = new Date();
+  const endOfToday = new Date(now);
   endOfToday.setHours(23, 59, 59, 999);
   // No date: not "due" (that flooded the list with everyone ever emailed). Sync with Gmail or add the date to the
   // Contacted column to time it.
@@ -59,7 +100,15 @@ export function nextAction(c: Contact, s: Settings["followUp"], bank?: BankMeta)
   let due = addDays(last, c.followUps === 0 ? s.firstAfterDays : s.nextAfterDays);
   if (c.snoozeUntil && new Date(c.snoozeUntil) > due) due = new Date(c.snoozeUntil);
   const lateDays = Math.floor((now.getTime() - due.getTime()) / 86_400_000);
-  return { kind: "follow_up", due, isDue: due <= endOfToday, label: `Follow-up #${c.followUps + 1}`, ...(lateDays >= 1 ? { lateDays } : {}) };
+  const isDue = due <= endOfToday;
+  // Not due yet: ready to draft / warn by days since your last email (a snooze holds both back).
+  let stage: NextAction["stage"];
+  if (!isDue && !(c.snoozeUntil && new Date(c.snoozeUntil) > now)) {
+    const days = localDaysBetween(last, now);
+    const st = stageDays(s, c.followUps + 1);
+    stage = days >= st.warn ? "warn" : days >= st.draft ? "draft" : undefined;
+  }
+  return { kind: "follow_up", due, isDue, label: `Follow-up #${c.followUps + 1}`, ...(lateDays >= 1 ? { lateDays } : {}), ...(stage ? { stage } : {}) };
 }
 
 /** Your latest email to them before a reply (Gmail's latest sent date when synced, else the sheet's dates). */
