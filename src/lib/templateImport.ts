@@ -135,7 +135,7 @@ function outsideSlots(line: string, fn: (seg: string) => string) {
 function myDetails(p?: ImportProfile): MyDetail[] {
   if (!p) return [];
   const list: [string | undefined, string, string][] = [
-    ...(p.pitches ?? [p.pitch]).map((t): [string | undefined, string, string] => [t, "{{my_pitch}}", "one of your hooks (Email drafts → Hooks)"]),
+    ...(p.pitches ?? [p.pitch]).map((t): [string | undefined, string, string] => [t, "{{my_pitch}}", "one of your hooks (Drafts → Hooks)"]),
     [p.major, "{{my_major}}", "your major"],
     [p.club, "{{my_club}}", "your club"],
     [p.schoolNickname, "{{my_school_nickname}}", "your school nickname"],

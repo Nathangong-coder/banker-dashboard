@@ -830,6 +830,35 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Click-tested 2026-12-16 on the 127.0.0.1 demo, console clean. **Not run:** 390 px (window can't be resized here),
   Conversations on real Gmail.
 
+## One office per bank, Drafts in three steps, guessed emails (owner, 2026-12-16; `check:outreachhome`, `check:emailfind`)
+
+- **Outreach home** (`components/useOutreachBoard.ts`: board from `useBankViews`' desks, so a bank's `deskPick` /
+  taste teams apply): banks at First round / Superday / Offer (`outreachBoard.ts#processState`) and Closed are left
+  out ("Left out: N … Show which"; Find people still lists them). `BoardRow.officeChoice` = picked / one / several:
+  several offices without your pick = an amber "N offices · Pick one" (`BankDeskPicker.tsx`; most banks let you apply
+  to one office) that opens `BankDeskPicker` (office + group chips → `coverage.deskPick`). Each step's bank row lists
+  only that step's people (`STEP_PEOPLE`: Find emails = only people without an address); people at offices you're not
+  going for are `elsewhere` (counted, not listed). Per desk counts use `onThisDesk`.
+- **Offices & groups per bank:** setup's Offices step asks it for the top banks + the focus cycle's firms
+  (`SetupAnswers.desks` → `deskPick`); Settings → Outreach rules → `#bank-desks` (`BankDesksSettings.tsx`) edits every
+  bank; the bank page's "Desks here" still works.
+- **Jefferies:** `banks.ts#properBankName` (SPELLING list) fixes "Jeffries" etc. in the parser, the upkeep pass
+  (contacts) and Shell (BankMeta keys). The owner's JEF tab title still says "Jeffries" (sheet text not rewritten).
+- **Drafts** (was Email drafts): three tabs = steps. 1. Write: people without a draft by bank → office · team,
+  strongest connection first, "Coverage picks for each person" (rules pick subject / hook / connection; the AI picks
+  among several first-email templates; "Read N LinkedIn first" with the extension so the AI writes the path line) or
+  "I pick the template and hook" (per-row Selects; `localStorage coverage:drafts:mode`); one "Write N drafts" on ticked
+  people only. 2. Check & put in Gmail, 3. Schedule = the list + email split view. The "Everyone" tab is gone.
+  Template choice was never AI-vetted: `ruleAssign` gives everyone `tpl_outreach` and `composeOutreach` the subject.
+- **Guessed emails (owner overrides outreach-rules A2):** `outreach.ts#emailGuessed` (any address not marked bad) is
+  `emailUsable`; a lookup status saved into the sheet ("hunter score 85", extrapolated, accept_all) counts as a guess
+  until an email to it went out (`emailVerified` with `sentAt`). One wording everywhere: `emailWarning(c)` via
+  `components/EmailGuessNote.tsx` (person page, Outreach rows, desk rows, Schedule dialog, Outgoing) and Drafts'
+  flags; drafting toasts the guessed addresses. Ryan Weir (Citi row 23) was a Hunter guess saved in the sheet with a
+  LinkedIn link copied from a search page (`lipi=` param; 17 rows like it). "Anderson" alone in Comment = grad school.
+- Click-tested on the 127.0.0.1 demo (write one draft in pick mode → step 2, pick an office on Outreach); console clean.
+  **Not run:** 390 px (window won't resize), the guessed-email lines with real data, LinkedIn reads before drafting.
+
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 
 - **What broke:** the worker sent every page / status of a people run with `askDashboard`, i.e. to the LAST Coverage

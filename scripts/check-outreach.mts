@@ -484,6 +484,21 @@ ${ENDING}`) && !HOLIDAY_TEMPLATE.attachResume && !signOffIssues(b, settings.prof
   fail("trackingArmOf reads the contact's arm", trackingArmOf({ trial: { at: "", arms: { [TRACKING_EXPERIMENT_ID]: "untracked" } } }) === "untracked" && trackingArmOf({}) === undefined);
 }
 
+// ---- 2026-12-16: Ryan Weir at Citi (Comment "Anderson") got the standard subject; a custom signature missing a space ----
+{
+  const fail = (what: string, ok: boolean, detail: unknown = "") => {
+    if (!ok) failed++;
+    console.log(`${ok ? "ok  " : "FAIL"} ${what}${!ok ? `\n       got: ${JSON.stringify(detail)}` : ""}`);
+  };
+  const ryan = person({ comment: "Anderson", school: "", headline: "Investment Banking Associate" });
+  fail("a bare 'Anderson' in your Comment = your grad school", affinityOf(ryan).kind === "grad", affinityOf(ryan));
+  fail("…a surname Anderson in a headline isn't", affinityOf(person({ comment: "", headline: "Analyst at Anderson & Co" })).kind !== "grad", affinityOf(person({ headline: "Analyst at Anderson & Co" })));
+  const sig = signatureLine({ name: "Nathan Gong", signature: "Nathan Gong\nUCLA Class of 2029\n425-394-3467 | LinkedIn |nagong1@ucla.edu ", linkedin: "https://www.linkedin.com/in/nathangong1/" } as never);
+  fail("custom signature: even spacing around |", /\) \| nagong1@ucla\.edu$/.test(sig), sig);
+  const { properBankName } = await import("../src/lib/banks");
+  fail("'Jeffries' is spelled Jefferies", properBankName("Jeffries") === "Jefferies" && properBankName("Jeffries & Co") === "Jefferies & Co" && properBankName("Jefferies") === "Jefferies");
+}
+
 if (failed) {
   console.error(`\n${failed} outreach check(s) failed`);
   process.exit(1);

@@ -139,7 +139,8 @@ export function signatureLine(p: SignatureProfile): string {
   const url = raw ? (/^https?:\/\//.test(raw) ? raw : `https://${raw.replace(/^\/+/, "")}`) : "";
   if (p.signature?.trim()) {
     // In a custom signature, a plain "LinkedIn" becomes a link to the profile URL (unless already a [LinkedIn](…) link).
-    const sig = unwrapRedirects(p.signature.trim());
+    // "LinkedIn |nagong1@ucla.edu": even spacing around each "|" (owner's saved signature had one missing).
+    const sig = unwrapRedirects(p.signature.trim()).split("\n").map((l) => l.replace(/[ \t]*\|[ \t]*/g, " | ").replace(/[ \t]+$/, "")).join("\n");
     return url ? sig.replace(/(?<!\[)\bLinkedIn\b(?!\]\()/g, `[LinkedIn](${url})`) : sig;
   }
   const year = p.year?.trim();

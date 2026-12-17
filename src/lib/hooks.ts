@@ -4,7 +4,7 @@ import { teamOf } from "./locationTeam";
 /**
  * Hooks: the sentence after "…pursuing investment banking." ({{my_pitch}}). It depends on who you're writing to:
  * the tech blurb fits Tech/TMT bankers, an energy one fits Energy, and everyone else gets none (Generic).
- * A contact can override the automatic choice (the Hook column on Email drafts).
+ * A contact can override the automatic choice (the Hook column on Drafts).
  */
 export const TECH_HOOK_TEXT =
   "Through my summer/fall investment banking internship I worked on multiple tech deals (including one on a medtech startup), consequently developing a strong interest in the tech sector.";

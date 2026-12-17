@@ -17,6 +17,7 @@ import { sendModeOf } from "@/lib/outreachRun";
 import type { Contact } from "@/lib/types";
 import { cn } from "@/lib/util";
 import { NameWarning } from "@/components/NameWarning";
+import { EmailGuessNote } from "@/components/EmailGuessNote";
 import { handoffSent } from "@/lib/handoff";
 import { EditContactButton } from "@/components/EditContact";
 
@@ -91,7 +92,7 @@ export default function OutgoingPage() {
       // 1–4 first emails (they go out 5 at a time): ask, with a way through.
       if (r.small) return void toast.info(r.err[r.err.length - 1], [{ label: "Schedule anyway", onClick: () => void schedule(true) }]);
       if (r.needs.length) {
-        toast.info("A template needs a fact first (like their school). Opening Email drafts.");
+        toast.info("A template needs a fact first (like their school). Opening Drafts.");
         router.push(`/drafts?ids=${[...sel].join(",")}`);
         return;
       }
@@ -180,6 +181,7 @@ export default function OutgoingPage() {
                         </span>
                         <span className="text-[12px] text-muted">{c.bank}</span>
                         <NameWarning c={c} compact />
+                        <EmailGuessNote c={c} compact />
                         <span className={cn("min-w-0 flex-1 truncate", fu && subject === "Reply in your thread with them" ? "text-muted" : "text-ink-2")}>{subject}</span>
                         <span className="text-[12px] text-muted">{fu ? `#${fu.step} · in Gmail` : c.draft?.gmailDraftId ? "In Gmail" : emailUsable(c) ? "Only in Coverage" : "Needs a verified email"}</span>
                         {c.gmailSchedule?.state === "failed" && !handoffSent(c, c.gmailSchedule) && <span className="text-[12px] text-amber" title={c.gmailSchedule.error}>Scheduling failed: see Scheduled</span>}

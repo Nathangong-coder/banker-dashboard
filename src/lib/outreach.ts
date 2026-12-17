@@ -204,8 +204,12 @@ export function affinityEvidence(
     }
     case "standard":
       return undefined;
-    default:
-      return first(rules[a.kind].match, eduFields);
+    default: {
+      const hit = first(rules[a.kind].match, eduFields);
+      if (hit || a.kind !== "grad" || !rules.grad.name.trim()) return hit;
+      const bare = (c.comment ?? "").match(new RegExp(`\\b${escape(rules.grad.name.trim())}\\b`, "i"))?.[0];
+      return bare ? { field: "comment", text: bare } : undefined;
+    }
   }
 }
 
@@ -227,6 +231,12 @@ export function affinityOf(c: Pick<Contact, "school" | "comment" | "headline" | 
       schoolName = hit;
       break;
     }
+  }
+  // Your own Comment note naming your grad school alone ("Anderson", Ryan Weir at Citi, owner 2026-12-16) means
+  // that school: the note is yours, so the short name is enough there (headlines / profiles still need the full list).
+  if (!school && rules.grad.name.trim() && new RegExp(`\\b${escape(rules.grad.name.trim())}\\b`, "i").test(c.comment ?? "")) {
+    school = "grad";
+    schoolName = rules.grad.name.trim();
   }
   const word = rules.heritage.word.trim();
   const heritage = !!word && new RegExp(`\\b${escape(word)}\\b`, "i").test(c.comment ?? "");
@@ -592,21 +602,51 @@ export function settleOutreachArms(assigned: Record<string, string>, used: Recor
  * Only verified addresses get a draft. Addresses from the owner's sheet, typed by hand, or seen in Gmail count as
  * verified; an enricher's only when that provider verified it (Apollo "verified", Hunter "valid").
  */
-export function emailVerified(c: Pick<Contact, "email" | "emailSource" | "emailStatus">): boolean {
+export function emailVerified(c: Pick<Contact, "email" | "emailSource" | "emailStatus"> & { sentAt?: string }): boolean {
   if (!c.email) return false;
   if (c.emailSource === "apollo") return c.emailStatus === "verified";
   if (c.emailSource === "hunter") return /^valid\b/.test(c.emailStatus ?? "");
+  // A Hunter / Apollo guess that was saved into the sheet reads back as a sheet address, but its status still says
+  // what it was (owner, 2026-12-16: Ryan Weir at Citi, "hunter score 85", drafted as if checked). Not checked until
+  // it's verified, you use it anyway, or an email to it already went out.
+  if (guessedStatus(c.emailStatus) && !c.sentAt) return false;
   return true;
 }
 
+/** "hunter score 85", "extrapolated", "guessed": the address came from a lookup that didn't verify it. */
+export function guessedStatus(status?: string): boolean {
+  const s = (status ?? "").toLowerCase();
+  if (!s || /^valid\b|\bverified\b/.test(s)) return false;
+  return /\bhunter score\b|extrapolat|guess|likely|unavailable|accept_all|catch.?all/.test(s);
+}
+
 /** An unverified address you chose to use anyway (lib/emailFind.ts): drafts go ahead, with a warning. */
-export function emailAcceptedOnly(c: Pick<Contact, "email" | "emailSource" | "emailStatus" | "emailAccepted">): boolean {
+export function emailAcceptedOnly(c: Pick<Contact, "email" | "emailSource" | "emailStatus" | "emailAccepted"> & { sentAt?: string }): boolean {
   return !!c.email && !emailVerified(c) && !!c.emailAccepted && c.emailAccepted.toLowerCase() === c.email.toLowerCase();
 }
 
-/** Can Coverage draft / schedule to this address: verified, or your "use it anyway". */
-export function emailUsable(c: Pick<Contact, "email" | "emailSource" | "emailStatus" | "emailAccepted">): boolean {
-  return emailVerified(c) || emailAcceptedOnly(c);
+/**
+ * An address nobody verified (a Hunter / Apollo pattern guess, an Apollo match it marks unverified, a guess saved
+ * into the sheet) that isn't known to be bad. Owner, 2026-12-16: "if you can't get Apollo to get an email… you can
+ * guess. Just warn the user". These draft and schedule, always with `emailWarning`'s line.
+ */
+export function emailGuessed(c: Pick<Contact, "email" | "emailSource" | "emailStatus"> & { sentAt?: string }): boolean {
+  if (!c.email || emailVerified(c)) return false;
+  return !/invalid|bounce|disposable|undeliverable|mismatch|discard/i.test(c.emailStatus ?? "");
+}
+
+/** Can Coverage draft / schedule to this address: verified, your "use it anyway", or a guess (warned). */
+export function emailUsable(c: Pick<Contact, "email" | "emailSource" | "emailStatus" | "emailAccepted"> & { sentAt?: string }): boolean {
+  return emailVerified(c) || emailAcceptedOnly(c) || emailGuessed(c);
+}
+
+/** The one warning every drafting screen shows for an address nobody verified (undefined = verified). */
+export function emailWarning(c: Pick<Contact, "email" | "emailSource" | "emailStatus" | "emailAccepted"> & { sentAt?: string }): string | undefined {
+  if (!c.email || emailVerified(c)) return undefined;
+  const where = c.emailStatus ? ` (${c.emailStatus})` : "";
+  if (emailAcceptedOnly(c)) return `Unverified address you chose to use${where}. A bounce means it was wrong.`;
+  if (emailGuessed(c)) return `Guessed address, not verified${where}. A bounce means it was wrong.`;
+  return `This address looks bad${where}. Find another one first.`;
 }
 
 /** Their LinkedIn headline names a different current employer (e.g. they left banking for a startup). */

@@ -56,7 +56,7 @@ export const NAV: NavCategory[] = [
     pages: [
       { href: "/outreach", label: "Outreach home", icon: Send, hint: "Banks missing people: find, draft and schedule in a few clicks" },
       { href: "/find", label: "Find people", icon: Search, hint: "Pick banks and who qualifies; Coverage searches LinkedIn in your browser" },
-      { href: "/drafts", label: "Email drafts", icon: Mail, hint: "Write and send first emails" },
+      { href: "/drafts", label: "Drafts", icon: Mail, hint: "Write, check and schedule first emails in bulk" },
     ],
   },
   {
@@ -125,6 +125,7 @@ export const categoryOf = (path: string) =>
  * the link"): global search matches these words, so typing "VP", "signature" or "send window" lands on the right tab.
  */
 export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = [
+  { label: "Offices & groups per bank", href: "/settings?tab=outreach#bank-desks", words: "office location group team desk per bank one office pick which office groups" },
   { label: "Your profile", href: "/settings?tab=profile", words: "name school year major phone linkedin pitch club hometown resume graduation" },
   { label: "Signature, font & hooks", href: "/settings?tab=email&sub=writing", words: "signature font logo hook pitch writing smart mentions" },
   { label: "Send window & follow-up rules", href: "/settings?tab=email&sub=sending", words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens follow-up timing draft warn notify alerts notifications day 5 day 6 day 7" },

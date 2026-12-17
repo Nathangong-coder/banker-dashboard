@@ -1,6 +1,5 @@
 "use client";
 
-import { useTaste } from "@/lib/tasteActions";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AtSign, Check, ChevronDown, ChevronRight, Mail, Search, Send, Square, Star, UserSearch, Wand2 } from "lucide-react";
@@ -11,12 +10,15 @@ import { gmailThreadUrl } from "@/lib/gmailLinks";
 import { PersonLinks } from "@/components/PersonLinks";
 import { ScheduledList } from "@/components/ScheduledList";
 import { bankKey, useStore } from "@/lib/store";
-import { boardInputs, outreachBoard, starsOf, type BoardOffice, type BoardRow } from "@/lib/outreachBoard";
+import { type BoardOffice, type BoardRow } from "@/lib/outreachBoard";
+import { useOutreachBoard } from "@/components/useOutreachBoard";
+import { BankDeskPicker, SeveralOfficesWarning, desksText } from "@/components/BankDeskPicker";
+import type { BankView } from "@/components/useBankViews";
 import { nextAction, pendingFollowUpDraft } from "@/lib/followups";
 import { followUpTemplate } from "@/lib/template";
 import { templateCheck } from "@/lib/templateCheck";
 import { draftFollowUp } from "@/lib/followUpDraft";
-import { draftFirstEmails, draftNotes, scheduleDrafts, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
+import { draftFirstEmails, draftNotes, scheduleDrafts, sendModeOf } from "@/lib/outreachRun";
 import { BatchSchedule } from "@/components/BatchSchedule";
 import { readProfilesFor, startPeopleSearch, stopPeopleSearch, usePeopleRun } from "@/lib/peopleRun";
 import { enrichContacts } from "@/lib/actions";
@@ -28,6 +30,7 @@ import { hasKey } from "@/lib/keys";
 import { cn, fmtDate, pool } from "@/lib/util";
 import type { Contact } from "@/lib/types";
 import { EditContactButton } from "@/components/EditContact";
+import { EmailGuessNote } from "@/components/EmailGuessNote";
 import { ConnectionChip, useConnectionPlans } from "@/components/ConnectionChip";
 import { byConnection } from "@/lib/plannedConnection";
 
@@ -42,9 +45,6 @@ import { byConnection } from "@/lib/plannedConnection";
 export default function OutreachHome() {
   const router = useRouter();
   const contacts = useStore((s) => s.contacts);
-  const tables = useStore((s) => s.tables);
-  const targets = useStore((s) => s.targets);
-  const coverage = useStore((s) => s.coverage);
   const banks = useStore((s) => s.banks);
   const settings = useStore((s) => s.settings);
   const templates = useStore((s) => s.templates);
@@ -53,15 +53,13 @@ export default function OutreachHome() {
   const run = usePeopleRun();
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  // The people the last Draft step wrote: "Review in Email drafts" opens them already ticked.
+  // The people the last Draft step wrote: "Review in Drafts" opens them already ticked.
   const [lastDrafted, setLastDrafted] = useState<string[]>([]);
   const [batch, setBatch] = useState<Contact[] | null>(null);
 
-  const taste = useTaste();
-  const board = useMemo(
-    () => outreachBoard(boardInputs({ contacts, tables, targets, coverage, banks, followUp: settings.followUp }), { cap: settings.followUp.livePerBank, taste, stars: starsOf(coverage), held: (c) => seniorBlocked(c, settings) }),
-    [contacts, tables, targets, coverage, banks, settings, taste],
-  );
+  // Banks you're interviewing with / got an offer from, and closed ones, are left out of the steps (owner, 2026-12-16).
+  const { board, running, closed, viewOf } = useOutreachBoard({ held: true });
+  const several = board.filter((r) => r.officeChoice === "several");
   const missingRows = board.filter((r) => r.missing > 0);
   const all = (f: (r: BoardRow) => Contact[]) => board.flatMap(f);
   const needEmail = all((r) => r.needEmail);
@@ -98,14 +96,14 @@ export default function OutreachHome() {
     step("draft", async () => {
       const r = await draftFirstEmails(list.map((c) => c.id));
       if (r.needs.length) {
-        toast.info(`${r.needs.length} template${r.needs.length > 1 ? "s need" : " needs"} a fact first (like their school). Opening Email drafts to ask.`);
+        toast.info(`${r.needs.length} template${r.needs.length > 1 ? "s need" : " needs"} a fact first (like their school). Opening Drafts to ask.`);
         router.push(`/drafts?ids=${list.map((c) => c.id).join(",")}`);
         return;
       }
       const notes = draftNotes(r);
       notes.err.forEach((m) => toast.err(m));
       notes.info.forEach((m) => toast.info(m));
-      if (notes.ok) toast.ok(`${notes.ok} Check them in Email drafts, or schedule them.`);
+      if (notes.ok) toast.ok(`${notes.ok} Check them in Drafts, or schedule them.`);
       setLastDrafted(r.drafted.map((c) => c.id));
     });
   // Opens the schedule dialog with every name listed (leave anyone out, change any time). It never makes Gmail drafts:
@@ -139,7 +137,7 @@ export default function OutreachHome() {
               items={[
                 { label: "Search hooks", hint: "What gets typed into LinkedIn", onClick: () => router.push("/settings?tab=email&sub=search") },
                 { label: "Find people page", hint: "LinkedIn, Google or Apollo search", onClick: () => router.push("/find") },
-                { label: "Email drafts", hint: "Edit any draft before it goes out", onClick: () => router.push("/drafts") },
+                { label: "Drafts", hint: "Write, check and schedule first emails in bulk", onClick: () => router.push("/drafts") },
                 { label: "Cold outreach", hint: "Follow-ups due, drafted, scheduled", onClick: () => router.push("/followups") },
               ]}
             />
@@ -214,14 +212,24 @@ export default function OutreachHome() {
                 )}
                 {!run.running && run.added.length > 0 && (
                   <Link href={`/drafts?ids=${run.added.join(",")}`} className="font-medium text-brass-ink hover:underline">
-                    Open the {run.added.length} new people in Email drafts
+                    Open the {run.added.length} new people in Drafts
                   </Link>
                 )}
               </div>
             )}
             {!linkedinOn && extVersion && stage === "people" && <p className="border-b border-line px-4 py-2 text-[12px] text-muted">To search LinkedIn from here, turn on “LinkedIn people search” in the Coverage extension&apos;s Options, then reload this tab.</p>}
 
-            <BankTable board={board} rows={stageBanks} stage={stage} people={peopleOf(stage)} open={open} setOpen={setOpen} busy={busy} linkedinOn={linkedinOn} onFind={(r) => findPeople([r])} onEmails={findEmails} onDraft={draft} onSchedule={schedule} />
+            {several.length > 0 && (
+              <p className="flex flex-wrap items-center gap-x-2 border-b border-line bg-amber-soft px-4 py-2 text-[12.5px] text-ink-2">
+                {plural(several.length, "bank")} count{several.length === 1 ? "s" : ""} more than one office ({several.slice(0, 3).map((r) => r.bank).join(", ")}
+                {several.length > 3 ? ` +${several.length - 3}` : ""}). Most banks let you apply to one: pick it on the bank&apos;s row, or all at once in
+                <Link href="/settings?tab=outreach#bank-desks" className="font-medium text-brass-ink hover:underline">
+                  Settings → Offices &amp; groups
+                </Link>
+              </p>
+            )}
+            <BankTable board={board} rows={stageBanks} stage={stage} people={peopleOf(stage)} open={open} setOpen={setOpen} busy={busy} linkedinOn={linkedinOn} viewOf={viewOf} onFind={(r) => findPeople([r])} onEmails={findEmails} onDraft={draft} onSchedule={schedule} />
+            <LeftOut running={running} closed={closed} />
           </>
         )}
         {tab === "followups" && <FollowUps contacts={contacts} banks={banks} templates={templates} />}
@@ -276,7 +284,7 @@ const STAGES: Record<Stage, { n: number; label: string; unit: (n: number, banks:
     label: "Draft",
     unit: (n, b) => (n ? `ready to write, ${plural(b, "bank")}` : "nobody waiting"),
     title: (n) => (n ? `${plural(n, "email")} ready to draft` : "Nobody is ready to draft"),
-    hint: "Written from your first-email template with their connection. Nothing is sent: you check them in Email drafts.",
+    hint: "Written from your first-email template with their connection. Nothing is sent: you check them in Drafts.",
     button: (n) => `Draft ${plural(n, "email")}`,
     icon: <Wand2 className="size-4" />,
     busy: "draft",
@@ -364,12 +372,15 @@ function BankTable(p: {
   setOpen: (k: string | null) => void;
   busy: string | null;
   linkedinOn: boolean;
+  viewOf: Map<string, BankView>;
   onFind: (r: BoardRow) => void;
   onEmails: (list: Contact[]) => void;
   onDraft: (list: Contact[]) => void;
   onSchedule: (list: Contact[]) => void;
 }) {
   const [all, setAll] = useState(false);
+  // The bank whose office / groups picker is open (from its warning or the opened row).
+  const [picking, setPicking] = useState<string | null>(null);
   if (!p.board.length)
     return (
       <Empty icon={<Mail className="size-5" />} title="No banks yet">
@@ -415,6 +426,7 @@ function BankTable(p: {
                       {r.tier ?? "Bank"}
                       {here.length ? ` · ${here.slice(0, 2).map((c) => c.name.split(" ")[0]).join(", ")}${here.length > 2 ? ` +${here.length - 2}` : ""}` : r.missing ? ` · ${r.missing} to find` : ""}
                     </span>
+                    {r.officeChoice === "several" && picking !== r.key && <SeveralOfficesWarning offices={[...new Set(r.offices.map((o) => o.office))]} onPick={() => setPicking(r.key)} />}
                   </span>
                   <span className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 max-md:col-span-3 max-md:col-start-2 max-md:row-start-2">
                     {r.offices.map((o) => (
@@ -425,9 +437,15 @@ function BankTable(p: {
                     <RowAction r={r} stage={p.stage} busy={p.busy} linkedinOn={p.linkedinOn} onFind={p.onFind} onEmails={p.onEmails} onDraft={p.onDraft} onSchedule={p.onSchedule} />
                   </span>
                 </div>
+                {picking === r.key && p.viewOf.get(r.key) && (
+                  <div className="border-t border-line bg-subtle px-4 py-3 md:pl-12">
+                    <div className="mb-1.5 text-[12.5px] font-semibold text-ink">Which office and groups at {r.bank}?</div>
+                    <BankDeskPicker v={p.viewOf.get(r.key)!} onDone={() => setPicking(null)} />
+                  </div>
+                )}
                 {isOpen && (
                   <div className="bg-subtle px-4 pb-3 md:pl-12">
-                    <BankPeople r={r} busy={p.busy} linkedinOn={p.linkedinOn} onFind={() => p.onFind(r)} onEmails={p.onEmails} onDraft={p.onDraft} onSchedule={p.onSchedule} />
+                    <BankPeople r={r} stage={p.stage} busy={p.busy} linkedinOn={p.linkedinOn} onPickDesks={() => setPicking(r.key)} onFind={() => p.onFind(r)} onEmails={p.onEmails} onDraft={p.onDraft} onSchedule={p.onSchedule} />
                   </div>
                 )}
               </li>
@@ -454,18 +472,30 @@ function RowAction({ r, stage, busy, linkedinOn, onFind, onEmails, onDraft, onSc
   );
 }
 
-/** One bank opened: everyone found and not emailed, with their draft right there. */
-function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule }: { r: BoardRow; busy: string | null; linkedinOn: boolean; onFind: () => void; onEmails: (l: Contact[]) => void; onDraft: (l: Contact[]) => void; onSchedule: (l: Contact[]) => void }) {
+/** The people a step is about at one bank (owner, 2026-12-16: under JP Morgan → Find emails, only Mitchell Steimle). */
+const STEP_PEOPLE: Record<Stage, (r: BoardRow) => Contact[]> = {
+  people: (r) => r.found,
+  emails: (r) => r.needEmail,
+  draft: (r) => [...r.ready, ...r.held],
+  schedule: (r) => r.drafted,
+};
+const STEP_NOUN: Record<Stage, string> = { people: "found, not emailed yet", emails: "without an email address", draft: "ready to draft", schedule: "drafted, not scheduled" };
+
+/** One bank opened: the people at the step you're on, with their draft right there; the rest one click away. */
+function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails, onDraft, onSchedule }: { r: BoardRow; stage: Stage; busy: string | null; linkedinOn: boolean; onPickDesks: () => void; onFind: () => void; onEmails: (l: Contact[]) => void; onDraft: (l: Contact[]) => void; onSchedule: (l: Contact[]) => void }) {
   const [peek, setPeek] = useState<string | null>(null);
+  const [everyone, setEveryone] = useState(false);
   const router = useRouter();
   // Pick exactly who gets emailed (owner, 2026-11-28: "select all + be selective in who I choose").
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [vp, setVp] = useState(false);
   const [sending, setSending] = useState(false);
   // The connection each first email will use; strongest first (lib/plannedConnection.ts).
-  const plans = useConnectionPlans(r.found);
-  const found = useMemo(() => byConnection(r.found, (c) => plans.get(c.id)), [r.found, plans]);
-  const pickable = r.found.filter((c) => emailUsable(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)));
+  const stepList = STEP_PEOPLE[stage](r);
+  const list = everyone ? r.found : stepList;
+  const plans = useConnectionPlans(list);
+  const found = useMemo(() => byConnection(list, (c) => plans.get(c.id)), [list, plans]);
+  const pickable = list.filter((c) => emailUsable(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)));
   const allOn = pickable.length > 0 && pickable.every((c) => sel.has(c.id));
   const flip = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const emailSelected = async (allowSmall = false) => {
@@ -476,7 +506,7 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
       // 1–4 first emails (they go out 5 at a time): ask, with a way through.
       if (res.small) return void toast.info(res.err[res.err.length - 1], [{ label: "Schedule anyway", onClick: () => void emailSelected(true) }]);
       if (res.needs.length) {
-        toast.info("A template needs a fact first (like their school). Opening Email drafts.");
+        toast.info("A template needs a fact first (like their school). Opening Drafts.");
         router.push(`/drafts?ids=${[...sel].join(",")}`);
         return;
       }
@@ -492,14 +522,36 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
   };
   return (
     <div className="space-y-2 pt-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+        <span>
+          Going for: <span className="text-ink-2">{desksText(r.offices.map((o) => ({ office: o.office, team: o.team })))}</span>
+          {r.officeChoice === "picked" ? " (your pick)" : ""}
+        </span>
+        <button type="button" className="font-medium text-brass-ink hover:underline" onClick={onPickDesks}>
+          Change office &amp; groups
+        </button>
+        {r.elsewhere.length > 0 && (
+          <span title={r.elsewhere.map((c) => `${c.name} (${c.region || "office unknown"})`).join(", ")}>
+            · {plural(r.elsewhere.length, "person", "people")} at other offices, left out
+          </span>
+        )}
+      </div>
       <div className="flex flex-wrap gap-2">
         {r.missing > 0 && (linkedinOn ? <Button size="sm" disabled={!!busy} icon={<Search className="size-3.5" />} onClick={onFind}>Search LinkedIn for {r.missing}</Button> : <Link href={`/find?banks=${encodeURIComponent(r.bank)}`} className="self-center text-[12px] font-medium text-brass-ink hover:underline">Find people at {r.bank} →</Link>)}
         {r.needEmail.length > 0 && <Button size="sm" disabled={!!busy} icon={<AtSign className="size-3.5" />} onClick={() => onEmails(r.needEmail)}>Find {r.needEmail.length} emails</Button>}
         {r.ready.length > 0 && <Button size="sm" disabled={!!busy} icon={<Wand2 className="size-3.5" />} onClick={() => onDraft(r.ready)}>Draft {r.ready.length}</Button>}
         {r.drafted.length > 0 && <Button size="sm" variant="primary" disabled={!!busy} icon={<Send className="size-3.5" />} onClick={() => onSchedule(r.drafted)}>Schedule {r.drafted.length}</Button>}
       </div>
-      {r.found.length ? (
+      {list.length ? (
         <div className="divide-y divide-line rounded border border-line bg-panel">
+          <div className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-muted">
+            <span className="font-medium text-ink-2">{everyone ? `Everyone found here (${r.found.length})` : `${plural(stepList.length, "person", "people")} ${STEP_NOUN[stage]}`}</span>
+            {r.found.length > stepList.length && (
+              <button type="button" className="ml-auto font-medium text-brass-ink hover:underline" onClick={() => setEveryone((v) => !v)}>
+                {everyone ? "Only this step" : `Show all ${r.found.length} found here`}
+              </button>
+            )}
+          </div>
           {pickable.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 bg-subtle px-3 py-1.5 text-[12px]">
               <label className="flex items-center gap-1.5 text-ink-2">
@@ -526,6 +578,7 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
                   </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
                   <span className="text-[12px] text-muted">{[c.position, c.region, teamOf(c)].filter(Boolean).join(" · ")}</span>
                   {isVpPlus(c.position) && <Badge tone="amber">VP+</Badge>}
+                  <EmailGuessNote c={c} compact />
                   <ConnectionChip plan={plans.get(c.id)} className="min-w-0 max-w-[45%]" />
                   <span className="ml-auto text-[12px] text-ink-2">{state}</span>
                   {c.draft && (
@@ -540,7 +593,7 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
                     <div className="mb-1 font-semibold">{c.draft.subject}</div>
                     <div className="whitespace-pre-wrap text-ink-2">{c.draft.body.replace(/\*([^*\n]+)\*/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")}</div>
                     <Link href={`/drafts?ids=${encodeURIComponent(c.id)}`} className="mt-2 inline-block text-[12px] font-medium text-brass-ink hover:underline">
-                      Edit in Email drafts →
+                      Edit in Drafts →
                     </Link>
                   </div>
                 )}
@@ -549,7 +602,56 @@ function BankPeople({ r, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule
           })}
         </div>
       ) : (
-        <div className="text-[12px] text-muted">Nobody found and not emailed here yet.</div>
+        <div className="text-[12px] text-muted">
+          {r.found.length ? `Nobody ${STEP_NOUN[stage]} here.` : "Nobody found and not emailed here yet."}
+          {r.found.length > 0 && (
+            <button type="button" className="ml-2 font-medium text-brass-ink hover:underline" onClick={() => setEveryone(true)}>
+              Show the {r.found.length} found here
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The banks the steps leave out because you're already in a process with them, or it closed. */
+function LeftOut({ running, closed }: { running: BoardRow[]; closed: BoardRow[] }) {
+  const [show, setShow] = useState(false);
+  if (!running.length && !closed.length) return null;
+  const names = (l: BoardRow[]) => l.map((r) => r.bank).join(", ");
+  return (
+    <div className="border-t border-line px-4 py-2.5 text-[12.5px] text-muted">
+      <span>
+        Left out:{" "}
+        {running.length > 0 && (
+          <span title={names(running)}>
+            {plural(running.length, "bank")} you&apos;re interviewing with or have an offer from
+          </span>
+        )}
+        {running.length > 0 && closed.length > 0 && " · "}
+        {closed.length > 0 && <span title={names(closed)}>{plural(closed.length, "closed process", "closed processes")}</span>}. The Process tracker decides this.
+      </span>
+      <button type="button" className="ml-2 font-medium text-brass-ink hover:underline" onClick={() => setShow((v) => !v)}>
+        {show ? "Hide" : "Show which"}
+      </button>
+      {show && (
+        <ul className="mt-1.5 space-y-0.5">
+          {[...running.map((r) => ({ r, why: "in a process" })), ...closed.map((r) => ({ r, why: "closed" }))].map(({ r, why }) => (
+            <li key={r.key}>
+              <Link href={`/bank?key=${encodeURIComponent(r.key)}`} className="text-ink-2 hover:underline">
+                {r.bank}
+              </Link>{" "}
+              · {why}
+              {r.ready.length + r.drafted.length > 0 ? ` · ${r.ready.length + r.drafted.length} still ready or drafted here` : ""}
+            </li>
+          ))}
+          <li>
+            <Link href="/process" className="font-medium text-brass-ink hover:underline">
+              Move a bank on the Process tracker
+            </Link>
+          </li>
+        </ul>
       )}
     </div>
   );

@@ -49,6 +49,7 @@ import {
 import { Button, Card, Field, Input, Select, Textarea, toast } from "@/components/ui";
 import { UploadButton } from "@/components/WorkbookControls";
 import { TopBanksEditor } from "@/components/TopBanks";
+import { OfficeTeamPicker, pickIds } from "@/components/BankDeskPicker";
 import { TASTE_MAX } from "@/lib/taste";
 import { saveTaste, tasteOf } from "@/lib/tasteActions";
 import { ResumeCard } from "@/components/ResumeCard";
@@ -246,7 +247,12 @@ export default function StartPage() {
             </details>
           </>
         )}
-        {step === S.offices && <OfficesStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} />}
+        {step === S.offices && (
+          <>
+            <OfficesStep rp={rp} tab={tab} setTab={setTab} setCycle={setCycle} />
+            <BankDesksStep a={a} setA={setA} rp={rp} />
+          </>
+        )}
         {step === S.story && <StoryStep a={a} setA={setA} fresh={fresh} />}
         {step === S.connect && <ToolsStep save={() => saveNow(a, reached)} />}
       </Card>
@@ -288,8 +294,13 @@ function applySetup(a: SetupAnswers, fresh: boolean) {
     // A new account mustn't inherit the owner's UCLA / Seattle hooks or tech-deal sentence; an existing one keeps its own.
     ...(fresh ? { outreach: { ...rulesFrom(a), searchHooks: undefined }, hooks: hooksFrom(a) } : {}),
   }));
+  // Each bank's office + groups you picked (setup's "Each bank" list) → the same pick the bank pages use.
+  const picks = Object.entries(a.desks ?? {})
+    .map(([name, d]) => [canonBank(name), pickIds(d)] as const)
+    .filter((x): x is readonly [string, string[]] => !!x[0] && !!x[1]?.length);
   st.setCoverage((c) => ({
     ...c,
+    ...(picks.length ? { deskPick: { ...(c.deskPick ?? {}), ...Object.fromEntries(picks) } } : {}),
     added: [...c.added, ...firmsToAdd(rp.cycles, [...st.targets, ...c.added])],
     processCycle: { ...(c.processCycle ?? {}), ...boardsFrom(rp.cycles) },
     plan: fresh || !c.plan?.length ? desksFrom(rp.cycles, () => uid("desk")) : c.plan,
@@ -643,6 +654,36 @@ function OfficesStep({ rp, tab, setTab, setCycle }: { rp: RecruitingProfile; tab
         Back to typical dates
       </Button>
     </>
+  );
+}
+
+/**
+ * Each bank you picked: one office (most banks let you apply to one) and the groups there. Starts from your top
+ * banks' teams and your cycle's offices; skip any bank to use your usual desks (warned later when that's several).
+ */
+function BankDesksStep({ a, setA, rp }: { a: SetupAnswers; setA: (f: (x: SetupAnswers) => SetupAnswers) => void; rp: RecruitingProfile }) {
+  const focus = rp.cycles.find((c) => c.summer === rp.focus) ?? rp.cycles[0];
+  const offices = [...new Set(rp.cycles.flatMap((c) => c.offices))];
+  const names = [...new Set([...(a.top ?? []).map((t) => t.name), ...(focus?.firms ?? [])].map((n) => n.trim()).filter(Boolean))].slice(0, 30);
+  if (!names.length) return null;
+  const valueOf = (name: string) =>
+    a.desks?.[name] ?? { office: offices.length === 1 ? offices[0] : "", teams: a.top?.find((t) => t.name === name)?.teams ?? focus?.teams ?? [] };
+  return (
+    <div className="mt-6 border-t border-line pt-4">
+      <h3 className="text-[14px] font-semibold text-ink">Each bank: office and groups</h3>
+      <p className="mb-3 text-[12.5px] text-muted">
+        Most banks let you apply to one office. Pick it and the groups you want there; leave a bank on &quot;Not picked&quot; to use the offices and groups above. Change any of them later in
+        Settings → Outreach rules, or on the bank&apos;s page.
+      </p>
+      <ul className="space-y-2">
+        {names.map((name) => (
+          <li key={name} className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-center">
+            <span className="truncate text-[13px] font-medium text-ink">{name}</span>
+            <OfficeTeamPicker value={valueOf(name)} offices={offices.length ? offices : undefined} compact onChange={(d) => setA((x) => ({ ...x, desks: { ...(x.desks ?? {}), [name]: d } }))} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

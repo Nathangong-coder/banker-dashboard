@@ -4,6 +4,7 @@ import type { ContactTable } from "./workbook";
 import type { TargetBank } from "./banks";
 import { buildCoverage, type CoverageSettings } from "./coverage";
 import { DESK_PRESETS, locationMatches } from "./desks";
+import { onThisDesk } from "./bankDesks";
 import { PRESTIGE, officeSlots, officesFor } from "./bankWork";
 import { isPrivateEquity } from "./bankTabs";
 import { emailUsable } from "./outreach";
@@ -44,11 +45,20 @@ export interface BoardRow {
   found: Contact[];
   needEmail: Contact[];
   ready: Contact[];
-  /** VP+ without a tie (your rule): drafting skips them unless you tick "Include VP+" on Email drafts. */
+  /** VP+ without a tie (your rule): drafting skips them unless you tick "Include VP+" on Drafts. */
   held: Contact[];
   /** Drafted, not queued to send yet. */
   drafted: Contact[];
   score: number;
+  /**
+   * Most banks let you apply to one office (owner, 2026-12-16): "picked" = you chose this bank's desks
+   * (`coverage.deskPick`), "one" = only one office anyway, "several" = more than one and you haven't picked (warned).
+   */
+  officeChoice: "picked" | "one" | "several";
+  /** Found, not emailed, at an office you're not going for here (or no office known): kept off the steps. */
+  elsewhere: Contact[];
+  /** The Process tracker column (`applied`, `first`, `superday`, `offer`, `closed`…), when known. */
+  column?: string;
 }
 
 export interface BoardInput {
@@ -57,6 +67,17 @@ export interface BoardInput {
   tier?: string;
   allContacts: Contact[];
   offices: { office: string; team: string }[];
+  /** You picked this bank's desks yourself. */
+  picked?: boolean;
+  column?: string;
+}
+
+/** Interviewing / offer ("a strong process", owner 2026-12-16) or closed: Outreach home leaves these banks out. */
+export type ProcessState = "active" | "running" | "closed";
+export function processState(column?: string): ProcessState {
+  if (column === "first" || column === "superday" || column === "offer") return "running";
+  if (column === "closed") return "closed";
+  return "active";
 }
 
 const notEmailed = (c: Contact) => (c.status === "new" || c.status === "drafted") && !c.sentAt;
@@ -72,12 +93,19 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
   const isHeld = opts.held ?? (() => false);
   const cap = Math.max(1, opts.cap);
   const rows = inputs.map((r): BoardRow => {
-    const slots = officeSlots(r.allContacts, r.offices, cap, opts.now);
-    const offices = slots.map((s): BoardOffice => {
-      const found = r.allContacts.filter((c) => notEmailed(c) && locationMatches(s.office, c)).length;
-      return { office: s.office, team: s.team, awaiting: s.awaiting.length, found, missing: s.full ? 0 : Math.max(0, cap - s.awaiting.length - found), full: s.full };
+    const desks = r.offices.map((o) => ({ office: o.office, team: o.team }));
+    // Two teams at one office split its people by team (lib/bankDesks.ts#onThisDesk); one desk per office = everyone there.
+    const offices = desks.map((d): BoardOffice => {
+      const here = r.allContacts.filter((c) => onThisDesk(c, d, desks));
+      const s = officeSlots(here, [d], cap, opts.now)[0];
+      const found = here.filter(notEmailed).length;
+      return { office: d.office, team: d.team, awaiting: s.awaiting.length, found, missing: s.full ? 0 : Math.max(0, cap - s.awaiting.length - found), full: s.full };
     });
-    const found = r.allContacts.filter(notEmailed);
+    const atTarget = (c: Contact) => !desks.length || desks.some((d) => locationMatches(d.office, c));
+    const notYet = r.allContacts.filter(notEmailed);
+    const found = notYet.filter(atTarget);
+    const elsewhere = notYet.filter((c) => !atTarget(c));
+    const officeCount = new Set(desks.map((d) => d.office)).size;
     const missing = offices.reduce((n, o) => n + o.missing, 0);
     const stars = opts.stars?.[r.key];
     const prestige = stars ? stars / 5 : (PRESTIGE[r.tier ?? ""] ?? 0.4);
@@ -99,6 +127,9 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
       drafted: found.filter((c) => !!c.draft && !queued(c, opts.now)),
       // Prestige first, then how much is missing (a share, so a 1-office bank isn't buried).
       score: prestige * 0.7 + (missing / total) * 0.3,
+      officeChoice: r.picked ? "picked" : officeCount > 1 ? "several" : "one",
+      elsewhere,
+      column: r.column,
     };
   });
   // Your top 10 first, in your order (recruiting taste); then banks with room, then prestige.

@@ -5,7 +5,7 @@ import { draftFirstEmails, draftNotes, factsOf, gmailDrafts, gmailNotes } from "
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "@/components/Link";
-import { FileText, Mail, Search, Send, Sparkles, Wand2 } from "lucide-react";
+import { FileText, Mail, Search, Send, Sparkles, UserSearch } from "lucide-react";
 import { blobs, useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
 import { callApi } from "@/lib/api";
@@ -17,7 +17,7 @@ import { chunk, cn } from "@/lib/util";
 import { teamOf } from "@/lib/locationTeam";
 import { overCapDesks } from "@/lib/desks";
 import { assignTrial, trialTally } from "@/lib/experiments";
-import { emailAcceptedOnly, emailUsable, emailVerified, leftFirm, rulesOf } from "@/lib/outreach";
+import { emailUsable, emailVerified, emailWarning, leftFirm, rulesOf } from "@/lib/outreach";
 import { vpPlusWarning } from "@/lib/seniority";
 import { windowLabel, windowOf } from "@/lib/sendWindow";
 import { autoHook, hookFor, hooksOf } from "@/lib/hooks";
@@ -27,7 +27,17 @@ import { Button, Card, Checkbox, Empty, Field, Input, Menu, Modal, Progress, Sel
 import { ObjectHeader, Tabs } from "@/components/crm";
 import { BatchSchedule } from "@/components/BatchSchedule";
 import { ConnectionChip, useConnectionPlans } from "@/components/ConnectionChip";
-import type { PlannedConnection } from "@/lib/plannedConnection";
+import { byConnection, type PlannedConnection } from "@/lib/plannedConnection";
+import { pendingSend } from "@/lib/followups";
+import { locationMatches } from "@/lib/desks";
+import { readProfilesFor } from "@/lib/peopleRun";
+import { useExtension } from "@/lib/applyBridge";
+import { useTaste } from "@/lib/tasteActions";
+import { tasteRank } from "@/lib/taste";
+import { useOutreachBoard } from "@/components/useOutreachBoard";
+import { desksText } from "@/components/BankDeskPicker";
+import type { BankView } from "@/components/useBankViews";
+import { EditContactButton } from "@/components/EditContact";
 import { useContactFilter, type Filters } from "@/components/ContactsTable";
 import { FirmSummary, useFirmRows } from "@/components/FirmContext";
 import { aiReady, googleClientId } from "@/lib/keys";
@@ -40,23 +50,39 @@ export default function DraftsPage() {
   );
 }
 
-type DraftTab = "todo" | "drafts" | "gmail" | "all";
+type DraftTab = "write" | "check" | "schedule";
+type WriteMode = "auto" | "choose";
 const notSent = (c: Contact) => !c.sentAt && (c.status === "new" || c.status === "drafted");
-/** Which list a person is on: no draft yet, a draft only here, a draft in Gmail. */
+/**
+ * The three steps of a first email here (owner, 2026-12-16: "better suited to directly drafting and sending out
+ * emails in bulk… the purpose is unclear"): write the drafts → check them and put them in Gmail → schedule them.
+ * A draft you deleted in Gmail stays out until you bring it back (lib/deletedDraft.ts).
+ */
 const TAB_OF: Record<DraftTab, (c: Contact) => boolean> = {
-  todo: (c) => c.status === "new" && !c.draft,
-  drafts: (c) => notSent(c) && !!c.draft && !c.draft.gmailDraftId,
-  gmail: (c) => notSent(c) && !!c.draft?.gmailDraftId,
-  all: () => true,
+  write: (c) => notSent(c) && !c.draft && !c.deletedDraft,
+  check: (c) => notSent(c) && !!c.draft && !c.draft.gmailDraftId,
+  schedule: (c) => notSent(c) && !!c.draft?.gmailDraftId && !pendingSend(c),
 };
+const TAB_LABEL: Record<DraftTab, string> = { write: "1. Write", check: "2. Check & put in Gmail", schedule: "3. Schedule" };
+const MODE_KEY = "coverage:drafts:mode";
+type Flag = { text: string; tone: "red" | "amber" };
 
 function DraftsInner() {
   const params = useSearchParams();
   const s = useStore();
   const { settings, templates, contacts } = s;
-  // From the Outreach home: `?ids=a,b,c` = the people it just found / drafted, already ticked (any status).
+  // From the Outreach home / Find people: `?ids=a,b,c` = the people it just found / drafted, already ticked.
   const [picked] = useState(() => (params.get("ids") ?? "").split(",").filter(Boolean));
-  const [tab, setTab] = useState<DraftTab>(() => (picked.length ? "all" : params.get("status") === "drafted" ? "drafts" : "todo"));
+  const [tab, setTab] = useState<DraftTab>(() => {
+    const first = contacts.find((c) => c.id === picked[0]);
+    if (first) return (["write", "check", "schedule"] as DraftTab[]).find((t) => TAB_OF[t](first)) ?? "write";
+    return params.get("status") === "drafted" ? "check" : "write";
+  });
+  const [mode, setModeState] = useState<WriteMode>(() => (typeof window !== "undefined" && localStorage.getItem(MODE_KEY) === "choose" ? "choose" : "auto"));
+  const setMode = (m: WriteMode) => {
+    setModeState(m);
+    localStorage.setItem(MODE_KEY, m);
+  };
   const [f, setF] = useState<Filters>(() => ({ q: "", bank: params.get("bank") ?? "", region: "", status: "", email: "" }));
   const [sel, setSel] = useState<Set<string>>(() => new Set(picked));
   const [focus, setFocus] = useState<string | null>(picked[0] ?? null);
@@ -64,20 +90,18 @@ function DraftsInner() {
   const [batch, setBatch] = useState<Contact[] | null>(null);
   // VP and above are skipped unless this is ticked (your rule: don't email VP+; exception ties only soften the warning).
   const [allowSenior, setAllowSenior] = useState(false);
+  const linkedinOn = useExtension((x) => !!x.features.linkedinPeople);
   const rules = rulesOf(settings);
-  const seniorBlocked = (c: Contact) => {
-    const w = vpPlusWarning(c, rules);
-    return !!w && !w.tie && !allowSenior;
-  };
+  const taste = useTaste();
+  const { viewOf } = useOutreachBoard();
 
   const filtered = useContactFilter(contacts, f);
-  // People sent here from Outreach (`?ids=`) come first in Everyone.
+  // People sent here (`?ids=`) come first.
   const rows = useMemo(() => {
     const list = filtered.filter(TAB_OF[tab]);
     return picked.length ? [...list.filter((c) => picked.includes(c.id)), ...list.filter((c) => !picked.includes(c.id))] : list;
   }, [filtered, tab, picked]);
-  const counts = useMemo(() => ({ todo: filtered.filter(TAB_OF.todo).length, drafts: filtered.filter(TAB_OF.drafts).length, gmail: filtered.filter(TAB_OF.gmail).length, all: filtered.length }), [filtered]);
-  const chosen = contacts.filter((c) => sel.has(c.id));
+  const counts = useMemo(() => ({ write: filtered.filter(TAB_OF.write).length, check: filtered.filter(TAB_OF.check).length, schedule: filtered.filter(TAB_OF.schedule).length }), [filtered]);
   const initialTemplates = templates.filter((t) => t.kind === "initial");
   // Firms where someone referred you (canonBank): every new email there needs care (owner, 2026-10-27).
   const referrersByBank = useMemo(() => {
@@ -86,43 +110,41 @@ function DraftsInner() {
     return m;
   }, [contacts]);
   const profileMissing = !settings.profile.name || !settings.profile.school;
-  const current = contacts.find((c) => c.id === (focus ?? rows[0]?.id));
+  const current = tab === "write" ? undefined : contacts.find((c) => c.id === (focus && rows.some((r) => r.id === focus) ? focus : rows[0]?.id));
   const plans = useConnectionPlans(rows);
   const banksHere = useMemo(() => [...new Set(contacts.map((c) => c.bank))].sort(), [contacts]);
+  const seniorBlocked = (c: Contact) => {
+    const w = vpPlusWarning(c, rules);
+    return !!w && !w.tie && !allowSenior;
+  };
 
-  /** The few things worth knowing before drafting / sending, worst first. */
-  const flagsOf = (c: Contact): { text: string; tone: "red" | "amber" }[] => {
-    const out: { text: string; tone: "red" | "amber" }[] = [];
+  /** The few things worth knowing before drafting / sending, worst first. The email line is the same everywhere. */
+  const flagsOf = (c: Contact): Flag[] => {
+    const out: Flag[] = [];
     const senior = vpPlusWarning(c, rules);
     if (senior) out.push({ text: senior.tie ? "VP+ (you share a tie)" : "VP+: your rule says skip", tone: senior.tie ? "amber" : "red" });
-    if (!c.email) out.push({ text: "No email", tone: "red" });
-    else if (!emailUsable(c)) out.push({ text: "Email not checked", tone: "red" });
-    else if (emailAcceptedOnly(c)) out.push({ text: "Unverified email (your call)", tone: "amber" });
+    if (!c.email) out.push({ text: "No email yet", tone: "red" });
+    else if (emailWarning(c)) out.push(emailUsable(c) ? { text: "Guessed email, not verified", tone: "amber" } : { text: "Email looks bad", tone: "red" });
     if (leftFirm(c)) out.push({ text: `May have left ${c.bank}`, tone: "red" });
     if ((referrersByBank.get(canonBank(c.bank)) ?? []).some((o) => o.id !== c.id)) out.push({ text: "Someone here referred you", tone: "amber" });
     if (c.draft && signOffIssues(c.draft.body, settings.profile).length) out.push({ text: "Sign-off needs a fix", tone: "amber" });
     return out;
   };
 
-  const assign = async () => {
-    if (!chosen.length) return toast.err("Select contacts first.");
-    if (!initialTemplates.length) return toast.err("Add a template first.");
+  /** The AI picks each person's first-email template (only matters with several: the outreach template covers everyone). */
+  const assign = async (list: Contact[]) => {
+    if (!list.length || initialTemplates.length < 2) return;
     if (!aiReady(settings)) {
-      s.updateContacts(chosen.map((c) => ({ id: c.id, patch: { templateId: ruleAssign(c, templates)?.id } })));
-      toast.info("Assigned with simple keyword rules. Add an AI key for smarter matching.");
+      s.updateContacts(list.map((c) => ({ id: c.id, patch: { templateId: ruleAssign(c, templates)?.id } })));
       return;
     }
-    setPhase({ label: "Assigning templates", done: 0, total: chosen.length });
+    setPhase({ label: "Picking templates", done: 0, total: list.length });
     let done = 0;
-    for (const b of chunk(chosen, 20)) {
+    for (const b of chunk(list, 20)) {
       try {
         const { assignments } = await callApi<{ assignments: { contactId: string; templateId: string }[] }>(
           "/api/draft",
-          {
-            mode: "assign",
-            templates: initialTemplates.map(({ id, name, whenToUse }) => ({ id, name, whenToUse })),
-            contacts: b.map(factsOf),
-          },
+          { mode: "assign", templates: initialTemplates.map(({ id, name, whenToUse }) => ({ id, name, whenToUse })), contacts: b.map(factsOf) },
           settings,
         );
         const valid = new Set(initialTemplates.map((t) => t.id));
@@ -132,7 +154,7 @@ function DraftsInner() {
         break;
       }
       done += b.length;
-      setPhase({ label: "Assigning templates", done, total: chosen.length });
+      setPhase({ label: "Picking templates", done, total: list.length });
     }
     setPhase(null);
   };
@@ -140,56 +162,69 @@ function DraftsInner() {
   const [needs, setNeeds] = useState<{ c: Contact; t: Template; missing: RequiredFact[] }[] | null>(null);
   const [lastIds, setLastIds] = useState<string[]>([]);
 
-  const generate = async (skip: Set<string> = new Set(), ids: string[] = chosen.map((c) => c.id)) => {
+  const generate = async (skip: Set<string>, ids: string[], opts: { auto?: boolean } = {}) => {
     const list = contacts.filter((c) => ids.includes(c.id));
-    if (!list.length) return toast.err("Select contacts first.");
+    if (!list.length) return toast.err("Tick the people to write first.");
     setLastIds(ids);
+    // Coverage picks: the AI chooses a template for anyone you didn't pick one for (when you have several).
+    if (opts.auto) await assign(list.filter((c) => !c.templateId && !skip.has(c.id)));
     // The cap is per desk (bank + office + team): SF Tech and NY Generalist at the same bank don't crowd each other.
     const over = overCapDesks(contacts, list.filter((c) => emailUsable(c) && !skip.has(c.id)), settings.followUp.livePerBank);
     if (over.length) toast.info(`Heads up: this puts ${over.map((d) => `${d.bank} ${d.label} at ${d.live}`).join(", ")} live contacts (your cap is ${settings.followUp.livePerBank} per team).`);
     if (profileMissing) toast.info("Tip: fill in your name and school in Settings so {{my_*}} placeholders work.");
-    const anyway = list.filter((c) => !skip.has(c.id) && emailAcceptedOnly(c));
-    if (anyway.length) toast.info(`Heads up: ${anyway.map((c) => `${c.name} (${c.email})`).join(", ")} ${anyway.length > 1 ? "have addresses" : "has an address"} you chose to use without a verification. A bounce means it was a wrong guess.`);
+    const guessed = list.filter((c) => !skip.has(c.id) && emailUsable(c) && emailWarning(c));
+    if (guessed.length) toast.info(`${guessed.length === 1 ? `${guessed[0].name}'s address is` : `${guessed.length} addresses are`} a guess, not verified (${guessed.slice(0, 3).map((c) => c.email).join(", ")}${guessed.length > 3 ? "…" : ""}). A bounce means it was wrong.`);
     const senior = list.filter((c) => emailUsable(c) && !seniorBlocked(c) && vpPlusWarning(c, rules));
     if (senior.length) toast.info(`Heads up: ${senior.map((c) => `${c.name} (${c.position})`).join(", ")} ${senior.length > 1 ? "are" : "is"} VP or above. Double-check before sending.`);
     setPhase({ label: "Writing drafts", done: 0, total: list.length });
-    // lib/outreachRun.ts: the same steps as the Outreach home's "Draft" button.
+    // lib/outreachRun.ts: the same steps as Outreach home's "Draft", the bank page and the person page.
     const r = await draftFirstEmails(ids, { allowSenior, skip, onProgress: (done, total) => setPhase({ label: "Writing drafts", done, total }) });
     setPhase(null);
     if (r.needs.length) return setNeeds(r.needs);
     const notes = draftNotes(r);
     notes.err.forEach((m) => toast.err(m));
     notes.info.forEach((m) => toast.info(m));
-    if (notes.ok) toast.ok(`${notes.ok} Read them on the right, then put them in Gmail.`);
-    else if (!notes.err.length && !notes.info.length) toast.err(skip.size ? "Nothing left to draft." : "Select contacts first.");
+    if (notes.ok) {
+      toast.ok(`${notes.ok} Check them in step 2.`, [{ label: "Check them", onClick: () => (setTab("check"), setFocus(r.drafted[0]?.id ?? null)) }]);
+      setSel(new Set(r.drafted.map((c) => c.id)));
+    } else if (!notes.err.length && !notes.info.length) toast.err(skip.size ? "Nothing left to draft." : "Tick the people to write first.");
   };
 
-  const toGmail = async (ids: string[] = chosen.map((c) => c.id)) => {
+  const toGmail = async (ids: string[]) => {
     setPhase({ label: "Creating Gmail drafts", done: 0, total: ids.length });
     try {
       const r = await gmailDrafts(ids, { allowSenior, onProgress: (done, total) => setPhase({ label: "Creating Gmail drafts", done, total }) });
       const notes = gmailNotes(r);
       notes.err.forEach((m) => toast.err(m));
-      if (notes.ok) toast.ok(notes.ok);
-      else if (!notes.err.length) toast.err("None of the selected contacts have both a draft and a verified email.");
+      if (notes.ok) toast.ok(notes.ok, [{ label: "Schedule them", onClick: () => setTab("schedule") }]);
+      else if (!notes.err.length) toast.err("None of the ticked people have both a draft and an email address.");
     } catch (e) {
       toast.err((e as Error).message);
     }
     setPhase(null);
   };
 
-  const allSel = rows.length > 0 && rows.every((r) => sel.has(r.id));
   const flip = (id: string, on: boolean) => setSel((x) => { const n = new Set(x); if (on) n.add(id); else n.delete(id); return n; });
-  const withDraft = chosen.filter((c) => c.draft && !c.draft.gmailDraftId);
-  const inGmail = chosen.filter((c) => c.draft?.gmailDraftId && notSent(c));
-  const toWrite = chosen.filter((c) => !c.draft && notSent(c));
-  const vpChosen = chosen.filter((c) => vpPlusWarning(c, rules)).length;
+  const tabSel = rows.filter((c) => sel.has(c.id));
+  const allSel = rows.length > 0 && rows.every((r) => sel.has(r.id));
+  const writable = (c: Contact) => emailUsable(c) && !seniorBlocked(c);
+  const ready = rows.filter(writable);
+  const toWrite = tabSel.filter(writable);
+  const noProfile = toWrite.filter((c) => !c.profile?.text && c.linkedin);
+  const vpChosen = tabSel.filter((c) => vpPlusWarning(c, rules)).length;
+  const vpHere = rows.filter((c) => emailUsable(c) && vpPlusWarning(c, rules) && !vpPlusWarning(c, rules)?.tie).length;
+  const progress = phase && (
+    <div className="w-44">
+      <div className="mb-0.5 text-[11.5px] text-ink-2">{phase.label}…</div>
+      <Progress value={phase.done} max={phase.total} />
+    </div>
+  );
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <ObjectHeader
         icon={<Mail className="size-[18px]" />}
-        title="Email drafts"
+        title="Drafts"
         actions={
           <>
             <span className="hidden text-[12.5px] text-ink-2 md:inline" title="Settings → Email → Sending">
@@ -213,18 +248,9 @@ function DraftsInner() {
       )}
 
       <Card className="overflow-visible">
+        <div className="px-4 pt-3 text-[12.5px] text-muted">Your first emails in bulk: write them from your templates, check them, put them in Gmail, then schedule. Nothing is sent until you schedule it.</div>
         <div className="flex flex-wrap items-end gap-x-4 border-b border-line px-3">
-          <Tabs
-            className="border-b-0"
-            value={tab}
-            onChange={(t) => (setTab(t), setFocus(null))}
-            tabs={[
-              { id: "todo", label: "To draft", count: counts.todo },
-              { id: "drafts", label: "Drafted here", count: counts.drafts },
-              { id: "gmail", label: "In Gmail", count: counts.gmail },
-              { id: "all", label: "Everyone", count: counts.all },
-            ]}
-          />
+          <Tabs className="border-b-0" value={tab} onChange={(t) => (setTab(t), setFocus(null))} tabs={(["write", "check", "schedule"] as DraftTab[]).map((id) => ({ id, label: TAB_LABEL[id], count: counts[id] }))} />
           <div className="ml-auto flex flex-wrap items-center gap-2 pb-2">
             <label className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
@@ -239,115 +265,136 @@ function DraftsInner() {
           </div>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
-          {/* The list */}
-          <div className="border-line xl:border-r">
+        {tab === "write" ? (
+          <>
+            <ModePicker mode={mode} setMode={setMode} templates={initialTemplates.length} />
             <div className="sticky top-14 z-10 flex min-h-11 flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-1.5 md:top-[92px]">
               <Checkbox
-                label="Select all"
-                checked={allSel}
-                onChange={(v) => setSel((x) => { const n = new Set(x); rows.forEach((r) => (v ? n.add(r.id) : n.delete(r.id))); return n; })}
+                label="Select everyone ready"
+                checked={ready.length > 0 && ready.every((r) => sel.has(r.id))}
+                onChange={(v) => setSel((x) => { const n = new Set(x); ready.forEach((r) => (v ? n.add(r.id) : n.delete(r.id))); return n; })}
               />
-              <span className="text-[12.5px] text-ink-2">{sel.size ? `${sel.size} selected` : `${rows.length} ${rows.length === 1 ? "person" : "people"}`}</span>
+              <span className="text-[12.5px] text-ink-2">{tabSel.length ? `${tabSel.length} ticked` : `${ready.length} ready to write`}</span>
               <div className="flex-1" />
-              {phase ? (
-                <div className="w-44">
-                  <div className="mb-0.5 text-[11.5px] text-ink-2">{phase.label}…</div>
-                  <Progress value={phase.done} max={phase.total} />
-                </div>
-              ) : (
-                sel.size > 0 && (
-                  <>
-                    {toWrite.length > 0 && (
-                      <Button size="sm" variant={withDraft.length || inGmail.length ? "secondary" : "primary"} icon={<Sparkles className="size-3.5" />} onClick={() => void generate()}>
-                        Write {toWrite.length}
-                      </Button>
-                    )}
-                    {withDraft.length > 0 && (
-                      <Button size="sm" variant={inGmail.length ? "secondary" : "primary"} icon={<Mail className="size-3.5" />} onClick={() => void toGmail(withDraft.map((c) => c.id))}>
-                        Put {withDraft.length} in Gmail
-                      </Button>
-                    )}
-                    {inGmail.length > 0 && (
-                      <Button size="sm" variant="primary" icon={<Send className="size-3.5" />} onClick={() => setBatch(inGmail)}>
-                        Schedule {inGmail.length}
-                      </Button>
-                    )}
-                    <Menu
-                      items={[
-                        { label: "Pick templates for me", hint: "AI picks the best first-email template per person", icon: <Wand2 />, onClick: () => void assign() },
-                        { label: `Rewrite ${chosen.filter((c) => c.draft).length || ""} drafts`.replace("  ", " "), hint: "Write the selected drafts again from their template", onClick: () => void generate(new Set(), chosen.map((c) => c.id)) },
-                        ...(vpChosen ? [{ label: allowSenior ? `Skip the ${vpChosen} VP+ again` : `Include ${vpChosen} VP+`, hint: "Your rule: don't email VP and above", onClick: () => setAllowSenior((v) => !v) }] : []),
-                        { label: "Clear selection", onClick: () => setSel(new Set()) },
-                      ]}
-                    />
-                  </>
-                )
+              {progress || (
+                <>
+                  {vpHere > 0 && (
+                    <Button size="sm" variant="ghost" onClick={() => setAllowSenior((v) => !v)} title="Your rule: don't email VP and above">
+                      {allowSenior ? "Skip VP+ again" : `Include ${vpHere} VP+`}
+                    </Button>
+                  )}
+                  {mode === "auto" && linkedinOn && noProfile.length > 0 && (
+                    <Button
+                      size="sm"
+                      icon={<UserSearch className="size-3.5" />}
+                      title="So the AI can write their 'your path from X to Y' line"
+                      onClick={() =>
+                        void readProfilesFor(noProfile.map((c) => c.id))
+                          .then((n) => toast.ok(`Reading ${n} LinkedIn profiles in a background tab. Write the drafts once it's done.`))
+                          .catch((e) => toast.err((e as Error).message))
+                      }
+                    >
+                      Read {noProfile.length} LinkedIn first
+                    </Button>
+                  )}
+                  <Button size="sm" variant="primary" icon={<Sparkles className="size-3.5" />} disabled={!toWrite.length} onClick={() => void generate(new Set(), toWrite.map((c) => c.id), { auto: mode === "auto" })}>
+                    Write {toWrite.length || ""} draft{toWrite.length === 1 ? "" : "s"}
+                  </Button>
+                </>
               )}
             </div>
-            {rows.length === 0 ? (
-              <Empty icon={<Mail className="size-6" />} title={tab === "todo" ? "Nobody waiting for a draft" : "Nobody here"}>
-                {tab === "todo" ? "Find more people on Find people, or look under Everyone." : "Try another tab or clear the search."}
-              </Empty>
-            ) : (
-              <ul className="divide-y divide-line xl:max-h-[calc(100vh-260px)] xl:overflow-y-auto">
-                {rows.map((c) => {
-                  const flags = flagsOf(c);
-                  const state = c.sentAt || !notSent(c) ? STATUS_LABEL[c.status] : c.draft?.gmailDraftId ? "In Gmail" : c.draft ? "Drafted here" : "No draft yet";
-                  const on = current?.id === c.id;
-                  return (
-                    <li key={c.id} className={cn("flex items-start gap-2.5 px-3 py-2", on ? "bg-brass-soft shadow-[inset_3px_0_0_var(--brass-strong)]" : sel.has(c.id) ? "bg-subtle" : "hover:bg-subtle")}>
-                      <span className="pt-0.5">
-                        <Checkbox label={`Select ${c.name}`} checked={sel.has(c.id)} onChange={(v) => flip(c.id, v)} />
-                      </span>
-                      <button type="button" onClick={() => setFocus(c.id)} className="min-w-0 flex-1 text-left" aria-current={on ? "true" : undefined}>
-                        <span className="block truncate text-[13px]">
-                          <span className="font-semibold text-ink">{c.name}</span>
-                          <span className="text-muted"> · {c.bank}</span>
+            <WriteList rows={rows} sel={sel} flip={flip} mode={mode} plans={plans} flagsOf={flagsOf} writable={writable} templates={initialTemplates} viewOf={viewOf} taste={taste} />
+          </>
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)]">
+            {/* The list */}
+            <div className="border-line xl:border-r">
+              <div className="sticky top-14 z-10 flex min-h-11 flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-1.5 md:top-[92px]">
+                <Checkbox label="Select all" checked={allSel} onChange={(v) => setSel((x) => { const n = new Set(x); rows.forEach((r) => (v ? n.add(r.id) : n.delete(r.id))); return n; })} />
+                <span className="text-[12.5px] text-ink-2">{tabSel.length ? `${tabSel.length} ticked` : `${rows.length} ${rows.length === 1 ? "draft" : "drafts"}`}</span>
+                <div className="flex-1" />
+                {progress ||
+                  (tabSel.length > 0 && (
+                    <>
+                      {tab === "check" ? (
+                        <Button size="sm" variant="primary" icon={<Mail className="size-3.5" />} onClick={() => void toGmail(tabSel.map((c) => c.id))}>
+                          Put {tabSel.length} in Gmail
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="primary" icon={<Send className="size-3.5" />} onClick={() => setBatch(tabSel)}>
+                          Schedule {tabSel.length}
+                        </Button>
+                      )}
+                      <Menu
+                        items={[
+                          { label: `Rewrite ${tabSel.length}`, hint: "Write the ticked drafts again from their template", onClick: () => void generate(new Set(), tabSel.map((c) => c.id)) },
+                          ...(vpChosen ? [{ label: allowSenior ? `Skip the ${vpChosen} VP+ again` : `Include ${vpChosen} VP+`, hint: "Your rule: don't email VP and above", onClick: () => setAllowSenior((v) => !v) }] : []),
+                          { label: "Clear selection", onClick: () => setSel(new Set()) },
+                        ]}
+                      />
+                    </>
+                  ))}
+              </div>
+              {rows.length === 0 ? (
+                <Empty icon={<Mail className="size-6" />} title={tab === "check" ? "No drafts to check" : "Nothing to schedule"}>
+                  {tab === "check" ? "Write drafts in step 1." : "Put drafts in Gmail in step 2."}
+                </Empty>
+              ) : (
+                <ul className="divide-y divide-line xl:max-h-[calc(100vh-260px)] xl:overflow-y-auto">
+                  {rows.map((c) => {
+                    const flags = flagsOf(c);
+                    const on = current?.id === c.id;
+                    return (
+                      <li key={c.id} className={cn("flex items-start gap-2.5 px-3 py-2", on ? "bg-brass-soft shadow-[inset_3px_0_0_var(--brass-strong)]" : sel.has(c.id) ? "bg-subtle" : "hover:bg-subtle")}>
+                        <span className="pt-0.5">
+                          <Checkbox label={`Select ${c.name}`} checked={sel.has(c.id)} onChange={(v) => flip(c.id, v)} />
                         </span>
-                        <span className="block truncate text-[12px] text-muted">
-                          {state}
-                          {plans.get(c.id) && !c.sentAt ? ` · ${plans.get(c.id)!.label}` : ""}
-                        </span>
-                        {flags[0] && (
-                          <span className={cn("block truncate text-[12px]", flags[0].tone === "red" ? "text-red" : "text-amber")}>
-                            {flags[0].text}
-                            {flags.length > 1 ? ` +${flags.length - 1} more` : ""}
+                        <button type="button" onClick={() => setFocus(c.id)} className="min-w-0 flex-1 text-left" aria-current={on ? "true" : undefined}>
+                          <span className="block truncate text-[13px]">
+                            <span className="font-semibold text-ink">{c.name}</span>
+                            <span className="text-muted"> · {c.bank}</span>
                           </span>
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                          <span className="block truncate text-[12px] text-muted">{c.draft?.subject || "No subject"}</span>
+                          {flags[0] && (
+                            <span className={cn("block truncate text-[12px]", flags[0].tone === "red" ? "text-red" : "text-amber")}>
+                              {flags[0].text}
+                              {flags.length > 1 ? ` +${flags.length - 1} more` : ""}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
 
-          {/* The picked person's email */}
-          <div className="min-w-0 border-t border-line xl:border-t-0">
-            {current ? (
-              <PersonDraft
-                key={current.id}
-                c={current}
-                flags={flagsOf(current)}
-                templates={initialTemplates}
-                plan={plans.get(current.id)}
-                busy={!!phase}
-                onWrite={() => void generate(new Set(), [current.id])}
-                onGmail={() => void toGmail([current.id])}
-                onSchedule={() => setBatch([current])}
-                onLeft={(employer) => {
-                  s.setStatus([current.id], "ignored", `Left firm (headline: ${employer})`);
-                  s.updateContact(current.id, { comment: [current.comment, `left firm (now ${employer})`].filter(Boolean).join("; ") });
-                }}
-              />
-            ) : (
-              <Empty icon={<Mail className="size-6" />} title="Pick someone">
-                Their email, connection and checks show here.
-              </Empty>
-            )}
+            {/* The picked person's email */}
+            <div className="min-w-0 border-t border-line xl:border-t-0">
+              {current ? (
+                <PersonDraft
+                  key={current.id}
+                  c={current}
+                  flags={flagsOf(current)}
+                  templates={initialTemplates}
+                  plan={plans.get(current.id)}
+                  busy={!!phase}
+                  onWrite={() => void generate(new Set(), [current.id])}
+                  onGmail={() => void toGmail([current.id])}
+                  onSchedule={() => setBatch([current])}
+                  onLeft={(employer) => {
+                    s.setStatus([current.id], "ignored", `Left firm (headline: ${employer})`);
+                    s.updateContact(current.id, { comment: [current.comment, `left firm (now ${employer})`].filter(Boolean).join("; ") });
+                  }}
+                />
+              ) : (
+                <Empty icon={<Mail className="size-6" />} title="Pick a draft">
+                  The email, their connection and what to check show here.
+                </Empty>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </Card>
 
       <Modal open={!!batch} onClose={() => setBatch(null)} title={`Schedule ${batch?.length ?? 0} email${batch?.length === 1 ? "" : "s"}`} wide>
@@ -362,6 +409,175 @@ function DraftsInner() {
         }}
       />
     </div>
+  );
+}
+
+/** How step 1 writes: Coverage picks everything (default), or you pick the template and hook per person. */
+function ModePicker({ mode, setMode, templates }: { mode: WriteMode; setMode: (m: WriteMode) => void; templates: number }) {
+  const opt = (m: WriteMode, title: string, body: string) => (
+    <button type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={cn("flex-1 rounded-lg border px-3 py-2.5 text-left", mode === m ? "border-brass-strong bg-brass-soft" : "border-line hover:bg-subtle")}>
+      <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <span className={cn("grid size-4 place-items-center rounded-full border", mode === m ? "border-brass-strong" : "border-line-2")} aria-hidden="true">
+          {mode === m && <span className="size-2 rounded-full bg-brass-strong" />}
+        </span>
+        {title}
+      </span>
+      <span className="mt-0.5 block text-[12.5px] text-ink-2">{body}</span>
+    </button>
+  );
+  return (
+    <div role="radiogroup" aria-label="How to write the drafts" className="flex flex-col gap-2 border-b border-line px-4 py-3 md:flex-row">
+      {opt(
+        "auto",
+        "Coverage picks for each person",
+        `Subject, hook and connection come from your outreach rules and what Coverage knows about them (their school, your notes, their LinkedIn).${templates > 1 ? " The AI picks which first-email template fits." : ""} With their LinkedIn read, the AI also writes the "your path from X to Y" line.`,
+      )}
+      {opt("choose", "I pick the template and hook", "Choose each person's template and hook in the list below. The rest of the email is filled in the same way.")}
+    </div>
+  );
+}
+
+/** Step 1's list: everyone without a draft, by bank, then office and team, strongest connection first. */
+function WriteList(p: {
+  rows: Contact[];
+  sel: Set<string>;
+  flip: (id: string, on: boolean) => void;
+  mode: WriteMode;
+  plans: Map<string, PlannedConnection>;
+  flagsOf: (c: Contact) => Flag[];
+  writable: (c: Contact) => boolean;
+  templates: Template[];
+  viewOf: Map<string, BankView>;
+  taste: ReturnType<typeof useTaste>;
+}) {
+  const { rows, sel, flip, plans, writable, viewOf, taste } = p;
+  const [blockedOpen, setBlockedOpen] = useState(false);
+  const ready = useMemo(() => rows.filter(writable), [rows, writable]);
+  const blocked = rows.filter((c) => !writable(c));
+  const groups = useMemo(() => {
+    const by = new Map<string, Contact[]>();
+    for (const c of ready) by.set(canonBank(c.bank), [...(by.get(canonBank(c.bank)) ?? []), c]);
+    return [...by].sort((a, b) => tasteRank(taste, a[0]) - tasteRank(taste, b[0]) || a[1][0].bank.localeCompare(b[1][0].bank));
+  }, [ready, taste]);
+  if (!rows.length)
+    return (
+      <Empty icon={<Mail className="size-6" />} title="Nobody waiting for a draft">
+        Find more people on{" "}
+        <Link href="/outreach" className="text-brass-ink hover:underline">
+          Outreach
+        </Link>
+        .
+      </Empty>
+    );
+  return (
+    <div>
+      {groups.map(([key, people]) => {
+        const desks = viewOf.get(key)?.desks ?? [];
+        const sub = new Map<string, Contact[]>();
+        for (const c of byConnection(people, (x) => plans.get(x.id))) {
+          const label = [c.region !== "Other" ? c.region : "", teamOf(c)].filter(Boolean).join(" ") || "Office and team unknown";
+          sub.set(label, [...(sub.get(label) ?? []), c]);
+        }
+        return (
+          <section key={key} className="border-b border-line">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-subtle px-3 py-1.5">
+              <Checkbox label={`Select everyone at ${people[0].bank}`} checked={people.every((c) => sel.has(c.id))} onChange={(on) => people.forEach((c) => flip(c.id, on))} />
+              <Link href={`/bank?key=${encodeURIComponent(key)}`} className="text-[13px] font-semibold text-ink hover:underline">
+                {people[0].bank}
+              </Link>
+              <span className="text-[12px] text-muted">
+                {people.length} ready{desks.length ? ` · going for ${desksText(desks)}` : ""}
+              </span>
+            </div>
+            {[...sub].map(([label, list]) => {
+              const outside = desks.length > 0 && !desks.some((d) => locationMatches(d.office, list[0]));
+              return (
+                <div key={label}>
+                  <div className={cn("px-3 pt-1.5 pb-0.5 pl-9 text-[12px]", outside ? "text-amber" : "text-muted")}>
+                    {label}
+                    {outside ? ` · not an office you're going for at ${list[0].bank}` : ""}
+                  </div>
+                  <ul>
+                    {list.map((c) => (
+                      <WriteRow key={c.id} c={c} on={sel.has(c.id)} flip={flip} mode={p.mode} plan={plans.get(c.id)} flags={p.flagsOf(c)} templates={p.templates} />
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+      {blocked.length > 0 && (
+        <div className="px-3 py-2.5 text-[12.5px] text-muted">
+          <button type="button" className="font-medium text-brass-ink hover:underline" onClick={() => setBlockedOpen((v) => !v)}>
+            {blockedOpen ? "Hide" : "Show"} {blocked.length} who can&apos;t be written yet
+          </button>{" "}
+          (no email address yet, or VP+ under your rule).{" "}
+          <Link href="/outreach" className="text-brass-ink hover:underline">
+            Find their emails on Outreach
+          </Link>
+          {blockedOpen && (
+            <ul className="mt-1.5">
+              {blocked.map((c) => (
+                <li key={c.id} className="py-0.5">
+                  <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="text-ink-2 hover:underline">
+                    {c.name}
+                  </Link>{" "}
+                  · {c.bank} · {p.flagsOf(c)[0]?.text ?? "not ready"}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WriteRow({ c, on, flip, mode, plan, flags, templates }: { c: Contact; on: boolean; flip: (id: string, on: boolean) => void; mode: WriteMode; plan?: PlannedConnection; flags: Flag[]; templates: Template[] }) {
+  const s = useStore();
+  const settings = s.settings;
+  return (
+    <li className={cn("grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-3 py-1.5 md:grid-cols-[1rem_minmax(0,15rem)_minmax(0,1fr)_auto]", on ? "bg-brass-soft" : "hover:bg-subtle")}>
+      <Checkbox label={`Select ${c.name}`} checked={on} onChange={(v) => flip(c.id, v)} />
+      <span className="min-w-0">
+        <span className="flex items-center gap-1">
+          <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="truncate text-[13px] font-semibold text-ink hover:underline">
+            {c.name}
+          </Link>
+          <EditContactButton id={c.id} name={c.name} />
+        </span>
+        <span className="block truncate text-[12px] text-muted">{c.position || "Title unknown"}</span>
+      </span>
+      <span className="col-start-2 min-w-0 md:col-start-auto">
+        <ConnectionChip plan={plan} className="max-w-full" />
+        {flags[0] && <span className={cn("block truncate text-[12px]", flags[0].tone === "red" ? "text-red" : "text-amber")}>{flags[0].text}</span>}
+      </span>
+      {mode === "choose" ? (
+        <span className="col-start-2 flex flex-wrap gap-1.5 md:col-start-auto">
+          <Select className="h-8 w-44" value={c.templateId ?? ""} onChange={(e) => s.updateContact(c.id, { templateId: e.target.value || undefined })} aria-label={`Template for ${c.name}`}>
+            <option value="">Template: automatic</option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+          <Select className="h-8 w-44" value={c.hookId ?? ""} onChange={(e) => s.updateContact(c.id, { hookId: e.target.value || undefined })} aria-label={`Hook for ${c.name}`}>
+            <option value="">Hook: {autoHook(teamOf(c), settings).name}</option>
+            {hooksOf(settings).map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}
+                {!h.text.trim() && !h.fallback ? " (empty)" : ""}
+              </option>
+            ))}
+          </Select>
+        </span>
+      ) : (
+        <span className="hidden truncate text-[12px] text-muted md:block">{plan?.subject ?? ""}</span>
+      )}
+    </li>
   );
 }
 
@@ -515,15 +731,7 @@ function RowChecks({ c, onLeft }: { c: Contact; onLeft: (employer: string) => vo
           </button>
         </div>
       )}
-      {c.email && !verified && (emailAcceptedOnly(c) ? (
-        <div className="text-amber" title={c.emailStatus}>
-          Email not verified ({c.emailSource}: {c.emailStatus || "unknown"}). You chose to use it anyway.
-        </div>
-      ) : (
-        <div className="text-red" title={c.emailStatus}>
-          Email not verified ({c.emailSource}: {c.emailStatus || "unknown"}). No draft until it is: check it or use it anyway on their page.
-        </div>
-      ))}
+      {c.email && !verified && <div className={emailUsable(c) ? "text-amber" : "text-red"}>{emailWarning(c)}</div>}
     </div>
   );
 }

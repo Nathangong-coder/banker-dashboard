@@ -13,6 +13,7 @@ import { STATUS_LABEL, type Contact, type Status } from "@/lib/types";
 import { editPatch, type ContactEdit } from "@/lib/contactEdit";
 import { Path, RecordHeader, RelatedCard, Tabs, Timeline, type TimelineItem } from "@/components/crm";
 import { NameWarning } from "@/components/NameWarning";
+import { EmailGuessNote } from "@/components/EmailGuessNote";
 import { Badge, Button, Card, Empty, Modal, toast } from "@/components/ui";
 import { CallInvite } from "@/components/Scheduling";
 import { PersonEmail } from "@/components/PersonEmail";
@@ -181,6 +182,7 @@ function Person() {
       </RecordHeader>
 
       <NameWarning c={c} />
+      <EmailGuessNote c={c} />
       <SeniorNotice c={c} />
       <PersonEmail c={c} />
 
@@ -419,7 +421,7 @@ function ChatsList({ c, chats }: { c: Contact; chats: ChatRecord[] }) {
 /**
  * Draft & schedule this one person (owner, 2026-11-28: "can't auto-draft & auto-email directly on a contact"):
  * lib/outreachRun.ts#draftAndSchedule. Only for people you haven't emailed; a template that needs a fact opens
- * Email drafts to ask.
+ * Drafts to ask.
  */
 function EmailThem({ c }: { c: Contact }) {
   const router = useRouter();
@@ -441,7 +443,7 @@ function EmailThem({ c }: { c: Contact }) {
         return;
       }
       if (r.needs.length) {
-        toast.info("The template needs a fact first (like their school). Opening Email drafts.");
+        toast.info("The template needs a fact first (like their school). Opening Drafts.");
         router.push(`/drafts?ids=${encodeURIComponent(c.id)}`);
         return;
       }

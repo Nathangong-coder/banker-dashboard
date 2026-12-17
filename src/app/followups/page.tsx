@@ -348,7 +348,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
         list.map((c) => c.id),
         { onProgress: (done, total) => setBulk({ done, total }) },
       );
-      if (r.needs.length) toast.err(`${r.needs.length} first email${r.needs.length > 1 ? "s need" : " needs"} a fact first (${r.needs.slice(0, 3).map((n) => `${n.c.name}: ${n.missing.join(", ")}`).join("; ")}). Fill it in on Email drafts.`);
+      if (r.needs.length) toast.err(`${r.needs.length} first email${r.needs.length > 1 ? "s need" : " needs"} a fact first (${r.needs.slice(0, 3).map((n) => `${n.c.name}: ${n.missing.join(", ")}`).join("; ")}). Fill it in on Drafts.`);
       for (const t of r.ok) toast.ok(t);
       for (const t of r.info) toast.info(t);
       if (r.err.length) toast.err(`${r.err.slice(0, 3).join("; ")}${r.err.length > 3 ? ` (+${r.err.length - 3} more)` : ""}`);

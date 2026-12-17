@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Page not found", robots: { index: fa
 const PLACES = [
   { href: "/followups", label: "Follow-ups", hint: "Who's due today" },
   { href: "/coverage", label: "Bank coverage", hint: "Which banks and desks you've reached" },
-  { href: "/drafts", label: "Email drafts", hint: "Write and send outreach" },
+  { href: "/drafts", label: "Drafts", hint: "Write and send outreach" },
   { href: "/sheet", label: "Spreadsheet", hint: "Your tracker" },
 ];
 

@@ -468,7 +468,7 @@ export function Generator({ sample }: { sample: Contact }) {
         <p className="border-t border-line px-4 py-2.5 text-[11.5px] text-muted">
           Saved templates show up in{" "}
           <Link href="/drafts" className="text-navy hover:underline">
-            Email drafts
+            Drafts
           </Link>{" "}
           with an “experiment” badge. Per-person facts the AI can&apos;t know
           yet appear as [[AI: …]] slots and get filled when drafting.

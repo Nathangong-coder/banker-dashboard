@@ -15,7 +15,7 @@ import { Button, Card, Input, Textarea, toast } from "@/components/ui";
 /**
  * The email to this person, right on their page (owner, 2026-11-29: "I still can't edit emails directly on a
  * person"): write it, edit subject and body, put it in Gmail, schedule it with Gmail's own Schedule send (through
- * the extension), and see where it stands. Steps are lib/outreachRun.ts, the same as Outreach and Email drafts.
+ * the extension), and see where it stands. Steps are lib/outreachRun.ts, the same as Outreach and Drafts.
  */
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -27,7 +27,7 @@ export function PersonEmail({ c }: { c: Contact }) {
   const [body, setBody] = useState(c.draft?.body ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
-  // A new draft written elsewhere (Outreach, Email drafts) replaces what's in the boxes.
+  // A new draft written elsewhere (Outreach, Drafts) replaces what's in the boxes.
   const [seen, setSeen] = useState(c.draft?.createdAt);
   if (seen !== c.draft?.createdAt) {
     setSeen(c.draft?.createdAt);
@@ -73,7 +73,7 @@ export function PersonEmail({ c }: { c: Contact }) {
       const { draftFirstEmails, draftNotes } = await import("@/lib/outreachRun");
       const r = await draftFirstEmails([c.id]);
       if (r.needs.length) {
-        toast.info("The template needs a fact first (like their school). Opening Email drafts.");
+        toast.info("The template needs a fact first (like their school). Opening Drafts.");
         router.push(`/drafts?ids=${encodeURIComponent(c.id)}`);
         return;
       }
@@ -157,7 +157,7 @@ export function PersonEmail({ c }: { c: Contact }) {
               </button>
             </span>
           ) : null}
-          {emailUsable(c) ? "No draft yet." : "No verified email yet: find or add their email first."}
+          {emailUsable(c) ? "No draft yet." : c.email ? "This address looks bad: find another one first." : "No email yet: find or add their address first."}
           <Button size="sm" variant="primary" icon={<Wand2 className="size-3.5" />} loading={busy === "write"} disabled={!emailUsable(c) || !!busy} onClick={() => void write()}>
             Write it
           </Button>

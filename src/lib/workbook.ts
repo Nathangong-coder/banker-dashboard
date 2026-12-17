@@ -3,7 +3,7 @@
 import type { Workbook, CellValue } from "exceljs";
 import type { CellRef, CellStyle, Contact, ContactField, Region, SheetFormat, SheetSnapshot, Status } from "./types";
 import { contactId, latestIso, personName, splitName } from "./util";
-import { DEFAULT_TIERS, canonBank, cleanBankName, normalizeTier, type TargetBank } from "./banks";
+import { DEFAULT_TIERS, canonBank, cleanBankName, normalizeTier, properBankName, type TargetBank } from "./banks";
 import { DEFAULT_TEAMS, isPlace, joinLocationTeam, readLocationTeam, splitLocationTeam } from "./locationTeam";
 import { isInternalLink, readInternalLinks, renameLinks, writeInternalLinks, type InternalLinks } from "./sheetLinks";
 import { detectRegion } from "./region";
@@ -152,7 +152,7 @@ function regionFor(sheetIsNY: boolean, location: string, company?: string, offic
 
 function sheetBankName(sheetName: string, title: string): string {
   const m = title.match(/^(.*?)\s+Application Tracker/i);
-  const base = (m ? m[1] : sheetName).replace(/\(NY\)/i, "").trim();
+  const base = properBankName((m ? m[1] : sheetName).replace(/\(NY\)/i, "").trim());
   return base || sheetName;
 }
 
@@ -420,7 +420,7 @@ export function parseSnapshots(snapshots: SheetSnapshot[]): Omit<ParsedWorkbook,
           convRows.push({
             sheet: ws.name,
             row: r,
-            bank: get(r, cols.company)?.v || bank,
+            bank: properBankName(get(r, cols.company)?.v || bank),
             name: personName(name),
             email: validEmail,
             date: parseLastContacted(get(r, cc.date)?.v),
@@ -454,7 +454,7 @@ export function parseSnapshots(snapshots: SheetSnapshot[]): Omit<ParsedWorkbook,
           name: personName(name),
           firstName: first,
           lastName: last,
-          bank: company || bank,
+          bank: properBankName(company || bank),
           region: regionFor(sheetIsNY, rawLocation, company, !!location),
           location,
           team,

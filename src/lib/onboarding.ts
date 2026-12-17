@@ -234,6 +234,11 @@ export interface SetupAnswers {
   recruiting: RecruitingProfile;
   /** Your top 10 banks, in order, with the teams you're after at each (owner, 2026-12-13) → `taste`. */
   top?: { name: string; teams: string[] }[];
+  /**
+   * The office and groups per bank (owner, 2026-12-16: "ask them about each group for each bank during onboarding";
+   * most banks let you apply to one office) → `coverage.deskPick`. Keyed by the bank's name; "" office = not picked.
+   */
+  desks?: Record<string, { office: string; teams: string[] }>;
 }
 
 /** The setup's top 10 as your recruiting taste (confirmed: you picked it). Offices = your cycles' offices. */

@@ -9,6 +9,7 @@ import { isoDayIn, planBatch, windowOf, daysLabel, type BatchOptions, type Batch
 import { scheduleAtTimes, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
 import { BATCH_SIZE, fillBatch, shortBatch, shortBatchText } from "@/lib/outreachBatches";
 import { NameWarning } from "./NameWarning";
+import { EmailGuessNote } from "@/components/EmailGuessNote";
 import { tzLabel } from "@/lib/availability";
 import type { Contact } from "@/lib/types";
 import { Button, Checkbox, Field, Input, Select, toast } from "./ui";
@@ -259,6 +260,7 @@ export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { con
                 </button>
                 {(p.warn || (p.note && !PASSED_NOTE.test(p.note))) && <span className={`w-full text-[11.5px] ${p.warn ? "text-amber" : "text-muted"}`}>{p.warn ? `⚠ ${p.warn}` : p.note}</span>}
                 <NameWarning c={c} compact className="w-full" />
+                <EmailGuessNote c={c} compact className="w-full" />
               </li>
             );
           })}

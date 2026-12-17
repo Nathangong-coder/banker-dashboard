@@ -66,9 +66,22 @@ export function canonBank(name: string): string {
   return ALIASES[s] ?? (s || name.toLowerCase().trim());
 }
 
+/** Common misspellings of firm names, fixed wherever a name is shown (owner, 2026-12-16: "Jeffries"). */
+const SPELLING: [RegExp, string][] = [
+  [/\bjeffries\b/gi, "Jefferies"],
+  [/\bhoulihan lokie\b/gi, "Houlihan Lokey"],
+  [/\bperella weinburg\b/gi, "Perella Weinberg"],
+  [/\bguggenhiem\b/gi, "Guggenheim"],
+];
+export function properBankName(name: string): string {
+  let out = name;
+  for (const [re, fix] of SPELLING) out = out.replace(re, fix);
+  return out;
+}
+
 /** "Morgan Stanley (MS) & MS NY)" → "Morgan Stanley"; "Moelis & Company (MC) & Moelis NY (MCNY)" → "Moelis & Company". */
 export function cleanBankName(raw: string): string {
-  return raw
+  return properBankName(raw)
     .replace(/‍/g, "")
     .replace(/\([^)]*\)?/g, " ")
     .replace(/\s*&\s*[^&]*\bNY\b.*$/i, "")

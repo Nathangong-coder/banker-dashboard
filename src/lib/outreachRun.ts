@@ -22,7 +22,7 @@ import { useExtension } from "./applyBridge";
 import { BATCH_SIZE, shortBatch, shortBatchText } from "./outreachBatches";
 
 /**
- * First cold emails, start to finish, shared by Email drafts and the Outreach home (owner, 2026-11-27: "within the
+ * First cold emails, start to finish, shared by Drafts and the Outreach home (owner, 2026-11-27: "within the
  * click of 3–4 buttons… draft & schedule send"): write the drafts (template + Email lab arms + AI slots), put them in
  * Gmail, then schedule them at each person's next slot in your send window. Each step only takes people the step
  * before got ready, and says who it left out and why. Your rules hold everywhere: verified emails only, no VP+
@@ -189,11 +189,11 @@ export async function gmailDrafts(ids: string[], opts: { allowSenior?: boolean; 
 
 const few = (list: Contact[], f: (c: Contact) => string = (c) => c.name) => `${list.slice(0, 3).map(f).join(", ")}${list.length > 3 ? "…" : ""}`;
 
-/** What to tell you after drafting (the same lines on Email drafts and the Outreach home). */
+/** What to tell you after drafting (the same lines on Drafts and the Outreach home). */
 export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: string[] } {
   const info: string[] = [];
   const err: string[] = [];
-  if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). To email them anyway: tick "Include VP+" on Email drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
+  if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). To email them anyway: tick "Include VP+" on Drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
   if (r.checks?.length) info.push(`Check ${r.checks.length} draft${r.checks.length > 1 ? "s" : ""} before sending: the AI used a name that isn't in their facts (${r.checks.slice(0, 3).join("; ")}${r.checks.length > 3 ? "…" : ""}).`);
   if (r.unverified.length) info.push(`${r.unverified.length} skipped: no verified email (${few(r.unverified, (c) => c.firstName || c.name)}). Find their emails first.`);
   if (r.failed.length) err.push(`Not drafted: ${r.failed.slice(0, 3).join("; ")}${r.failed.length > 3 ? ` (+${r.failed.length - 3} more)` : ""}`);
@@ -202,7 +202,7 @@ export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: 
 
 export function gmailNotes(r: GmailResult): { ok?: string; info: string[]; err: string[] } {
   const err: string[] = [];
-  if (r.held.length) err.push(`Not sent to Gmail: ${r.held.length} VP or above (${few(r.held)}). To email them anyway: tick "Include VP+" on Email drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
+  if (r.held.length) err.push(`Not sent to Gmail: ${r.held.length} VP or above (${few(r.held)}). To email them anyway: tick "Include VP+" on Drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
   if (r.failed.length) err.push(r.failed.slice(0, 3).join("; "));
   return {
     ok: r.ok.length ? `${r.ok.length} draft${r.ok.length > 1 ? "s are" : " is"} waiting in Gmail (existing ones were updated, not duplicated).${r.skipped ? ` ${r.skipped} skipped (no draft, or no verified email).` : ""}` : undefined,

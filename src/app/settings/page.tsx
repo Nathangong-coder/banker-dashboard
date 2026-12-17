@@ -9,6 +9,7 @@ import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { OutreachRulesEditor } from "@/components/OutreachRules";
+import { BankDesksSettings } from "@/components/BankDesksSettings";
 import { HooksEditor } from "@/components/Hooks";
 import { useStore } from "@/lib/store";
 import { EMAIL_FONTS, type EmailFont, type Settings } from "@/lib/types";
@@ -401,7 +402,12 @@ function SettingsBody() {
         {tab === "email" && sub === "scheduling" && <SchedulingSettingsEditor />}
         {tab === "email" && sub === "experiments" && <LabSetup />}
         {tab === "email" && sub === "search" && <SearchHooksEditor />}
-        {tab === "outreach" && <OutreachRulesEditor />}
+        {tab === "outreach" && (
+          <>
+            <BankDesksSettings />
+            <OutreachRulesEditor />
+          </>
+        )}
         {tab === "data" && (
           <>
         <BackgroundSync />

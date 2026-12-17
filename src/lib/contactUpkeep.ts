@@ -2,6 +2,7 @@ import type { BankMeta, Contact, HistoryEvent, Settings } from "./types";
 import { dayLabel, lastEmailOf, moveOnDate, pendingSend } from "./followups";
 import { personName, splitName } from "./util";
 import { officePatch } from "./officeEvidence";
+import { properBankName } from "./banks";
 
 /**
  * Upkeep the dashboard does by itself (owner, 2026-10-27), run on load and after changes (Shell#useContactUpkeep):
@@ -24,6 +25,9 @@ export function upkeepPatches(contacts: Contact[], s: Settings["followUp"], bank
       const rest = c.name.split(/ [—–] /).slice(1).join(" ").replace(/[—–\s]+$/, "").trim();
       if (rest && !c.position) patch.position = rest;
     }
+    // "Jeffries" on the sheet's tab title → "Jefferies" (lib/banks.ts#properBankName).
+    const bank = properBankName(c.bank);
+    if (bank !== c.bank) patch.bank = bank;
     // The office follows the best evidence (Location column > their signature > phone > LinkedIn), unless you set it.
     const office = officePatch(c, myPhone);
     if (office) {

@@ -10,6 +10,7 @@ import { useSaveShortcut } from "./useSaveShortcut";
 import { coldDueCount } from "@/lib/followupsOverview";
 import { todoGroup, todoItems } from "@/lib/todoList";
 import { upkeepPatches } from "@/lib/contactUpkeep";
+import { properBankName } from "@/lib/banks";
 import { Toaster, toast } from "./ui";
 import { GmailSyncWidget } from "./GmailSyncWidget";
 import { MobileMenu, ProfileMenu, SideNav, ThemeToggle } from "./AppNav";
@@ -204,6 +205,18 @@ function useContactUpkeep(ready: boolean) {
     if (!ready) return;
     const run = () => {
       const st = useStore.getState();
+      // Bank settings are keyed by the bank's name: follow a spelling fix ("Jeffries|SF" → "Jefferies|SF").
+      const moved = Object.keys(st.banks).filter((k) => properBankName(k.split("|")[0]) !== k.split("|")[0]);
+      if (moved.length) {
+        const banks = { ...st.banks };
+        for (const k of moved) {
+          const [b, ...rest] = k.split("|");
+          const to = [properBankName(b), ...rest].join("|");
+          banks[to] = { ...banks[k], ...(banks[to] ?? {}), key: to, name: properBankName(b) };
+          delete banks[k];
+        }
+        useStore.setState({ banks });
+      }
       const list = upkeepPatches(st.contacts, st.settings.followUp, st.banks, new Date(), st.settings.profile.phone);
       if (list.length) st.updateContacts(list);
     };

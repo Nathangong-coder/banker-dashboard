@@ -1,6 +1,5 @@
 "use client";
 
-import { useTaste } from "@/lib/tasteActions";
 import { Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, ExternalLink, History, RotateCcw, Search, Square, Trash2, UserPlus, X } from "lucide-react";
@@ -13,7 +12,8 @@ import { canonBank } from "@/lib/banks";
 import { cn } from "@/lib/util";
 import { useExtension } from "@/lib/applyBridge";
 import { rulesOf } from "@/lib/outreach";
-import { boardInputs, outreachBoard, starsOf, type BoardRow } from "@/lib/outreachBoard";
+import type { BoardRow } from "@/lib/outreachBoard";
+import { useOutreachBoard } from "@/components/useOutreachBoard";
 import { SENIORITY_LABEL, bankSearchPlan, searchHooksOf, type Seniority } from "@/lib/peopleSearch";
 import { aiReady } from "@/lib/keys";
 import { addChecked, startSearch, stopPeopleSearch, usePeopleRun, type FindRunRecord, type RunOptions, type RunPerson } from "@/lib/peopleRun";
@@ -59,22 +59,15 @@ const DEFAULT_OPTS: RunOptions = { levels: ["analyst", "associate"], verify: tru
 function FindInner() {
   const params = useSearchParams();
   const router = useRouter();
-  const contacts = useStore((s) => s.contacts);
-  const tables = useStore((s) => s.tables);
-  const targets = useStore((s) => s.targets);
-  const coverage = useStore((s) => s.coverage);
-  const banks = useStore((s) => s.banks);
   const settings = useStore((s) => s.settings);
   const setSettings = useStore((s) => s.setSettings);
   const linkedinOn = useExtension((s) => !!s.features.linkedinPeople);
   const extVersion = useExtension((s) => s.version);
   const run = usePeopleRun();
 
-  const taste = useTaste();
-  const board = useMemo(
-    () => outreachBoard(boardInputs({ contacts, tables, targets, coverage, banks, followUp: settings.followUp }), { cap: settings.followUp.livePerBank, taste, stars: starsOf(coverage) }),
-    [contacts, tables, targets, coverage, banks, settings, taste],
-  );
+  // The same banks and desks (your office / group pick per bank) as Outreach home; banks in a process stay pickable here.
+  const ob = useOutreachBoard();
+  const board = useMemo(() => [...ob.board, ...ob.running, ...ob.closed], [ob]);
   const byKey = useMemo(() => new Map(board.map((r) => [r.key, r])), [board]);
   const saved = settings.findPeople;
 

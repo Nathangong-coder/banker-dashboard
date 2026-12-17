@@ -3,7 +3,7 @@
  * your ranked hooks, reading LinkedIn's result cards, and the "word for word your template" follow-up check.
  *   npm run check:outreachhome
  */
-import { outreachBoard, shadeFor } from "../src/lib/outreachBoard";
+import { outreachBoard, processState, shadeFor } from "../src/lib/outreachBoard";
 import { cardToCandidate, currentEmployerFromProfile, defaultSearchHooks, parsePeopleCard, peopleQueries, peopleSearchUrl, seniorityOf, worksAtNow } from "../src/lib/peopleSearch";
 import { templateCheck } from "../src/lib/templateCheck";
 import { replyState } from "../src/lib/engagement";
@@ -117,6 +117,24 @@ check("you answered 3 days ago → still engaged (not quiet yet)", replyState(re
 check("a referral is engaged even if quiet since", replyState(replied({ lastHeardAt: D(25), lastEmailedAt: D(10), referral: { at: D(20) } as Contact["referral"] })) === "engaged");
 check("a call scheduled is engaged", replyState(replied({ status: "call_scheduled", lastHeardAt: D(25), lastEmailedAt: D(10) })) === "engaged");
 check("no reply → none", replyState(person("UBS", "SF", { status: "sent", sentAt: D(9) })) === "none");
+
+/* ---- One office per bank, processes left out, people per step (owner, 2026-12-16) ---- */
+const two = outreachBoard([row("jpm", "JP Morgan", "Bulge Bracket", [])], { cap: 2 })[0];
+check("two offices, not picked → warned (several)", two.officeChoice === "several", two.officeChoice);
+const pickedRow = outreachBoard([{ ...row("jpm", "JP Morgan", "Bulge Bracket", []), offices: [{ office: "SF", team: "Tech" }], picked: true }], { cap: 2 })[0];
+check("your pick → no warning", pickedRow.officeChoice === "picked");
+const oneRow = outreachBoard([{ ...row("jpm", "JP Morgan", "Bulge Bracket", []), offices: [{ office: "SF", team: "Tech" }] }], { cap: 2 })[0];
+check("one office anyway → no warning", oneRow.officeChoice === "one");
+const mitchell = person("JP Morgan", "SF", { name: "Mitchell Steimle" });
+const ready1 = person("JP Morgan", "SF", { email: "r@jpm.com", emailSource: "sheet" });
+const nyGuy = person("JP Morgan", "NY", { email: "n@jpm.com", emailSource: "sheet" });
+const sfOnly = outreachBoard([{ ...row("jpm", "JP Morgan", "Bulge Bracket", [mitchell, ready1, nyGuy]), offices: [{ office: "SF", team: "Tech" }], picked: true }], { cap: 2 })[0];
+check("Find emails at JPM lists only the person without an address", sfOnly.needEmail.length === 1 && sfOnly.needEmail[0].id === mitchell.id, sfOnly.needEmail.map((c) => c.name));
+check("someone at an office you're not going for is kept off the steps", !sfOnly.ready.some((c) => c.id === nyGuy.id) && sfOnly.elsewhere.some((c) => c.id === nyGuy.id));
+check("interviewing / offer = a strong process, left out", processState("first") === "running" && processState("superday") === "running" && processState("offer") === "running");
+check("closed is left out too; applied / networking stay", processState("closed") === "closed" && processState("applied") === "active" && processState("networking") === "active" && processState(undefined) === "active");
+const twoTeams = outreachBoard([{ ...row("ms", "Morgan Stanley", "Bulge Bracket", [person("Morgan Stanley", "SF", { team: "Tech" }), person("Morgan Stanley", "SF", { team: "Healthcare" })]), offices: [{ office: "SF", team: "Tech" }, { office: "SF", team: "Healthcare" }] }], { cap: 2 })[0];
+check("two groups at one office split its people by team", twoTeams.offices.every((o) => o.found === 1), twoTeams.offices);
 
 console.log(failed ? `\n${failed} failed` : "\nall outreach-home checks passed");
 process.exit(failed ? 1 : 0);

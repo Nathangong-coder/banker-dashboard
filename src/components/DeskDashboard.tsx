@@ -18,6 +18,7 @@ import { openEmailFinder } from "./FindEmail";
 import { DeskFocusPicker } from "./DeskFocus";
 import { EditContactButton } from "./EditContact";
 import { NameWarning } from "./NameWarning";
+import { EmailGuessNote } from "@/components/EmailGuessNote";
 import { OfficeGmailLink } from "./GmailLabelLinks";
 import { ConnectionChip, useConnectionPlans } from "./ConnectionChip";
 import { byConnection } from "@/lib/plannedConnection";
@@ -70,7 +71,7 @@ export function DeskDashboard({ v }: { v: BankView }) {
       const ids = list.map((c) => c.id);
       const d = await draftFirstEmails(ids);
       if (d.needs.length) {
-        toast.info("A template needs a fact first (like their school). Opening Email drafts to ask.");
+        toast.info("A template needs a fact first (like their school). Opening Drafts to ask.");
         router.push(`/drafts?ids=${ids.join(",")}`);
         return;
       }
@@ -352,6 +353,7 @@ function Row({ c, sub, pick, right }: { c: Contact; sub?: React.ReactNode; pick?
         </span>
         {sub && <div className="truncate text-[12px] text-muted">{sub}</div>}
         <NameWarning c={c} compact className="block" />
+        <EmailGuessNote c={c} compact className="flex" />
       </div>
       {right && <span className="mt-0.5 min-w-0 max-w-[50%] shrink-0">{right}</span>}
     </li>

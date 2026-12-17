@@ -459,7 +459,7 @@ export type ToastAction = { label: string; href?: string; onClick?: () => void }
 type Toast = { id: number; kind: "ok" | "err" | "info"; text: string; actions: ToastAction[] };
 
 /**
- * Places a message names ("Settings → Outreach rules", "Email drafts", "Find people"…) become links on the toast, so
+ * Places a message names ("Settings → Outreach rules", "Drafts", "Find people"…) become links on the toast, so
  * every existing message that says where to go also takes you there.
  */
 const PLACES: [RegExp, string, string][] = [
@@ -472,7 +472,8 @@ const PLACES: [RegExp, string, string][] = [
   [/Settings → Account|Connect Google|connect Gmail/i, "/settings?tab=account", "Account"],
   [/Settings → Reminders|WhatsApp|ntfy/i, "/settings?tab=reminders", "Reminders"],
   [/Settings → Backup/i, "/settings?tab=backup", "Backup"],
-  [/Include VP\+|Email drafts/i, "/drafts", "Email drafts"],
+  // Capital-D "Drafts" names the page; "drafts" in a sentence doesn't.
+  [/Include VP\+|\b(on|in|Open|Opening|open) Drafts\b/, "/drafts", "Drafts"],
   [/Find people/i, "/find", "Find people"],
   [/Outgoing/, "/outgoing", "Outgoing"],
   [/Cold outreach/i, "/followups", "Cold outreach"],

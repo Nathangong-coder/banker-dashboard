@@ -25,7 +25,7 @@ import {
   type EnrichResult,
   type LookupPerson,
 } from "../src/lib/emailFind";
-import { emailAcceptedOnly, emailUsable, emailVerified } from "../src/lib/outreach";
+import { emailAcceptedOnly, emailUsable, emailVerified, emailWarning } from "../src/lib/outreach";
 import type { Contact } from "../src/lib/types";
 
 let failed = 0;
@@ -113,8 +113,14 @@ const base = { email: "", emailSource: undefined, emailStatus: undefined, emailA
 const anyway = { ...base, ...anywayPatch({ email: "jane.doe@gs.com", source: "apollo", status: "extrapolated" }) };
 check("Use anyway: Apollo source, its status, your call", anyway.emailSource === "apollo" && anyway.emailStatus === "extrapolated" && anyway.emailAccepted === "jane.doe@gs.com");
 check("…still not verified, but usable (drafts warn)", !emailVerified(anyway) && emailUsable(anyway) && emailAcceptedOnly(anyway));
-check("an unverified address you didn't accept isn't usable", !emailUsable({ ...anyway, emailAccepted: undefined }));
-check("accepting another address doesn't carry over", !emailUsable({ ...anyway, email: "other@gs.com" }));
+// Owner, 2026-12-16: "if you can't get Apollo to get an email… you can guess. Just warn the user." A guess drafts,
+// always with the same warning line; an address known to be bad never does.
+check("a guess you didn't accept is usable, warned as a guess", emailUsable({ ...anyway, emailAccepted: undefined }) && /Guessed address/.test(emailWarning({ ...anyway, emailAccepted: undefined }) ?? ""));
+check("accepting another address doesn't carry over (a guess again)", !emailAcceptedOnly({ ...anyway, email: "other@gs.com" }) && /Guessed address/.test(emailWarning({ ...anyway, email: "other@gs.com" }) ?? ""));
+check("an address marked invalid isn't usable", !emailUsable({ ...anyway, emailAccepted: undefined, emailStatus: "invalid" }));
+check("a Hunter guess saved into the sheet is a guess, not verified", !emailVerified({ email: "ryan.weir@citi.com", emailSource: "sheet", emailStatus: "hunter score 85" }) && emailUsable({ email: "ryan.weir@citi.com", emailSource: "sheet", emailStatus: "hunter score 85" }));
+check("…until an email to it went out", emailVerified({ email: "ryan.weir@citi.com", emailSource: "sheet", emailStatus: "hunter score 85", sentAt: "2026-10-01T00:00:00Z" }));
+check("a sheet address with no lookup status stays verified", emailVerified({ email: "a.b@citi.com", emailSource: "sheet", emailStatus: undefined }) && !emailWarning({ email: "a.b@citi.com", emailSource: "sheet", emailStatus: undefined, emailAccepted: undefined }));
 const ver = { ...anyway, ...verifiedPatch("jane.doe@gs.com", "valid (hunter verifier, score 97)") };
 check("Hunter-checked = verified, no longer 'your call'", emailVerified(ver) && !emailAcceptedOnly(ver) && ver.emailAccepted === undefined);
 const ep = enrichPatch({ linkedin: "", position: "Analyst", headline: undefined }, res({ email: "jane.doe@gs.com", source: "apollo", emailStatus: "verified", linkedin: "https://linkedin.com/in/jane", title: "VP" }));

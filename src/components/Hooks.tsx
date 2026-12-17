@@ -8,7 +8,7 @@ import type { EmailHook } from "@/lib/types";
 import { uid } from "@/lib/util";
 import { Badge, Button, Field, Input, Modal, Textarea } from "./ui";
 
-/** Add / edit / remove hooks (the {{my_pitch}} sentence). Used on Email drafts and in Settings. */
+/** Add / edit / remove hooks (the {{my_pitch}} sentence). Used on Drafts and in Settings. */
 export function HooksEditor() {
   const settings = useStore((s) => s.settings);
   const setSettings = useStore((s) => s.setSettings);
@@ -83,7 +83,7 @@ export function HooksEditor() {
   );
 }
 
-/** Compact list for the Email drafts sidebar, with the editor in a modal. */
+/** Compact list for the Drafts sidebar, with the editor in a modal. */
 export function HooksCard() {
   const settings = useStore((s) => s.settings);
   const [open, setOpen] = useState(false);
