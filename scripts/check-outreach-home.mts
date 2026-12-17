@@ -3,7 +3,7 @@
  * your ranked hooks, reading LinkedIn's result cards, and the "word for word your template" follow-up check.
  *   npm run check:outreachhome
  */
-import { outreachBoard, processState, shadeFor } from "../src/lib/outreachBoard";
+import { activeReferral, filterReason, outreachBoard, processState, shadeFor } from "../src/lib/outreachBoard";
 import { cardToCandidate, currentEmployerFromProfile, defaultSearchHooks, parsePeopleCard, peopleQueries, peopleSearchUrl, seniorityOf, worksAtNow } from "../src/lib/peopleSearch";
 import { templateCheck } from "../src/lib/templateCheck";
 import { replyState } from "../src/lib/engagement";
@@ -135,6 +135,18 @@ check("interviewing / offer = a strong process, left out", processState("first")
 check("closed is left out too; applied / networking stay", processState("closed") === "closed" && processState("applied") === "active" && processState("networking") === "active" && processState(undefined) === "active");
 const twoTeams = outreachBoard([{ ...row("ms", "Morgan Stanley", "Bulge Bracket", [person("Morgan Stanley", "SF", { team: "Tech" }), person("Morgan Stanley", "SF", { team: "Healthcare" })]), offices: [{ office: "SF", team: "Tech" }, { office: "SF", team: "Healthcare" }] }], { cap: 2 })[0];
 check("two groups at one office split its people by team", twoTeams.offices.every((o) => o.found === 1), twoTeams.offices);
+
+/* ---- Filtered banks (owner, 2026-12-17): dismissed, referred this week, first round or later, closed ---- */
+const NOW = Date.parse("2026-12-17T12:00:00Z");
+const refd = (days: number) => person("Lazard", "SF", { referral: { at: new Date(NOW - days * 86_400_000).toISOString(), source: "manual" } });
+check("a referral 3 days ago → filtered as referred", filterReason({ key: "laz", column: "networking" }, [refd(3)], undefined, NOW) === "referred");
+check("a referral 9 days ago → back in the steps", filterReason({ key: "laz", column: "networking" }, [refd(9)], undefined, NOW) === undefined);
+check("the newest referral is the one named", activeReferral([refd(5), { ...refd(1), name: "Newest" }], NOW)?.name === "Newest");
+check("first round → filtered as in a process", filterReason({ key: "laz", column: "first" }, [], undefined, NOW) === "running");
+check("closed → filtered as closed", filterReason({ key: "laz", column: "closed" }, [], undefined, NOW) === "closed");
+check("applied → stays in the steps", filterReason({ key: "laz", column: "applied" }, [], undefined, NOW) === undefined);
+check("your dismissal wins over everything", filterReason({ key: "laz", column: "first" }, [refd(1)], { laz: "2026-12-16T00:00:00Z" }, NOW) === "dismissed");
+check("another bank's dismissal doesn't filter this one", filterReason({ key: "laz", column: "networking" }, [], { gs: "2026-12-16T00:00:00Z" }, NOW) === undefined);
 
 console.log(failed ? `\n${failed} failed` : "\nall outreach-home checks passed");
 process.exit(failed ? 1 : 0);

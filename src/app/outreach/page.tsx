@@ -2,29 +2,28 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AtSign, Check, ChevronDown, ChevronRight, Mail, Search, Send, Square, Star, UserSearch, Wand2 } from "lucide-react";
+import { AtSign, Check, ChevronRight, Mail, Search, Send, Square, UserSearch, Wand2 } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader, Tabs } from "@/components/crm";
-import { Badge, Button, Card, Checkbox, Empty, Menu, Modal, toast } from "@/components/ui";
+import { Button, Card, Checkbox, Empty, Menu, Modal, toast } from "@/components/ui";
 import { gmailThreadUrl } from "@/lib/gmailLinks";
 import { PersonLinks } from "@/components/PersonLinks";
 import { ScheduledList } from "@/components/ScheduledList";
 import { bankKey, useStore } from "@/lib/store";
 import { type BoardOffice, type BoardRow } from "@/lib/outreachBoard";
-import { useOutreachBoard } from "@/components/useOutreachBoard";
+import { useOutreachBoard, type FilteredBank } from "@/components/useOutreachBoard";
 import { BankDeskPicker, SeveralOfficesWarning, desksText } from "@/components/BankDeskPicker";
 import type { BankView } from "@/components/useBankViews";
 import { nextAction, pendingFollowUpDraft } from "@/lib/followups";
 import { followUpTemplate } from "@/lib/template";
 import { templateCheck } from "@/lib/templateCheck";
 import { draftFollowUp } from "@/lib/followUpDraft";
-import { draftFirstEmails, draftNotes, scheduleDrafts, sendModeOf } from "@/lib/outreachRun";
+import { draftFirstEmails, draftNotes, scheduleDrafts } from "@/lib/outreachRun";
 import { BatchSchedule } from "@/components/BatchSchedule";
 import { readProfilesFor, startPeopleSearch, stopPeopleSearch, usePeopleRun } from "@/lib/peopleRun";
 import { enrichContacts } from "@/lib/actions";
 import { useExtension } from "@/lib/applyBridge";
 import { emailUsable, rulesOf } from "@/lib/outreach";
-import { isVpPlus } from "@/lib/seniority";
 import { teamOf } from "@/lib/locationTeam";
 import { hasKey } from "@/lib/keys";
 import { cn, fmtDate, pool } from "@/lib/util";
@@ -52,14 +51,13 @@ export default function OutreachHome() {
   const extVersion = useExtension((s) => s.version);
   const run = usePeopleRun();
   const [busy, setBusy] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
   // The people the last Draft step wrote: "Review in Drafts" opens them already ticked.
   const [lastDrafted, setLastDrafted] = useState<string[]>([]);
   const [batch, setBatch] = useState<Contact[] | null>(null);
 
-  // Banks you're interviewing with / got an offer from, and closed ones, are left out of the steps (owner, 2026-12-16).
-  const { board, running, closed, viewOf } = useOutreachBoard({ held: true });
-  const several = board.filter((r) => r.officeChoice === "several");
+  // Dismissed banks, banks where someone referred you this week, and banks at first round or later / closed sit under
+  // "Filtered banks" (owner, 2026-12-17); the steps only list the rest.
+  const { board, filtered, viewOf } = useOutreachBoard({ held: true });
   const missingRows = board.filter((r) => r.missing > 0);
   const all = (f: (r: BoardRow) => Contact[]) => board.flatMap(f);
   const needEmail = all((r) => r.needEmail);
@@ -80,7 +78,7 @@ export default function OutreachHome() {
     }
   };
 
-  /* ---- the four steps; each takes a list of people (the whole board, or one bank) ---- */
+  /* ---- the four steps; each takes a list of people (the whole board, or the ones you ticked at one bank) ---- */
   const findPeople = (rows: BoardRow[]) =>
     step("find", async () => {
       const n = await startPeopleSearch(rows, { findEmails: run.findEmails });
@@ -92,9 +90,12 @@ export default function OutreachHome() {
       const r = await enrichContacts(list.map((c) => c.id));
       toast.ok(`Found ${r.found} of ${r.attempted} emails.`);
     });
-  const draft = (list: Contact[]) =>
+  const draft = (list: Contact[], allowSenior = false) =>
     step("draft", async () => {
-      const r = await draftFirstEmails(list.map((c) => c.id));
+      const r = await draftFirstEmails(
+        list.map((c) => c.id),
+        { allowSenior },
+      );
       if (r.needs.length) {
         toast.info(`${r.needs.length} template${r.needs.length > 1 ? "s need" : " needs"} a fact first (like their school). Opening Drafts to ask.`);
         router.push(`/drafts?ids=${list.map((c) => c.id).join(",")}`);
@@ -103,24 +104,20 @@ export default function OutreachHome() {
       const notes = draftNotes(r);
       notes.err.forEach((m) => toast.err(m));
       notes.info.forEach((m) => toast.info(m));
-      if (notes.ok) toast.ok(`${notes.ok} Check them in Drafts, or schedule them.`);
+      if (notes.ok) toast.ok(`${notes.ok} Check them in Drafts, or schedule them.`, [{ label: "Check them", onClick: () => router.push(`/drafts?ids=${r.drafted.map((c) => c.id).join(",")}`) }]);
       setLastDrafted(r.drafted.map((c) => c.id));
     });
-  // Opens the schedule dialog with every name listed (leave anyone out, change any time). It never makes Gmail drafts:
-  // people whose draft isn't in Gmail are named and left out (owner, 2026-12-03: "I didn't approve of them getting
-  // drafts"; this button used to put the whole board's drafts into Gmail first).
+  // Opens the schedule dialog with every name listed (leave anyone out, change any time). It never makes Gmail drafts.
   const schedule = (list: Contact[]) => setBatch(list);
 
-  const firstHooks = !rules.searchHooksAt;
   const [tab, setTab] = useState<OutTab>("first");
   const followUpsDue = useMemo(() => dueFollowUps(contacts, banks, settings.followUp).length, [contacts, banks, settings.followUp]);
-  // The step the bank list shows: the furthest one with work (schedule → draft → emails → people) until you pick one.
+  // The step shown: the furthest one with work (schedule → draft → emails → people) until you pick one.
   const counts: Record<Stage, number> = { people: missing, emails: needEmail.length, draft: ready.length, schedule: drafted.length };
   const auto: Stage = counts.schedule ? "schedule" : counts.draft ? "draft" : counts.emails ? "emails" : "people";
   const [picked, setPicked] = useState<Stage | null>(null);
   const stage = picked ?? auto;
   const stageBanks = board.filter(STAGE_OF[stage]);
-  const peopleOf = (s: Stage) => (s === "emails" ? needEmail : s === "draft" ? ready : s === "schedule" ? drafted : []);
 
   const act = (s: Stage) =>
     s === "people" ? (linkedinOn ? findPeople(missingRows) : router.push("/find")) : s === "emails" ? findEmails(needEmail) : s === "draft" ? draft(ready) : schedule(drafted);
@@ -131,17 +128,15 @@ export default function OutreachHome() {
         icon={<Send className="size-[18px]" />}
         title="Outreach"
         actions={
-          <>
-            <span className="hidden text-[12.5px] text-ink-2 md:inline">{sendModeOf(settings) === "coverage" ? "Coverage sends your emails" : "You schedule emails in Gmail"}</span>
-            <Menu
-              items={[
-                { label: "Search hooks", hint: "What gets typed into LinkedIn", onClick: () => router.push("/settings?tab=email&sub=search") },
-                { label: "Find people page", hint: "LinkedIn, Google or Apollo search", onClick: () => router.push("/find") },
-                { label: "Drafts", hint: "Write, check and schedule first emails in bulk", onClick: () => router.push("/drafts") },
-                { label: "Cold outreach", hint: "Follow-ups due, drafted, scheduled", onClick: () => router.push("/followups") },
-              ]}
-            />
-          </>
+          <Menu
+            items={[
+              { label: "Search hooks", hint: "What gets typed into LinkedIn", onClick: () => router.push("/settings?tab=email&sub=search") },
+              { label: "Offices & groups per bank", hint: "Pick the office you're going for at each bank", onClick: () => router.push("/settings?tab=outreach#bank-desks") },
+              { label: "Find people page", hint: "LinkedIn, Google or Apollo search", onClick: () => router.push("/find") },
+              { label: "Drafts", hint: "Write, check and schedule first emails in bulk", onClick: () => router.push("/drafts") },
+              { label: "Cold outreach", hint: "Follow-ups due, drafted, scheduled", onClick: () => router.push("/followups") },
+            ]}
+          />
         }
       />
 
@@ -159,28 +154,27 @@ export default function OutreachHome() {
 
         {tab === "first" && (
           <>
-            {firstHooks && (
-              <p className="flex flex-wrap items-center gap-x-2 border-b border-line bg-amber-soft px-4 py-2 text-[12.5px] text-ink-2">
-                <Star className="size-3.5 text-amber" aria-hidden="true" />
-                Rank your search hooks first: they decide who Find people looks for at each bank.
-                <Link href="/settings?tab=email&sub=search" className="font-medium text-brass-ink hover:underline">
-                  Set them
-                </Link>
-              </p>
-            )}
-            <StageStrip stage={stage} counts={counts} banks={{ people: missingRows.length, emails: board.filter(STAGE_OF.emails).length, draft: board.filter(STAGE_OF.draft).length, schedule: board.filter(STAGE_OF.schedule).length }} onPick={setPicked} />
+            <StepTabs stage={stage} counts={counts} onPick={setPicked} />
 
-            {/* What this step does, who it touches, and the one button for it. */}
+            {/* The step in one line, and its one button. */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3">
               <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-semibold text-ink">{STAGES[stage].title(counts[stage])}</div>
-                <div className="text-[12.5px] text-muted">{STAGES[stage].hint}</div>
+                <div className="text-[14px] font-semibold text-ink">{STAGES[stage].title(counts[stage], stageBanks.length)}</div>
+                <div className="text-[12.5px] text-muted">
+                  {STAGES[stage].hint}
+                  {stage === "people" && !rules.searchHooksAt && (
+                    <>
+                      {" "}
+                      <Link href="/settings?tab=email&sub=search" className="font-medium text-brass-ink hover:underline">
+                        Rank your search hooks
+                      </Link>{" "}
+                      first: they decide who gets searched for.
+                    </>
+                  )}
+                  {stage === "people" && !linkedinOn && extVersion && " To search LinkedIn from here, turn on “LinkedIn people search” in the extension's Options."}
+                </div>
               </div>
-              {stage === "people" && linkedinOn && (
-                <label className="flex items-center gap-1.5 text-[12.5px] text-ink-2">
-                  <Checkbox checked={run.findEmails} onChange={(v) => run.set({ findEmails: v })} label="Then find their emails" /> Then find their emails
-                </label>
-              )}
+              {stage === "people" && linkedinOn && <LabeledCheck checked={run.findEmails} onChange={(v) => run.set({ findEmails: v })} label="Then find their emails" />}
               {stage === "draft" && linkedinOn && ready.some((c) => !c.profile?.text && c.linkedin) && (
                 <Button size="sm" icon={<UserSearch className="size-3.5" />} loading={busy === "profiles"} onClick={() => step("profiles", async () => toast.ok(`Reading ${await readProfilesFor(ready.map((c) => c.id))} profiles in a background tab.`))} title="So the draft can mention their path from X to Y">
                   Read their LinkedIn first
@@ -217,19 +211,9 @@ export default function OutreachHome() {
                 )}
               </div>
             )}
-            {!linkedinOn && extVersion && stage === "people" && <p className="border-b border-line px-4 py-2 text-[12px] text-muted">To search LinkedIn from here, turn on “LinkedIn people search” in the Coverage extension&apos;s Options, then reload this tab.</p>}
 
-            {several.length > 0 && (
-              <p className="flex flex-wrap items-center gap-x-2 border-b border-line bg-amber-soft px-4 py-2 text-[12.5px] text-ink-2">
-                {plural(several.length, "bank")} count{several.length === 1 ? "s" : ""} more than one office ({several.slice(0, 3).map((r) => r.bank).join(", ")}
-                {several.length > 3 ? ` +${several.length - 3}` : ""}). Most banks let you apply to one: pick it on the bank&apos;s row, or all at once in
-                <Link href="/settings?tab=outreach#bank-desks" className="font-medium text-brass-ink hover:underline">
-                  Settings → Offices &amp; groups
-                </Link>
-              </p>
-            )}
-            <BankTable board={board} rows={stageBanks} stage={stage} people={peopleOf(stage)} open={open} setOpen={setOpen} busy={busy} linkedinOn={linkedinOn} viewOf={viewOf} onFind={(r) => findPeople([r])} onEmails={findEmails} onDraft={draft} onSchedule={schedule} />
-            <LeftOut running={running} closed={closed} />
+            <BankList board={board} rows={stageBanks} stage={stage} busy={busy} linkedinOn={linkedinOn} viewOf={viewOf} onFind={(r) => findPeople([r])} onEmails={findEmails} onDraft={draft} onSchedule={schedule} />
+            <FilteredBanks filtered={filtered} />
           </>
         )}
         {tab === "followups" && <FollowUps contacts={contacts} banks={banks} templates={templates} />}
@@ -249,6 +233,7 @@ export default function OutreachHome() {
 
 type OutTab = "first" | "followups" | "scheduled";
 type Stage = "people" | "emails" | "draft" | "schedule";
+const ORDER: Stage[] = ["people", "emails", "draft", "schedule"];
 
 /** Which banks each step lists. */
 const STAGE_OF: Record<Stage, (r: BoardRow) => boolean> = {
@@ -258,73 +243,59 @@ const STAGE_OF: Record<Stage, (r: BoardRow) => boolean> = {
   schedule: (r) => r.drafted.length > 0,
 };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const STAGES: Record<Stage, { n: number; label: string; unit: (n: number, banks: number) => string; title: (n: number) => string; hint: string; button: (n: number, li: boolean) => string; icon: React.ReactNode; busy: string }> = {
+const atBanks = (b: number) => (b ? ` at ${plural(b, "bank")}` : "");
+const STAGES: Record<Stage, { label: string; title: (n: number, banks: number) => string; hint: string; button: (n: number, li: boolean) => string; icon: React.ReactNode; busy: string; count: (r: BoardRow) => string }> = {
   people: {
-    n: 1,
     label: "Find people",
-    unit: (n, b) => (n ? `to find at ${plural(b, "bank")}` : "every office has enough"),
-    title: (n) => (n ? `${plural(n, "person", "people")} still to find` : "Every office has enough people"),
-    hint: "Each office you target gets up to your cap of people emailed. These banks still have room.",
-    button: (n, li) => (li ? "Search LinkedIn" : "Find people"),
+    title: (n, b) => (n ? `${plural(n, "person", "people")} to find${atBanks(b)}` : "Every office has enough people"),
+    hint: "Each office you're going for gets up to your cap of people emailed.",
+    button: (_n, li) => (li ? "Search LinkedIn" : "Find people"),
     icon: <Search className="size-4" />,
     busy: "find",
+    count: (r) => `${r.missing} to find`,
   },
   emails: {
-    n: 2,
     label: "Find emails",
-    unit: (n, b) => (n ? `without a checked email, ${plural(b, "bank")}` : "everyone found has one"),
-    title: (n) => (n ? `${plural(n, "person", "people")} need an email address` : "Everyone found has an email"),
-    hint: "Apollo, then Hunter. Only checked (verified) addresses get a draft.",
-    button: (n) => `Find ${n || ""} emails`.replace("  ", " "),
+    title: (n, b) => (n ? `${plural(n, "person", "people")} need an email${atBanks(b)}` : "Everyone found has an email"),
+    hint: "Apollo, then Hunter. A guessed address is marked as a guess wherever you draft.",
+    button: (n) => `Find ${plural(n, "email")}`,
     icon: <AtSign className="size-4" />,
     busy: "emails",
+    count: (r) => `${r.needEmail.length} need an email`,
   },
   draft: {
-    n: 3,
     label: "Draft",
-    unit: (n, b) => (n ? `ready to write, ${plural(b, "bank")}` : "nobody waiting"),
-    title: (n) => (n ? `${plural(n, "email")} ready to draft` : "Nobody is ready to draft"),
+    title: (n, b) => (n ? `${plural(n, "email")} ready to draft${atBanks(b)}` : "Nobody is ready to draft"),
     hint: "Written from your first-email template with their connection. Nothing is sent: you check them in Drafts.",
     button: (n) => `Draft ${plural(n, "email")}`,
     icon: <Wand2 className="size-4" />,
     busy: "draft",
+    count: (r) => `${r.ready.length} to draft`,
   },
   schedule: {
-    n: 4,
     label: "Schedule",
-    unit: (n, b) => (n ? `drafted, not scheduled, ${plural(b, "bank")}` : "nothing waiting"),
-    title: (n) => (n ? `${plural(n, "draft")} to schedule` : "Nothing to schedule"),
-    hint: "You pick the day and time for each in the next step; Gmail sends them.",
+    title: (n, b) => (n ? `${plural(n, "draft")} to schedule${atBanks(b)}` : "Nothing to schedule"),
+    hint: "You pick the day and time for each; Gmail sends them.",
     button: (n) => `Schedule ${n}`,
     icon: <Send className="size-4" />,
     busy: "schedule",
+    count: (r) => `${r.drafted.length} to schedule`,
   },
 };
 
-/** The four steps of a first email as one strip; the picked one lists its banks below. */
-function StageStrip({ stage, counts, banks, onPick }: { stage: Stage; counts: Record<Stage, number>; banks: Record<Stage, number>; onPick: (s: Stage) => void }) {
-  const order: Stage[] = ["people", "emails", "draft", "schedule"];
+/** The four steps of a first email as numbered tabs with their counts (the picked one lists its banks below). */
+function StepTabs({ stage, counts, onPick }: { stage: Stage; counts: Record<Stage, number>; onPick: (s: Stage) => void }) {
   return (
-    <div data-tour="outreach-steps" role="tablist" aria-label="Steps of a first email" className="grid grid-cols-2 border-b border-line md:grid-cols-4">
-      {order.map((s, i) => {
+    <div data-tour="outreach-steps" role="tablist" aria-label="Steps of a first email" className="flex overflow-x-auto border-b border-line px-3">
+      {ORDER.map((s, i) => {
         const on = s === stage;
         const done = !counts[s];
         return (
-          <button
-            key={s}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            onClick={() => onPick(s)}
-            className={cn("relative flex flex-col items-start gap-0.5 px-4 pt-3 pb-3 text-left", i > 0 && "md:border-l md:border-line", i % 2 === 1 && "border-l border-line md:border-l", i >= 2 && "max-md:border-t max-md:border-line", on ? "bg-brass-soft" : "hover:bg-subtle")}
-          >
-            <span className="flex items-center gap-1.5 text-[12px] text-muted">
-              <span className={cn("num grid size-[18px] place-items-center rounded-full text-[11px] font-semibold", done ? "bg-green-soft text-green" : on ? "bg-brass-strong text-white" : "bg-hover text-ink-2")}>{done ? <Check className="size-3" /> : STAGES[s].n}</span>
-              {STAGES[s].label}
-            </span>
-            <span className={cn("num text-[22px] leading-tight font-semibold", done ? "text-muted" : "text-ink")}>{counts[s]}</span>
-            <span className="text-[12px] text-muted">{STAGES[s].unit(counts[s], banks[s])}</span>
-            {on && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-brass-strong" aria-hidden="true" />}
+          <button key={s} type="button" role="tab" aria-selected={on} onClick={() => onPick(s)} className={cn("relative flex shrink-0 items-center gap-2 px-3 py-2.5 text-[13px]", on ? "font-semibold text-ink" : "text-ink-2 hover:text-ink")}>
+            <span className={cn("num grid size-5 place-items-center rounded-full text-[11px] font-semibold", done ? "bg-green-soft text-green" : on ? "bg-brass-strong text-white" : "bg-hover text-ink-2")}>{done ? <Check className="size-3" /> : i + 1}</span>
+            {STAGES[s].label}
+            <span className={cn("num text-[12px]", done ? "text-muted" : "text-ink-2")}>{counts[s]}</span>
+            {on && <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-t bg-brass-strong" aria-hidden="true" />}
           </button>
         );
       })}
@@ -363,23 +334,25 @@ function Seats({ o }: { o: BoardOffice }) {
   );
 }
 
-function BankTable(p: {
-  board: BoardRow[];
-  rows: BoardRow[];
-  stage: Stage;
-  people: Contact[];
-  open: string | null;
-  setOpen: (k: string | null) => void;
-  busy: string | null;
-  linkedinOn: boolean;
-  viewOf: Map<string, BankView>;
-  onFind: (r: BoardRow) => void;
-  onEmails: (list: Contact[]) => void;
-  onDraft: (list: Contact[]) => void;
-  onSchedule: (list: Contact[]) => void;
-}) {
+const dismissBank = (r: BoardRow) => {
+  const at = new Date().toISOString();
+  useStore.getState().setCoverage((c) => ({ ...c, outreachDismissed: { ...(c.outreachDismissed ?? {}), [r.key]: at } }));
+  toast.ok(`${r.bank} moved to Filtered banks.`, [{ label: "Undo", onClick: () => restoreBank(r.key) }]);
+};
+const restoreBank = (key: string) =>
+  useStore.getState().setCoverage((c) => {
+    const next = { ...(c.outreachDismissed ?? {}) };
+    delete next[key];
+    return { ...c, outreachDismissed: next };
+  });
+
+type StepFns = { busy: string | null; linkedinOn: boolean; onFind: (r: BoardRow) => void; onEmails: (l: Contact[]) => void; onDraft: (l: Contact[], allowSenior?: boolean) => void; onSchedule: (l: Contact[]) => void };
+
+function BankList(p: { board: BoardRow[]; rows: BoardRow[]; stage: Stage; viewOf: Map<string, BankView> } & StepFns) {
+  const router = useRouter();
   const [all, setAll] = useState(false);
-  // The bank whose office / groups picker is open (from its warning or the opened row).
+  const [open, setOpen] = useState<string | null>(null);
+  // The bank whose office / groups picker is open (from its warning or its ⋯ menu).
   const [picking, setPicking] = useState<string | null>(null);
   if (!p.board.length)
     return (
@@ -391,7 +364,7 @@ function BankTable(p: {
   return (
     <div data-tour="outreach-board">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 pt-3 pb-2 text-[12px] text-muted">
-        <span className="text-[13px] font-semibold text-ink">{all ? `All ${p.board.length} banks` : `${plural(rows.length, "bank")} at this step`}</span>
+        <span className="text-[13px] font-semibold text-ink">{all ? `All ${p.board.length} banks` : "Banks"}</span>
         <span className="inline-flex items-center gap-1">
           <span className="size-3 rounded-[3px] bg-brass-strong" /> emailed
         </span>
@@ -402,50 +375,58 @@ function BankTable(p: {
           <span className="size-3 rounded-[3px] border border-line-2" /> to find
         </span>
         <button type="button" className="ml-auto font-medium text-brass-ink hover:underline" onClick={() => setAll((v) => !v)}>
-          {all ? "Only this step" : "Show every bank"}
+          {all ? "Only banks at this step" : `Show all ${p.board.length} banks`}
         </button>
       </div>
       {rows.length === 0 ? (
-        <p className="px-4 pb-4 text-[12.5px] text-muted">No bank needs this step right now.</p>
+        <p className="border-t border-line px-4 py-4 text-[12.5px] text-muted">No bank needs this step right now.</p>
       ) : (
         <ul className="divide-y divide-line border-t border-line">
           {rows.map((r) => {
-            const isOpen = p.open === r.key;
-            const here = p.stage === "emails" ? r.needEmail : p.stage === "draft" ? r.ready : p.stage === "schedule" ? r.drafted : [];
+            const isOpen = open === r.key;
+            const v = p.viewOf.get(r.key);
+            const count = STAGE_OF[p.stage](r) ? STAGES[p.stage].count(r) : nextCount(r);
             return (
               <li key={r.key}>
-                <div className={cn("grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 md:grid-cols-[1.25rem_13rem_minmax(0,1fr)_11rem]", isOpen ? "bg-subtle" : "hover:bg-subtle")}>
-                  <button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? "Close" : "Open"} ${r.bank}`} onClick={() => p.setOpen(isOpen ? null : r.key)} className="text-muted hover:text-ink">
-                    {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-                  </button>
-                  <span className="min-w-0">
-                    <Link href={`/bank?key=${encodeURIComponent(r.key)}`} className="block truncate text-[13px] font-semibold text-ink hover:underline">
-                      {r.bank}
-                    </Link>
-                    <span className="block truncate text-[12px] text-muted">
-                      {r.tier ?? "Bank"}
-                      {here.length ? ` · ${here.slice(0, 2).map((c) => c.name.split(" ")[0]).join(", ")}${here.length > 2 ? ` +${here.length - 2}` : ""}` : r.missing ? ` · ${r.missing} to find` : ""}
+                <div className={cn("flex items-center gap-2 pr-2", isOpen ? "bg-subtle" : "hover:bg-subtle")}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpen(isOpen ? null : r.key)}
+                    className="grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2.5 pl-4 text-left md:grid-cols-[1rem_14rem_minmax(0,1fr)]"
+                  >
+                    <ChevronRight className={cn("size-4 text-muted transition-transform", isOpen && "rotate-90")} aria-hidden="true" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-semibold text-ink">{r.bank}</span>
+                      <span className="block truncate text-[12px] text-muted">
+                        {r.tier ?? "Bank"} · {count}
+                      </span>
                     </span>
-                    {r.officeChoice === "several" && picking !== r.key && <SeveralOfficesWarning offices={[...new Set(r.offices.map((o) => o.office))]} onPick={() => setPicking(r.key)} />}
-                  </span>
-                  <span className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 max-md:col-span-3 max-md:col-start-2 max-md:row-start-2">
-                    {r.offices.map((o) => (
-                      <Seats key={`${o.office}|${o.team}`} o={o} />
-                    ))}
-                  </span>
-                  <span className="text-right max-md:col-start-3 max-md:row-start-1">
-                    <RowAction r={r} stage={p.stage} busy={p.busy} linkedinOn={p.linkedinOn} onFind={p.onFind} onEmails={p.onEmails} onDraft={p.onDraft} onSchedule={p.onSchedule} />
-                  </span>
+                    <span className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 max-md:col-start-2">
+                      {r.offices.map((o) => (
+                        <Seats key={`${o.office}|${o.team}`} o={o} />
+                      ))}
+                    </span>
+                  </button>
+                  {r.officeChoice === "several" && picking !== r.key && <SeveralOfficesWarning offices={[...new Set(r.offices.map((o) => o.office))]} onPick={() => setPicking(r.key)} />}
+                  <Menu
+                    label={`More for ${r.bank}`}
+                    items={[
+                      ...(v ? [{ label: "Change office & groups", onClick: () => setPicking(r.key) }] : []),
+                      { label: "Open bank page", onClick: () => router.push(`/bank?key=${encodeURIComponent(r.key)}`) },
+                      { label: "Dismiss from Outreach", hint: "Moves it to Filtered banks; bring it back any time", onClick: () => dismissBank(r) },
+                    ]}
+                  />
                 </div>
-                {picking === r.key && p.viewOf.get(r.key) && (
-                  <div className="border-t border-line bg-subtle px-4 py-3 md:pl-12">
+                {picking === r.key && v && (
+                  <div className="border-t border-line bg-subtle px-4 py-3 md:pl-11">
                     <div className="mb-1.5 text-[12.5px] font-semibold text-ink">Which office and groups at {r.bank}?</div>
-                    <BankDeskPicker v={p.viewOf.get(r.key)!} onDone={() => setPicking(null)} />
+                    <BankDeskPicker v={v} onDone={() => setPicking(null)} />
                   </div>
                 )}
                 {isOpen && (
-                  <div className="bg-subtle px-4 pb-3 md:pl-12">
-                    <BankPeople r={r} stage={p.stage} busy={p.busy} linkedinOn={p.linkedinOn} onPickDesks={() => setPicking(r.key)} onFind={() => p.onFind(r)} onEmails={p.onEmails} onDraft={p.onDraft} onSchedule={p.onSchedule} />
+                  <div className="bg-subtle px-4 pb-3 md:pl-11">
+                    <BankPeople key={p.stage} r={r} stage={STAGE_OF[p.stage](r) ? p.stage : nextStage(r)} onPickDesks={() => setPicking(r.key)} busy={p.busy} linkedinOn={p.linkedinOn} onFind={p.onFind} onEmails={p.onEmails} onDraft={p.onDraft} onSchedule={p.onSchedule} />
                   </div>
                 )}
               </li>
@@ -457,20 +438,9 @@ function BankTable(p: {
   );
 }
 
-/** The bank's button for the step you're on (else its own next step). */
-function RowAction({ r, stage, busy, linkedinOn, onFind, onEmails, onDraft, onSchedule }: { r: BoardRow; stage: Stage; busy: string | null; linkedinOn: boolean; onFind: (r: BoardRow) => void; onEmails: (l: Contact[]) => void; onDraft: (l: Contact[]) => void; onSchedule: (l: Contact[]) => void }) {
-  const want: Stage = stage === "schedule" && r.drafted.length ? "schedule" : stage === "draft" && r.ready.length ? "draft" : stage === "emails" && r.needEmail.length ? "emails" : stage === "people" && r.missing ? "people" : r.drafted.length ? "schedule" : r.ready.length ? "draft" : r.needEmail.length ? "emails" : r.missing ? "people" : (null as never);
-  if (!want) return <span className="text-[12px] text-muted">Enough people</span>;
-  if (want === "schedule") return <Button size="sm" disabled={!!busy} onClick={() => onSchedule(r.drafted)}>Schedule {r.drafted.length}</Button>;
-  if (want === "draft") return <Button size="sm" disabled={!!busy} onClick={() => onDraft(r.ready)}>Draft {r.ready.length}</Button>;
-  if (want === "emails") return <Button size="sm" disabled={!!busy} onClick={() => onEmails(r.needEmail)}>Find {plural(r.needEmail.length, "email")}</Button>;
-  if (linkedinOn) return <Button size="sm" disabled={!!busy} onClick={() => onFind(r)}>Search LinkedIn</Button>;
-  return (
-    <Link href={`/find?banks=${encodeURIComponent(r.bank)}`} className="text-[12.5px] font-medium text-brass-ink hover:underline">
-      Find people
-    </Link>
-  );
-}
+/** A bank's own next step (when listed under "all banks" at a step it doesn't need). */
+const nextStage = (r: BoardRow): Stage => (r.drafted.length ? "schedule" : r.ready.length ? "draft" : r.needEmail.length ? "emails" : "people");
+const nextCount = (r: BoardRow) => (r.drafted.length || r.ready.length || r.needEmail.length || r.missing ? STAGES[nextStage(r)].count(r) : "enough people");
 
 /** The people a step is about at one bank (owner, 2026-12-16: under JP Morgan → Find emails, only Mitchell Steimle). */
 const STEP_PEOPLE: Record<Stage, (r: BoardRow) => Contact[]> = {
@@ -481,33 +451,36 @@ const STEP_PEOPLE: Record<Stage, (r: BoardRow) => Contact[]> = {
 };
 const STEP_NOUN: Record<Stage, string> = { people: "found, not emailed yet", emails: "without an email address", draft: "ready to draft", schedule: "drafted, not scheduled" };
 
-/** One bank opened: the people at the step you're on, with their draft right there; the rest one click away. */
-function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails, onDraft, onSchedule }: { r: BoardRow; stage: Stage; busy: string | null; linkedinOn: boolean; onPickDesks: () => void; onFind: () => void; onEmails: (l: Contact[]) => void; onDraft: (l: Contact[]) => void; onSchedule: (l: Contact[]) => void }) {
+/** One bank opened: the people at this step, ticked, with one button for them; everyone found here one click away. */
+function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails, onDraft, onSchedule }: { r: BoardRow; stage: Stage; onPickDesks: () => void } & StepFns) {
   const [peek, setPeek] = useState<string | null>(null);
   const [everyone, setEveryone] = useState(false);
-  const router = useRouter();
-  // Pick exactly who gets emailed (owner, 2026-11-28: "select all + be selective in who I choose").
-  const [sel, setSel] = useState<Set<string>>(new Set());
   const [vp, setVp] = useState(false);
   const [sending, setSending] = useState(false);
-  // The connection each first email will use; strongest first (lib/plannedConnection.ts).
+  const router = useRouter();
   const stepList = STEP_PEOPLE[stage](r);
   const list = everyone ? r.found : stepList;
   const plans = useConnectionPlans(list);
-  const found = useMemo(() => byConnection(list, (c) => plans.get(c.id)), [list, plans]);
-  const pickable = list.filter((c) => emailUsable(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)));
+  const people = useMemo(() => byConnection(list, (c) => plans.get(c.id)), [list, plans]);
+  // Who the button can act on: at "everyone", people with an email not already on their way (draft & schedule).
+  const canPick = (c: Contact) =>
+    everyone || stage === "people" ? emailUsable(c) && !(c.draft?.gmailDraftId && (c.serverSend || c.gmailSchedule)) && (vp || !r.held.includes(c)) : stage === "draft" ? vp || !r.held.includes(c) : true;
+  const pickable = people.filter(canPick);
+  // The people at this step start ticked: you see who before the button does anything.
+  const [sel, setSel] = useState<Set<string>>(() => new Set(stage === "people" ? [] : STEP_PEOPLE[stage](r).filter((c) => !r.held.includes(c)).map((c) => c.id)));
+  const chosen = pickable.filter((c) => sel.has(c.id));
   const allOn = pickable.length > 0 && pickable.every((c) => sel.has(c.id));
   const flip = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const emailSelected = async (allowSmall = false) => {
+
+  const draftAndSchedule = async (allowSmall = false) => {
     setSending(true);
     try {
-      const { draftAndSchedule } = await import("@/lib/outreachRun");
-      const res = await draftAndSchedule([...sel], { allowSenior: vp, allowSmall });
-      // 1–4 first emails (they go out 5 at a time): ask, with a way through.
-      if (res.small) return void toast.info(res.err[res.err.length - 1], [{ label: "Schedule anyway", onClick: () => void emailSelected(true) }]);
+      const { draftAndSchedule: run } = await import("@/lib/outreachRun");
+      const res = await run(chosen.map((c) => c.id), { allowSenior: vp, allowSmall });
+      if (res.small) return void toast.info(res.err[res.err.length - 1], [{ label: "Schedule anyway", onClick: () => void draftAndSchedule(true) }]);
       if (res.needs.length) {
         toast.info("A template needs a fact first (like their school). Opening Drafts.");
-        router.push(`/drafts?ids=${[...sel].join(",")}`);
+        router.push(`/drafts?ids=${chosen.map((c) => c.id).join(",")}`);
         return;
       }
       res.err.forEach((m) => toast.err(m));
@@ -520,66 +493,61 @@ function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails,
       setSending(false);
     }
   };
+  const n = chosen.length;
+  const action =
+    everyone || stage === "people"
+      ? { label: `Draft & schedule ${n || ""}`, run: () => void draftAndSchedule() }
+      : stage === "emails"
+        ? { label: `Find ${n || ""} email${n === 1 ? "" : "s"}`, run: () => onEmails(chosen) }
+        : stage === "draft"
+          ? { label: `Draft ${n || ""}`, run: () => onDraft(chosen, vp) }
+          : { label: `Schedule ${n || ""}`, run: () => onSchedule(chosen) };
+
   return (
     <div className="space-y-2 pt-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
         <span>
-          Going for: <span className="text-ink-2">{desksText(r.offices.map((o) => ({ office: o.office, team: o.team })))}</span>
+          Going for <span className="text-ink-2">{desksText(r.offices.map((o) => ({ office: o.office, team: o.team })))}</span>
           {r.officeChoice === "picked" ? " (your pick)" : ""}
         </span>
         <button type="button" className="font-medium text-brass-ink hover:underline" onClick={onPickDesks}>
-          Change office &amp; groups
+          Change
         </button>
-        {r.elsewhere.length > 0 && (
-          <span title={r.elsewhere.map((c) => `${c.name} (${c.region || "office unknown"})`).join(", ")}>
-            · {plural(r.elsewhere.length, "person", "people")} at other offices, left out
-          </span>
-        )}
+        {r.elsewhere.length > 0 && <span title={r.elsewhere.map((c) => `${c.name} (${c.region || "office unknown"})`).join(", ")}>· {plural(r.elsewhere.length, "person", "people")} at other offices, left out</span>}
+        <Link href={`/bank?key=${encodeURIComponent(r.key)}`} className="ml-auto font-medium text-brass-ink hover:underline">
+          Bank page
+        </Link>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {r.missing > 0 && (linkedinOn ? <Button size="sm" disabled={!!busy} icon={<Search className="size-3.5" />} onClick={onFind}>Search LinkedIn for {r.missing}</Button> : <Link href={`/find?banks=${encodeURIComponent(r.bank)}`} className="self-center text-[12px] font-medium text-brass-ink hover:underline">Find people at {r.bank} →</Link>)}
-        {r.needEmail.length > 0 && <Button size="sm" disabled={!!busy} icon={<AtSign className="size-3.5" />} onClick={() => onEmails(r.needEmail)}>Find {r.needEmail.length} emails</Button>}
-        {r.ready.length > 0 && <Button size="sm" disabled={!!busy} icon={<Wand2 className="size-3.5" />} onClick={() => onDraft(r.ready)}>Draft {r.ready.length}</Button>}
-        {r.drafted.length > 0 && <Button size="sm" variant="primary" disabled={!!busy} icon={<Send className="size-3.5" />} onClick={() => onSchedule(r.drafted)}>Schedule {r.drafted.length}</Button>}
-      </div>
+
       {list.length ? (
-        <div className="divide-y divide-line rounded border border-line bg-panel">
-          <div className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-muted">
+        <div className="divide-y divide-line rounded-lg border border-line bg-panel">
+          <div className="flex min-h-10 flex-wrap items-center gap-3 px-3 py-1.5 text-[12px]">
+            {pickable.length > 0 && <Checkbox checked={allOn} onChange={(on) => setSel(on ? new Set(pickable.map((c) => c.id)) : new Set())} label="Select everyone" />}
             <span className="font-medium text-ink-2">{everyone ? `Everyone found here (${r.found.length})` : `${plural(stepList.length, "person", "people")} ${STEP_NOUN[stage]}`}</span>
-            {r.found.length > stepList.length && (
-              <button type="button" className="ml-auto font-medium text-brass-ink hover:underline" onClick={() => setEveryone((v) => !v)}>
-                {everyone ? "Only this step" : `Show all ${r.found.length} found here`}
-              </button>
+            {r.held.length > 0 && (stage === "draft" || stage === "people" || everyone) && <LabeledCheck checked={vp} onChange={setVp} label="Include VP+" title="Your rule is VPs and below unless you share a tie" />}
+            <span className="flex-1" />
+            {stage === "people" && !everyone && r.missing > 0 && (linkedinOn ? <Button size="sm" disabled={!!busy} icon={<Search className="size-3.5" />} onClick={() => onFind(r)}>Search LinkedIn for {r.missing}</Button> : <Link href={`/find?banks=${encodeURIComponent(r.bank)}`} className="font-medium text-brass-ink hover:underline">Find people here</Link>)}
+            {pickable.length > 0 && (
+              <Button size="sm" variant="primary" loading={sending} disabled={!n || !!busy} onClick={action.run}>
+                {action.label}
+              </Button>
             )}
           </div>
-          {pickable.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 bg-subtle px-3 py-1.5 text-[12px]">
-              <label className="flex items-center gap-1.5 text-ink-2">
-                <Checkbox checked={allOn} onChange={(on) => setSel(on ? new Set(pickable.map((c) => c.id)) : new Set())} label="Select everyone" /> Select all
-              </label>
-              {r.held.length > 0 && (
-                <label className="flex items-center gap-1.5 text-ink-2" title="Your rule is VPs and below unless you share a tie">
-                  <Checkbox checked={vp} onChange={setVp} label="Include VP+" /> Include VP+
-                </label>
-              )}
-              <Button size="sm" variant="primary" className="ml-auto" icon={<Send className="size-3.5" />} loading={sending} disabled={!sel.size || !!busy} onClick={() => void emailSelected()}>
-                Draft &amp; schedule {sel.size || ""}
-              </Button>
-            </div>
-          )}
-          {found.map((c) => {
+          {people.map((c) => {
             const state = !emailUsable(c) ? "Needs email" : c.draft ? (c.draft.gmailDraftId ? "In Gmail" : "Drafted") : r.held.includes(c) ? "VP+: skipped (your rule)" : "Ready to draft";
             return (
               <div key={c.id} className="px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {pickable.includes(c) ? <Checkbox checked={sel.has(c.id)} onChange={() => flip(c.id)} label={`Email ${c.name}`} /> : <span className="w-3.5" />}
-                  <><Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
-                    {c.name}
-                  </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
+                  {pickable.includes(c) ? <Checkbox checked={sel.has(c.id)} onChange={() => flip(c.id)} label={`Pick ${c.name}`} /> : <span className="w-3.5" />}
+                  <span className="inline-flex items-center">
+                    <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="font-semibold hover:underline">
+                      {c.name}
+                    </Link>
+                    <EditContactButton id={c.id} name={c.name} className="ml-0.5" />
+                  </span>
                   <span className="text-[12px] text-muted">{[c.position, c.region, teamOf(c)].filter(Boolean).join(" · ")}</span>
-                  {isVpPlus(c.position) && <Badge tone="amber">VP+</Badge>}
-                  <EmailGuessNote c={c} compact />
                   <ConnectionChip plan={plans.get(c.id)} className="min-w-0 max-w-[45%]" />
+                  <EmailGuessNote c={c} compact />
                   <span className="ml-auto text-[12px] text-ink-2">{state}</span>
                   {c.draft && (
                     <button type="button" onClick={() => setPeek(peek === c.id ? null : c.id)} className="text-[12px] font-medium text-brass-ink hover:underline">
@@ -602,58 +570,96 @@ function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails,
           })}
         </div>
       ) : (
-        <div className="text-[12px] text-muted">
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
           {r.found.length ? `Nobody ${STEP_NOUN[stage]} here.` : "Nobody found and not emailed here yet."}
-          {r.found.length > 0 && (
-            <button type="button" className="ml-2 font-medium text-brass-ink hover:underline" onClick={() => setEveryone(true)}>
-              Show the {r.found.length} found here
-            </button>
-          )}
+          {stage === "people" && r.missing > 0 && (linkedinOn ? <Button size="sm" disabled={!!busy} icon={<Search className="size-3.5" />} onClick={() => onFind(r)}>Search LinkedIn for {r.missing}</Button> : <Link href={`/find?banks=${encodeURIComponent(r.bank)}`} className="font-medium text-brass-ink hover:underline">Find people here</Link>)}
+        </div>
+      )}
+      {r.found.length > stepList.length && (
+        <button type="button" className="text-[12px] font-medium text-brass-ink hover:underline" onClick={() => setEveryone((v) => !v)}>
+          {everyone ? "Only this step" : `Show everyone found here (${r.found.length})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const FILTER_GROUPS: { reason: FilteredBank["reason"]; title: string; why: (f: FilteredBank) => string }[] = [
+  { reason: "referred", title: "Referred you this week", why: (f) => (f.referrer ? `${f.referrer.name} referred you ${dateShort(f.referrer.referral!.at)}` : "Referral this week") },
+  { reason: "running", title: "In a process (first round or later)", why: (f) => PROCESS_LABEL[f.row.column ?? ""] ?? "In a process" },
+  { reason: "closed", title: "Closed", why: () => "Closed on the Process tracker" },
+  { reason: "dismissed", title: "Dismissed by you", why: (f) => (f.at ? `Dismissed ${dateShort(f.at)}` : "Dismissed") },
+];
+const PROCESS_LABEL: Record<string, string> = { first: "First round", superday: "Superday", offer: "Offer" };
+const dateShort = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+/** Banks kept out of the steps, folded, by reason; each with the way back. */
+function FilteredBanks({ filtered }: { filtered: FilteredBank[] }) {
+  const [show, setShow] = useState(false);
+  if (!filtered.length) return null;
+  return (
+    <div className="border-t border-line">
+      <button type="button" aria-expanded={show} onClick={() => setShow((v) => !v)} className="flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-subtle">
+        <ChevronRight className={cn("size-4 text-muted transition-transform", show && "rotate-90")} aria-hidden="true" />
+        <span className="text-[13px] font-semibold text-ink">Filtered banks</span>
+        <span className="num text-[12px] text-muted">{filtered.length}</span>
+        <span className="truncate text-[12px] text-muted">
+          {FILTER_GROUPS.map((g) => [g, filtered.filter((f) => f.reason === g.reason).length] as const)
+            .filter(([, k]) => k)
+            .map(([g, k]) => `${k} ${g.title.split(" (")[0].toLowerCase()}`)
+            .join(" · ")}
+        </span>
+      </button>
+      {show && (
+        <div className="space-y-3 px-4 pb-3 md:pl-11">
+          {FILTER_GROUPS.map((g) => {
+            const list = filtered.filter((f) => f.reason === g.reason);
+            if (!list.length) return null;
+            return (
+              <section key={g.reason}>
+                <h3 className="mb-1 text-[12px] font-semibold text-ink-2">
+                  {g.title} <span className="num font-normal text-muted">{list.length}</span>
+                </h3>
+                <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
+                  {list.map((f) => (
+                    <li key={f.row.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12.5px]">
+                      <Link href={`/bank?key=${encodeURIComponent(f.row.key)}`} className="font-semibold text-ink hover:underline">
+                        {f.row.bank}
+                      </Link>
+                      <span className="text-muted">{g.why(f)}</span>
+                      <span className="ml-auto">
+                        {f.reason === "dismissed" ? (
+                          <button type="button" className="font-medium text-brass-ink hover:underline" onClick={() => restoreBank(f.row.key)}>
+                            Bring back
+                          </button>
+                        ) : f.reason === "referred" ? (
+                          <button type="button" className="font-medium text-brass-ink hover:underline" onClick={() => dismissBank(f.row)} title="Keep it out after the week is up too">
+                            Keep filtered
+                          </button>
+                        ) : (
+                          <Link href="/process" className="font-medium text-brass-ink hover:underline">
+                            Process tracker
+                          </Link>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-/** The banks the steps leave out because you're already in a process with them, or it closed. */
-function LeftOut({ running, closed }: { running: BoardRow[]; closed: BoardRow[] }) {
-  const [show, setShow] = useState(false);
-  if (!running.length && !closed.length) return null;
-  const names = (l: BoardRow[]) => l.map((r) => r.bank).join(", ");
+/** A checkbox with its words beside it. */
+function LabeledCheck({ checked, onChange, label, title }: { checked: boolean; onChange: (v: boolean) => void; label: string; title?: string }) {
   return (
-    <div className="border-t border-line px-4 py-2.5 text-[12.5px] text-muted">
-      <span>
-        Left out:{" "}
-        {running.length > 0 && (
-          <span title={names(running)}>
-            {plural(running.length, "bank")} you&apos;re interviewing with or have an offer from
-          </span>
-        )}
-        {running.length > 0 && closed.length > 0 && " · "}
-        {closed.length > 0 && <span title={names(closed)}>{plural(closed.length, "closed process", "closed processes")}</span>}. The Process tracker decides this.
-      </span>
-      <button type="button" className="ml-2 font-medium text-brass-ink hover:underline" onClick={() => setShow((v) => !v)}>
-        {show ? "Hide" : "Show which"}
-      </button>
-      {show && (
-        <ul className="mt-1.5 space-y-0.5">
-          {[...running.map((r) => ({ r, why: "in a process" })), ...closed.map((r) => ({ r, why: "closed" }))].map(({ r, why }) => (
-            <li key={r.key}>
-              <Link href={`/bank?key=${encodeURIComponent(r.key)}`} className="text-ink-2 hover:underline">
-                {r.bank}
-              </Link>{" "}
-              · {why}
-              {r.ready.length + r.drafted.length > 0 ? ` · ${r.ready.length + r.drafted.length} still ready or drafted here` : ""}
-            </li>
-          ))}
-          <li>
-            <Link href="/process" className="font-medium text-brass-ink hover:underline">
-              Move a bank on the Process tracker
-            </Link>
-          </li>
-        </ul>
-      )}
-    </div>
+    <label className="flex items-center gap-1.5 text-[12.5px] text-ink-2" title={title}>
+      <Checkbox checked={checked} onChange={onChange} label={label} /> {label}
+    </label>
   );
 }
 

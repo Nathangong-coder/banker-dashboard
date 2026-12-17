@@ -93,6 +93,8 @@ export type CoverageSettings = {
    * plan's desks for that bank only (owner, 2026-12-04: "adjust each bank to only 1 team / location").
    */
   deskPick?: Record<string, string[]>;
+  /** Banks you dismissed from Outreach home (key → when), shown under "Filtered banks" with Bring back. */
+  outreachDismissed?: Record<string, string>;
   /** Narrow every bank to some offices / teams on the Process board and bank pages (lib/bankDesks.ts). */
   deskFocus?: { offices?: string[]; teams?: string[] };
   /** Your own color for a bank on the Process tracker, as a health score 0–100 (owner: a chat that went badly). */

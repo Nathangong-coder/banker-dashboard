@@ -67,7 +67,7 @@ function FindInner() {
 
   // The same banks and desks (your office / group pick per bank) as Outreach home; banks in a process stay pickable here.
   const ob = useOutreachBoard();
-  const board = useMemo(() => [...ob.board, ...ob.running, ...ob.closed], [ob]);
+  const board = useMemo(() => [...ob.board, ...ob.filtered.map((f) => f.row)], [ob]);
   const byKey = useMemo(() => new Map(board.map((r) => [r.key, r])), [board]);
   const saved = settings.findPeople;
 

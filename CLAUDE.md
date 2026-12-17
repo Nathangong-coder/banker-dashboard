@@ -848,6 +848,13 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   to one office) that opens `BankDeskPicker` (office + group chips → `coverage.deskPick`). Each step's bank row lists
   only that step's people (`STEP_PEOPLE`: Find emails = only people without an address); people at offices you're not
   going for are `elsewhere` (counted, not listed). Per desk counts use `onThisDesk`.
+- **Simplified + Filtered banks (owner, 2026-12-17):** steps are numbered underline tabs with counts (`StepTabs`),
+  one line + one button for the step; each bank row is a button that expands it (chevron), with "N offices · Pick
+  one" and a ⋯ menu (Change office & groups, Open bank page, Dismiss from Outreach). Opened bank = this step's people
+  ticked + one button for them (Find N emails / Draft N / Schedule N; Draft & schedule at Find people or "everyone
+  found here"). `useOutreachBoard().filtered` (`outreachBoard.ts#filterReason`: dismissed `coverage.outreachDismissed`
+  (`cm:` sync doc) > a referral ≤ 7 days `activeReferral` > first round+ > closed) = the folded "Filtered banks"
+  section by reason, with Bring back / Keep filtered / Process tracker. Find people still lists them.
 - **Offices & groups per bank:** setup's Offices step asks it for the top banks + the focus cycle's firms
   (`SetupAnswers.desks` → `deskPick`); Settings → Outreach rules → `#bank-desks` (`BankDesksSettings.tsx`) edits every
   bank; the bank page's "Desks here" still works.

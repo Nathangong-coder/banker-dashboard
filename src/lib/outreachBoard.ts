@@ -80,6 +80,26 @@ export function processState(column?: string): ProcessState {
   return "active";
 }
 
+/** A referral in the last week: someone at the bank referred you (`contact.referral.at`) within 7 days. */
+export const ACTIVE_REFERRAL_DAYS = 7;
+export function activeReferral(contacts: Contact[], now = Date.now()): Contact | undefined {
+  const since = now - ACTIVE_REFERRAL_DAYS * 86_400_000;
+  return contacts.filter((c) => c.referral?.at && Date.parse(c.referral.at) >= since).sort((a, b) => Date.parse(b.referral!.at) - Date.parse(a.referral!.at))[0];
+}
+
+/**
+ * Why Outreach home keeps a bank out of the steps (owner, 2026-12-17: "a bigger subsection… call it filtered banks"):
+ * you dismissed it, someone there referred you this week, you're at first round or later, or the process closed.
+ * Undefined = the bank stays in the steps. Your dismissal wins, then the referral, then the Process column.
+ */
+export type FilterReason = "dismissed" | "referred" | "running" | "closed";
+export function filterReason(row: Pick<BoardRow, "key" | "column">, contacts: Contact[], dismissed: Record<string, string> | undefined, now = Date.now()): FilterReason | undefined {
+  if (dismissed?.[row.key]) return "dismissed";
+  if (activeReferral(contacts, now)) return "referred";
+  const st = processState(row.column);
+  return st === "active" ? undefined : st;
+}
+
 const notEmailed = (c: Contact) => (c.status === "new" || c.status === "drafted") && !c.sentAt;
 /** Already on its way (followups.ts#pendingSend: the same test as the desk dashboard and Follow-ups). */
 const queued = (c: Contact, now = Date.now()) => !!pendingSend(c, now);
