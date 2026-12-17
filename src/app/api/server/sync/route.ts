@@ -1,7 +1,7 @@
 import { SyncBody as Body } from "@/lib/serverSyncBody";
 import { cleanLayout } from "@/lib/textLayout";
 import { HttpError, errorResponse } from "@/lib/server/http";
-import { DIGEST_DAY, DIGEST_ERR, authAccount, db, dropSends, getSends, putSend, saveAccount, seal, type QueuedSend } from "@/lib/server/accounts";
+import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, authAccount, db, dropSends, getSends, putSend, saveAccount, seal, type QueuedSend } from "@/lib/server/accounts";
 import { ensureTick, queueSendJob } from "@/lib/server/jobs";
 import { ackHits, readHits } from "@/lib/server/opens";
 import { ackTexts, pruneTracked, trackAccount, trackStates } from "@/lib/server/gmailTrack";
@@ -85,7 +85,7 @@ export async function POST(req: Request) {
     const { hits: opens, more: moreOpens } = b.opens ? await readHits(a.id, 500) : { hits: [], more: false };
 
     const after = await getSends(a.id);
-    const [lastDigestDay, lastDigestError] = await Promise.all([db().get<string>(DIGEST_DAY(a.id)), db().get<string>(DIGEST_ERR(a.id))]);
+    const [lastDigestDay, lastDigestError, lastDigestNote] = await Promise.all([db().get<string>(DIGEST_DAY(a.id)), db().get<string>(DIGEST_ERR(a.id)), db().get<string>(DIGEST_NOTE(a.id))]);
     return Response.json({
       email: next.google?.email ?? null,
       whatsapp: !!next.whatsapp,
@@ -95,6 +95,7 @@ export async function POST(req: Request) {
       tracking,
       lastDigestDay,
       lastDigestError,
+      lastDigestNote,
       sends: Object.values(after),
       opens,
       moreOpens,

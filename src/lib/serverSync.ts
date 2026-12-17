@@ -47,6 +47,8 @@ export interface ServerStatus {
   docs?: boolean;
   lastDigestDay?: string | null;
   lastDigestError?: string | null;
+  /** The last 9 PM text: how many messages and CallMeBot's reply, or "nothing to send tonight". */
+  lastDigestNote?: string | null;
   syncedAt?: string;
   error?: string;
 }
@@ -306,7 +308,7 @@ export function syncServer(): Promise<ServerStatus | null> {
         await drainOpens(r);
         await trackingUpkeep();
       }
-      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
+      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
       useServerStatus.setState({ status });
       return status;
     } catch (e) {

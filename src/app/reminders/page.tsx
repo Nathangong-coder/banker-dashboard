@@ -92,6 +92,7 @@ export default function RemindersPage() {
             <div className="mt-2 text-[12px] text-muted">
               Last text: <b className="text-ink-2">{status?.lastDigestDay ?? "none yet"}</b>
               {status?.lastDigestError && <span className="text-red"> · failed: {status.lastDigestError}</span>}
+              {!status?.lastDigestError && status?.lastDigestNote && <span className="text-muted"> · {status.lastDigestNote}</span>}
             </div>
           </li>
           <li className="rounded border border-line p-3">

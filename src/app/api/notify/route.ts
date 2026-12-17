@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HttpError, assertPublicHttps, errorResponse } from "@/lib/server/http";
+import { callMeBotOk, callMeBotWords } from "@/lib/server/whatsapp";
 
 const Body = z.object({
   channel: z.enum(["ntfy", "twilio", "whatsapp"]),
@@ -34,9 +35,10 @@ export async function POST(req: Request) {
         apikey: b.whatsapp.apiKey,
       });
       const res = await fetch(`https://api.callmebot.com/whatsapp.php?${q}`);
-      const text = await res.text();
-      if (!res.ok || /invalid|error|not (?:allowed|activated)/i.test(text))
-        throw new HttpError(502, `CallMeBot: ${text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200)}`);
+      const words = callMeBotWords(await res.text());
+      // Only CallMeBot's own "queued / sent" counts (an expired key or paused number used to pass as sent).
+      if (!res.ok || !callMeBotOk(words))
+        throw new HttpError(502, `CallMeBot: ${words || `HTTP ${res.status}, no reply`}`);
       return Response.json({ ok: true });
     }
 

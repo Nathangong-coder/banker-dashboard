@@ -830,6 +830,15 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Click-tested 2026-12-16 on the 127.0.0.1 demo, console clean. **Not run:** 390 px (window can't be resized here),
   Conversations on real Gmail.
 
+## 9 PM text: a send counts only when CallMeBot confirms it (owner, 2026-12-16: "it isn't sending it out anymore")
+
+- Checked: QStash still calls `api/server/tick` hourly (Vercel metrics) and `digestday:<id>` = 2026-12-16 with no
+  `digesterr`, so the server believed the text went out. `whatsapp.ts#sendWhatsApp` only failed on "invalid / error /
+  not allowed / not activated", so an expired CallMeBot key or a paused number passed as sent. Now `callMeBotOk` =
+  the reply says "Message queued / sent" (else it throws and the next hour retries); `digestnote:<id>` keeps the last
+  outcome (N messages + CallMeBot's reply with digits masked, or "nothing to send tonight") → sync `lastDigestNote` →
+  Reminders' "Last text" line. `api/notify` (Send me a test) uses the same rule. Not yet seen live (needs a deploy).
+
 ## One office per bank, Drafts in three steps, guessed emails (owner, 2026-12-16; `check:outreachhome`, `check:emailfind`)
 
 - **Outreach home** (`components/useOutreachBoard.ts`: board from `useBankViews`' desks, so a bank's `deskPick` /

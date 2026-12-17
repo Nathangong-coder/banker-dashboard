@@ -1,6 +1,6 @@
 import { cleanLayout } from "@/lib/textLayout";
 import { errorResponse } from "@/lib/server/http";
-import { DIGEST_DAY, DIGEST_ERR, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, type Account } from "@/lib/server/accounts";
+import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, type Account } from "@/lib/server/accounts";
 import { accessToken, infoSessionsBetween, listEvents } from "@/lib/server/google";
 import { verifyQstash } from "@/lib/server/jobs";
 import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
@@ -131,13 +131,18 @@ async function nightText(a: Account, app: string) {
     maxLen: 1400,
     layout: cleanLayout(a.textLayout),
   });
-  if (!messages.length) return false;
+  if (!messages.length) {
+    await db().set(DIGEST_NOTE(id), `${day}: nothing to send tonight`);
+    return false;
+  }
   try {
+    let reply = "";
     for (let i = 0; i < messages.length; i++) {
       if (i) await new Promise((r) => setTimeout(r, 4000));
-      await sendWhatsApp(a, messages[i]);
+      reply = await sendWhatsApp(a, messages[i]);
     }
     await db().del(DIGEST_ERR(id));
+    await db().set(DIGEST_NOTE(id), `${day}: ${messages.length} message${messages.length === 1 ? "" : "s"}, CallMeBot said "${reply}"`);
     return true;
   } catch (e) {
     // Give the next hour a try, and tell the dashboard why.
