@@ -8,7 +8,7 @@ import { knownIds, searchVariants } from "../src/lib/jobFinder";
 import { DEFAULT_ROLE_TYPES, judge, quickReview, resumeFor, roleTypeId, rulesOf, sortReviewed, type JobReview } from "../src/lib/jobReview";
 import { assignJobRows, findAppsTable, jobPatches } from "../src/lib/jobSheet";
 import { jobRunLine } from "../src/lib/digestFormat";
-import { applicationQuery, companyOf, kindOf, labelFor, matchJob, pickVerificationLink, statusAfter, summerOf } from "../src/lib/appEmails";
+import { applicationQuery, companyOf, firmOf, kindOf, repairPersonJobs, labelFor, matchJob, pickVerificationLink, statusAfter, summerOf } from "../src/lib/appEmails";
 import type { JobApplication } from "../src/lib/apply";
 import { appliedGroups, appliedText, newlyApplied, nextOpened, openedEvidence, postedDay } from "../src/lib/applied";
 import type { Contact } from "../src/lib/types";
@@ -235,6 +235,35 @@ eq("the search covers ATS senders and confirmation subjects, never sent mail", [
     ],
     ["pnc", "stifel", "evercore", "Solomon Partners", "Deutsche Bank"],
   );
+  // Interview threads: a person (or you) replies, and their name was read as the firm (owner's inbox, 2026-12-18:
+  // "NATHAN GONG" from "Re: First Round Interview with Solomon Partners", "Arne Kastner" from BDO's thread).
+  eq(
+    "a person's name is never the firm",
+    [
+      companyOf("Arne Kastner <akastner@bdo.com>", "RE: BDO Capital Advisors | 2027 Summer Analyst First-Round Interview"),
+      companyOf("NATHAN GONG <nagong1@g.ucla.edu>", "Re: First Round Interview with Solomon Partners"),
+      firmOf({ id: "x", kind: "interview", company: "NATHAN GONG", role: "", summer: undefined }, { from: "NATHAN GONG <me@x.edu>", subject: "Re: First Round Interview with Solomon Partners" }, "Nathan Gong"),
+      firmOf({ id: "x", kind: "interview", company: "Arne Kastner", role: "", summer: undefined }, { from: "Arne Kastner <akastner@bdo.com>", subject: "RE: BDO Capital Advisors | 2027 Summer Analyst First-Round Interview" }, "Nathan Gong"),
+      firmOf({ id: "x", kind: "interview", company: "Jane Doe", role: "", summer: undefined }, { from: "Jane Doe <jd@x.com>", subject: "Quick question" }, "Nathan Gong"),
+      firmOf({ id: "x", kind: "confirmation", company: "Moelis & Company", role: "", summer: undefined }, { from: "Moelis Recruiting <r@moelis.com>", subject: "Thank you for applying" }, "Nathan Gong"),
+      companyOf('"Goldman Sachs Recruiting" <noreply@gs.com>', ""),
+    ],
+    ["BDO Capital Advisors", "Solomon Partners", "Solomon Partners", "BDO Capital Advisors", "", "Moelis & Company", "Goldman Sachs"],
+  );
+  {
+    const mk = (id: string, company: string, subject: string, url = ""): JobApplication => ({ id, company, role: "x", url, status: "interview", createdAt: "x", emails: [{ id: `m${id}`, kind: "interview", at: "2026-12-17", subject }] });
+    const fixed = repairPersonJobs(
+      [
+        mk("bdo", "BDO Capital Advisors", "BDO Capital Advisors | 2027 Summer Analyst First-Round Interview"),
+        mk("arne", "Arne Kastner", "RE: BDO Capital Advisors | 2027 Summer Analyst First-Round Interview"),
+        mk("me", "NATHAN GONG", "Re: First Round Interview with Solomon Partners"),
+        mk("gs", "Goldman Sachs", "Goldman Sachs | Superday"),
+        mk("mine", "Jane Doe", "Hello", "https://example.com/job"),
+      ],
+      "Nathan Gong",
+    );
+    eq("person-named jobs are refiled under their firm", fixed.map((j) => `${j.id}:${j.company}:${j.emails?.length}`), ["bdo:BDO Capital Advisors:2", "me:Solomon Partners:1", "gs:Goldman Sachs:1", "mine:Jane Doe:1"]);
+  }
   const now = Date.parse("2026-12-01T20:00:00Z");
   const job = (o: Partial<JobApplication>): JobApplication => ({ id: "j", company: "Piper Sandler", role: "2028 Investment Banking Summer Analyst", url: "", status: "confirmed", createdAt: "x", submittedAt: "2026-12-01T17:00:00Z", ...o });
   const jobs = [

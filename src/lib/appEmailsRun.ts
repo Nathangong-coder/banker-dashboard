@@ -12,9 +12,10 @@ import { useStore } from "./store";
 import { callApi } from "./api";
 import { aiReady, googleClientId } from "./keys";
 import { applicationEmails, gmailReadableQuietly, labelMessages } from "./gmail";
-import { applicationQuery, labelFor, matchJob, ruleRead, statusAfter, summerOf, type AppEmail, type AppEmailRead } from "./appEmails";
+import { applicationQuery, firmOf, labelFor, repairPersonJobs, matchJob, ruleRead, statusAfter, summerOf, type AppEmail, type AppEmailRead } from "./appEmails";
 import type { JobApplication } from "./apply";
 import { uid } from "./util";
+import { canonBank } from "./banks";
 import { portalLinkIn } from "./portals";
 
 /** The sender's address ("PNC <pnc@myworkday.com>" → "pnc@myworkday.com"). */
@@ -70,7 +71,10 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
   const reads = await readAll(emails);
   const byId = new Map(emails.map((e) => [e.id, e]));
 
-  let jobs: JobApplication[] = [...useStore.getState().apply.jobs];
+  const me = st.settings.profile?.name ?? "";
+  // Jobs this scan once filed under a person's name (2026-12-18: "NATHAN GONG", "Arne Kastner") go back under the
+  // firm their emails name: merged into that firm's job, or renamed.
+  let jobs: JobApplication[] = repairPersonJobs([...useStore.getState().apply.jobs], me);
   const labels: { id: string; label: string }[] = [...(mail.pendingLabels ?? [])];
   const scan: MailScan = { read: emails.length, confirmed: 0, updated: 0, added: 0, labeled: 0, pending: 0 };
   // Oldest first, so a confirmation is applied before the interview / rejection that followed it.
@@ -78,6 +82,9 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
     if (r.kind === "other") continue;
     const e = byId.get(r.id)!;
     const note = { id: e.id, kind: r.kind, at: e.date, subject: e.subject.slice(0, 200) };
+    // Never a person's name as the firm (yours, or a banker replying in an interview thread; 2026-12-18).
+    const tracked = new Set(jobs.filter((j) => j.url).map((j) => canonBank(j.company)));
+    r.company = firmOf(r, e, me, (n) => tracked.has(canonBank(n)));
     const job = matchJob(r, jobs);
     let summer = r.summer;
     if (job) {

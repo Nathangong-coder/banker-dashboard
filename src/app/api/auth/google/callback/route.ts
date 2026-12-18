@@ -1,6 +1,7 @@
 import { appUrl, db } from "@/lib/server/accounts";
 import { SIGNIN_CALLBACK, exchangeSignIn } from "@/lib/server/googleSignIn";
-import { SIGNIN_COOKIE, cookie, createSession, readCookie, upsertGoogleUser } from "@/lib/server/users";
+import { SIGNIN_COOKIE, cookie, createSession, loadUser, readCookie, upsertGoogleUser } from "@/lib/server/users";
+import { admit } from "@/lib/server/admin";
 
 /** Google sends the browser back here after "Sign in with Google": make the session, then go back to the page. */
 export async function GET(req: Request) {
@@ -15,6 +16,11 @@ export async function GET(req: Request) {
   if (!pending) return fail("That sign-in link expired. Try Sign in again.");
   try {
     const profile = await exchangeSignIn(u.searchParams.get("code") ?? "", `${base}${SIGNIN_CALLBACK}`);
+    // A new account past the sign-up cap joins the waitlist instead (owner, 2026-12-17; existing users always get in).
+    if (!(await loadUser(`g:${profile.sub}`))) {
+      const ok = await admit(profile);
+      if (!ok.ok) return new Response(null, { status: 302, headers: [["Location", `${base}/waitlist?pos=${ok.position}`], ["Set-Cookie", clear]] });
+    }
     const user = await upsertGoogleUser(profile);
     const session = await createSession(req, user.id);
     return new Response(null, { status: 302, headers: [["Location", `${base}${pending.returnTo}`], ["Set-Cookie", session], ["Set-Cookie", clear]] });

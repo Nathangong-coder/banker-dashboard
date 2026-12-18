@@ -130,7 +130,7 @@ export default function RolodexPage() {
                           )}
                         </div>
                       </Cell>
-                      <Cell className="max-w-[440px] text-[12.5px]">
+                      <Cell className="max-w-[440px] text-[12.5px] max-lg:min-w-0 max-lg:max-w-none max-lg:basis-full">
                         <div className="text-ink-2">
                           {tieLine(e)}
                           {e.flags.length > 0 && <span className="text-muted"> · {e.flags.join(", ")}</span>}

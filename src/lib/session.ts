@@ -16,6 +16,8 @@ export interface SessionUser {
   name: string | null;
   picture: string | null;
   accountId: string | null;
+  /** Admin page access (lib/server/admin.ts): owner = manages admins too. */
+  role?: "owner" | "admin" | null;
 }
 export type Mode = "loading" | "account" | "legacy" | "demo" | "blocked";
 

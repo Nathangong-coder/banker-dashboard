@@ -875,6 +875,31 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Click-tested on the 127.0.0.1 demo (write one draft in pick mode → step 2, pick an office on Outreach); console clean.
   **Not run:** 390 px (window won't resize), the guessed-email lines with real data, LinkedIn reads before drafting.
 
+## Sign-up cap, waitlist, admins (owner, 2026-12-18; `lib/server/admin.ts`)
+
+- **Cap:** a NEW Google account signs up only while `users:all` (every user id; `saveUser` adds, `deleteUserRecord`
+  removes; filled once from `user:*` keys, `users:indexed`) has fewer than the cap: `signup:cap` (admin page), default
+  80 (under Google's 100-user limit for an unverified app with restricted scopes), `COVERAGE_SIGNUP_CAP` env wins (local
+  tests). Past it, `auth/google/callback` → `admit` puts the email in the `waitlist` hash and redirects to `/waitlist?pos=N`
+  (public, bare). Existing users always sign in; approved emails (`signup:approved`), admins and owners skip the cap.
+  Dev login goes through the same `admit` (403 `{waitlist}`).
+- **Roles:** owner = `COVERAGE_OWNER_EMAILS` (Vercel env, comma list; never in the repo), admins = `admins` set.
+  `/api/auth/me` returns `role`; profile menu → Admin. `/admin` (users with AI usage from each account's synced
+  `s:aiUsage` doc, cap + waitlist with Let in / Remove, AI usage by model / task over all accounts, Message to everyone
+  = `announce` → `/api/announcement` → `AnnouncementBar` under the header, closed per message in localStorage);
+  `/admin/people` (owner only) adds / removes admins. `/admin` is reachable before setup is done (`SETUP_OK`).
+- **Tested 2026-12-18** on 127.0.0.1 (old Upstash, throwaway dev users, keys deleted after): cap 4 → 4th fits, 5th
+  waits (#1), owner skips, Let in → signs in, admin can't add admins (403), cross-site POST refused, 390 px. Locally the
+  header sits on "Not saved" unless `SERVER_ENC_KEY` is set (pushes answer 503): give `next start` a throwaway key.
+- **390 px checks now work:** headless Edge over CDP with `Emulation.setDeviceMetricsOverride` (390, mobile) + the
+  session cookie (`Network.setCookie`); `innerWidth` > 390 = something forces the page wider. Git Bash rewrites
+  "/admin" args into "C:/Program Files/Git/admin": run with `MSYS_NO_PATHCONV=1`.
+- **Same day:** the application-email scan filed interview threads under a person ("NATHAN GONG" from "Re: First Round
+  Interview with Solomon Partners", "Arne Kastner" from BDO's thread): `appEmails.ts#firmOf` / `looksLikePerson` /
+  `subjectFirm` (known firms like "Goldman Sachs" stay firms), `repairPersonJobs` refiles old ones. The "Applied" text
+  retried on every page load (CallMeBot: "Too many requests", and "0 messages left… subscribe"): now 15 min doubling,
+  3 tries, then To-do only (`appliedRun.ts`, localStorage `coverage:appliedTextFail`).
+
 ## Sectors beyond banking + the 9 PM text fix (owner, 2026-12-17; `check:sectors`, `check:night`)
 
 - **Product vision** (owner): an adaptive networking + application CRM for ANY job search, in 7 steps (application

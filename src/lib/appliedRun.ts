@@ -19,6 +19,24 @@ import type { Reminder } from "./thinkAbout";
 
 let running: Promise<void> | null = null;
 
+const MAX_TRIES = 3;
+const FAIL_KEY = "coverage:appliedTextFail";
+function failState(): { n: number; at: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(FAIL_KEY) ?? "null") as { n: number; at: number } | null;
+    return v && typeof v.n === "number" ? v : { n: 0, at: 0 };
+  } catch {
+    return { n: 0, at: 0 };
+  }
+}
+const saveFail = (v: { n: number; at: number }) => {
+  try {
+    localStorage.setItem(FAIL_KEY, JSON.stringify(v));
+  } catch {
+    /* private mode: no backoff memory */
+  }
+};
+
 export function noticeApplied(): Promise<void> {
   running ??= run().finally(() => (running = null));
   return running;
@@ -71,7 +89,11 @@ async function run() {
     return { ...cov, processAt: at, reminders };
   });
 
-  // The text, right away.
+  // The text, right away. A failed text waits before trying again (15 min, doubling) and stops after 3 tries
+  // (owner, 2026-12-18: every page load retried, so CallMeBot answered "too many requests" and the toast came back on
+  // every page). The To-do reminders above are there either way.
+  const fail = failState();
+  if (fail.n && Date.now() - fail.at < Math.min(15 * 60_000 * 2 ** (fail.n - 1), 6 * 3_600_000)) return;
   const k = st.settings.keys;
   const message = appliedText(groups, window.location.origin);
   const title = `Applied: ${groups.map((g) => g.firm).join(", ")}`;
@@ -81,12 +103,17 @@ async function run() {
     else if (k.ntfyTopic) await callApi("/api/notify", { channel: "ntfy", title, message: message.replace(/\*/g, ""), ntfy: { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } }, st.settings);
   } catch (e) {
     sent = false;
-    toast.err(`Couldn't text you about ${groups[0].firm}: ${(e as Error).message}. Trying again later.`);
+    const n = fail.n + 1;
+    const last = n >= MAX_TRIES;
+    saveFail(last ? { n: 0, at: 0 } : { n, at: Date.now() });
+    toast.err(`Couldn't text you about ${groups.map((g) => g.firm).join(", ")}: ${(e as Error).message}. ${last ? "Gave up on the text; it's on your To-do instead." : "Trying again later."}`, [
+      { label: "Text settings", href: "/reminders" },
+    ]);
+    if (!last) return;
   }
+  if (sent) saveFail({ n: 0, at: 0 });
   const people = groups.reduce((n, g) => n + g.people.length, 0);
   toast.ok(`${title}. ${people ? `${people} ${people === 1 ? "person" : "people"} to tell you applied (on your To-do).` : "Nobody you've talked to there yet."}`);
-  // A failed text is tried again on the next run (the reminders above are already there).
-  if (!sent) return;
   const ids = new Set(fresh.map((j) => j.id));
   useStore.getState().setApply((a) => ({ ...a, jobs: a.jobs.map((j) => (ids.has(j.id) ? { ...j, appliedNoticeAt: now } : j)) }));
 }

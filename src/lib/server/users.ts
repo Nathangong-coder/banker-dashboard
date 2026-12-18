@@ -34,6 +34,8 @@ export async function loadUser(id: string) {
 }
 export async function saveUser(u: User) {
   await db().set(USER(u.id), u);
+  // Every user id, for the sign-up cap and the admin page (lib/server/admin.ts).
+  await db().sadd("users:all", u.id);
 }
 
 export function readCookie(req: Request, name: string) {
@@ -129,6 +131,7 @@ export async function upsertGoogleUser(p: { sub: string; email: string; name?: s
 export async function deleteUserRecord(uid: string) {
   await endAllSessions(uid);
   await db().del(USER(uid));
+  await db().srem("users:all", uid);
 }
 
 export const publicUser = (u: User) => ({ id: u.id, email: u.email, name: u.name ?? null, picture: u.picture ?? null });

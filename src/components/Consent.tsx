@@ -61,7 +61,7 @@ export function ConsentBanner() {
       {choice === null && (
         <div role="dialog" aria-label="Privacy notice" className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-[720px] rounded-lg border border-line-2 bg-panel p-4 shadow-lg md:bottom-4">
           <p className="text-[13px] leading-relaxed text-ink-2">
-            Coverage keeps your contacts and settings <b>in this browser</b> (it can&apos;t work without that). With your OK, it also uses cookie-free analytics
+            Coverage keeps your contacts and settings <b>in your account</b>, encrypted, with a copy in this browser (it can&apos;t work without that). With your OK, it also uses cookie-free analytics
             to count page views and measure speed. No ads, no tracking cookies.{" "}
             <Link href="/privacy" className="text-navy underline">
               Privacy Policy

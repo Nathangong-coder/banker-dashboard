@@ -26,7 +26,7 @@ const Reads = z.object({
     z.object({
       id: z.string().describe("The email's id, exactly as given."),
       kind: z.enum(KINDS).describe("confirmation = they received your application; interview / assessment = next step; rejection; offer; other = not about one of your applications (newsletters, job alerts, events)."),
-      company: z.string().describe("The firm you applied to (not the application system: not Workday, Greenhouse, Lever…). Empty if unclear."),
+      company: z.string().describe("The firm you applied to (not the application system: not Workday, Greenhouse, Lever…), never a person's name (not the sender, not the student). Empty if unclear."),
       role: z.string().describe("The role / program name as the email gives it. Empty if not named."),
       summer: z.number().int().nullable().describe("The summer the internship is for (2027 for 'Summer 2027' or a class-of-2028 program). Null if the email doesn't make it clear: never guess."),
     }),

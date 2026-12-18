@@ -11,7 +11,8 @@
  *   - the email gets a Gmail label: "Applications/Summer 2027", "Applications/Summer 2028" (or "Applications/Year
  *     unclear"), so your inbox shows what you applied for too.
  */
-import { canonBank } from "./banks";
+import { STARTER_TARGETS, canonBank } from "./banks";
+import { SECTOR_TARGETS } from "./sectors";
 import type { JobApplication, JobStatus } from "./apply";
 
 export type AppEmailKind = "confirmation" | "interview" | "assessment" | "rejection" | "offer" | "other";
@@ -109,14 +110,36 @@ export function kindOf(subject: string, text: string): AppEmailKind {
   return "other";
 }
 
+/** Words that make a name a firm, not a person ("Solomon Partners", "BDO Capital Advisors", "Moelis & Company"). */
+const FIRM_WORD = /\b(capital|partners?|group|bank|banc|securities|advisors?|advisory|holdings|llc|inc|ltd|lp|llp|co|company|corp|associates|financial|management|equity|investments?|ventures|asset|global|markets|trust|fund|recruiting|careers?)\b|&/i;
+let known: Set<string> | undefined;
+/** A firm on the built-in lists ("Goldman Sachs", "Piper Sandler", "Raymond James" read like people's names). */
+export const isKnownFirm = (name: string) => (known ??= new Set([...STARTER_TARGETS, ...SECTOR_TARGETS].map((t) => canonBank(t.name)))).has(canonBank(name));
+
+/** "Arne Kastner", "NATHAN GONG", "Jane Q. Doe": two or three name words, nothing that says firm, not a known firm. */
+export function looksLikePerson(name: string, alsoFirm: (n: string) => boolean = () => false): boolean {
+  const n = clean(name);
+  return /^[A-Za-z][A-Za-z'’.-]*(?:\s+[A-Za-z]\.?)?(?:\s+[A-Za-z][A-Za-z'’-]*){1,2}$/.test(n) && !FIRM_WORD.test(n) && !isKnownFirm(n) && !alsoFirm(n);
+}
+
+/** The firm a subject names: "… with Solomon Partners", "BDO Capital Advisors | 2027 Summer Analyst …". */
+export function subjectFirm(subject: string): string {
+  const s = clean(subject.replace(/^\s*((re|fwd?|aw)\s*:\s*)+/i, ""));
+  const m = s.match(/\b(?:at|with|to)\s+([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3})/);
+  if (m) return clean(m[1]);
+  const head = s.split(/\s+[|–—]\s+|\s+-\s+/)[0] ?? "";
+  return head && head !== s && !/\d/.test(head) && head.split(" ").length <= 5 ? clean(head) : "";
+}
+
 /** The firm from the sender ("Goldman Sachs Recruiting <noreply@gs.com>", "Evercore via Workday <…@myworkday.com>"). */
 export function companyOf(from: string, subject: string): string {
   // A bare address ("pnc@myworkday.com") has no display name (it used to come back as the firm).
   const name = /@/.test(from.replace(/<[^>]*>/, "")) ? "" : clean(from.replace(/<[^>]*>/, "").replace(/"/g, ""));
   const fromName = clean(name.replace(/\b(via|from)\b.*$/i, "").replace(/\b(recruiting|recruitment|careers?|talent( acquisition)?|campus|university|early careers?|hr|team|no[- ]?reply|notifications?|jobs?|hiring)\b/gi, "").replace(/[|,-]+$/, ""));
-  if (fromName && !/^(workday|greenhouse|lever|icims|taleo|do not reply|donotreply)$/i.test(fromName)) return fromName;
-  const subj = subject.match(/\b(?:at|with|to)\s+([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3})/);
-  if (subj) return clean(subj[1]);
+  // A person's name (a banker or recruiter replying in an interview thread, or you) is never the firm (2026-12-18).
+  if (fromName && !/^(workday|greenhouse|lever|icims|taleo|do not reply|donotreply)$/i.test(fromName) && !(looksLikePerson(name) && subjectFirm(subject))) return fromName;
+  const subj = subjectFirm(subject);
+  if (subj) return subj;
   const addr = from.match(/([a-z0-9._+-]+)@([a-z0-9.-]+)/i);
   const local = (addr?.[1] ?? "").toLowerCase();
   const host = (addr?.[2] ?? "").toLowerCase();
@@ -135,6 +158,33 @@ export function companyOf(from: string, subject: string): string {
 export function roleOf(subject: string): string {
   const m = subject.match(/(?:for|to)\s+(?:the\s+)?(?:position\s+(?:of\s+)?)?["“]?([^"”|]{4,120}?)["”]?(?:\s+(?:at|with|position|role)\b.*)?$/i);
   return clean(m?.[1] ?? "").replace(/^(?:your )?application\s*/i, "");
+}
+
+/**
+ * The firm to file an email under: the read's firm unless it's a person's name (yours, or the sender's own name in
+ * an interview thread: "NATHAN GONG", "Arne Kastner"), then the subject's firm, else "" (nothing gets added).
+ */
+export function firmOf(r: AppEmailRead, e: Pick<AppEmail, "from" | "subject">, myName = "", tracked: (n: string) => boolean = () => false): string {
+  const c = clean(r.company);
+  if (c && c.toLowerCase() !== clean(myName).toLowerCase() && !looksLikePerson(c, tracked)) return c;
+  const subj = subjectFirm(e.subject);
+  return subj && !looksLikePerson(subj, tracked) ? subj : "";
+}
+
+/** Scan-made jobs (no link) named after a person: refile under the firm in their emails' subjects. */
+export function repairPersonJobs(jobs: JobApplication[], me: string): JobApplication[] {
+  let out = jobs;
+  for (const bad of jobs.filter((j) => !j.url && j.emails?.length)) {
+    const firm = firmOf({ id: "", kind: "other", company: bad.company, role: "" }, { from: "", subject: bad.emails![0].subject }, me);
+    if (!firm || canonBank(firm) === canonBank(bad.company)) continue;
+    const home = out.find((j) => j.id !== bad.id && canonBank(j.company) === canonBank(firm));
+    out = home
+      ? out
+          .filter((j) => j.id !== bad.id)
+          .map((j) => (j.id === home.id ? { ...j, emails: [...(j.emails ?? []), ...bad.emails!.filter((x) => !(j.emails ?? []).some((y) => y.id === x.id))].slice(-20) } : j))
+      : out.map((j) => (j.id === bad.id ? { ...j, company: firm } : j));
+  }
+  return out;
 }
 
 /** The rules-only read of an email (no AI). */

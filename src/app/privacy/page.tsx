@@ -40,6 +40,12 @@ export default function PrivacyPage() {
         it into your account (we offer a full backup download first) and click <b>Remove this browser&apos;s old copy</b>. Signed out, you see a demo
         with made-up data; nothing you do there is saved.
       </p>
+      <p className="mt-3">
+        <b>Sign-up limit and waitlist.</b> {SITE.name} takes a limited number of accounts. When it&apos;s full, signing in with a new Google account
+        saves your Google email, name and the date on a waitlist instead of making an account, so we can let you in later. Ask us to remove you any
+        time. <b>Admins</b> (the people who run {SITE.name}) can see each account&apos;s name, email, sign-up and last sign-in dates, whether Google is
+        connected, and how many AI calls and tokens it used. They can&apos;t see your contacts, emails, notes or files.
+      </p>
 
       <H2>2. What our server uses while your dashboard is closed</H2>
       <p>

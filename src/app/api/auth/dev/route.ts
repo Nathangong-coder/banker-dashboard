@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { errorResponse } from "@/lib/server/http";
 import { createSession, saveUser, loadUser, type User } from "@/lib/server/users";
+import { admit } from "@/lib/server/admin";
 
 const Body = z.object({ email: z.string().email(), name: z.string().max(80).optional() });
 
@@ -16,7 +17,13 @@ export async function POST(req: Request) {
     const b = Body.parse(await req.json());
     const id = `dev:${b.email.toLowerCase()}`;
     const now = new Date().toISOString();
-    const u: User = (await loadUser(id)) ?? { id, email: b.email.toLowerCase(), name: b.name, createdAt: now };
+    const had = await loadUser(id);
+    // The same sign-up cap as Google sign-in (so the waitlist can be tested locally).
+    if (!had) {
+      const ok = await admit({ email: b.email, name: b.name });
+      if (!ok.ok) return Response.json({ waitlist: ok.position }, { status: 403 });
+    }
+    const u: User = had ?? { id, email: b.email.toLowerCase(), name: b.name, createdAt: now };
     await saveUser({ ...u, lastSignInAt: now });
     return Response.json({ ok: true }, { headers: { "Set-Cookie": await createSession(req, id) } });
   } catch (e) {

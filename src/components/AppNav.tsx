@@ -2,7 +2,7 @@
 
 import Link from "@/components/Link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Compass, LogOut, Menu as MenuIcon, Moon, Sparkles, Sun, UserRound, X } from "lucide-react";
+import { Compass, LogOut, Menu as MenuIcon, Moon, ShieldCheck, Sparkles, Sun, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/util";
 import { EMAIL_PAGES, NAV, PROFILE_PAGES, TRACKING_PAGES, categoryOf, isActive, type NavPage } from "./navData";
 
@@ -135,6 +135,12 @@ export function ProfileMenu({ path }: { path: string }) {
             <Compass className="size-4 text-muted" />
             Take the tour
           </button>
+          {user?.role && !signedOut && (
+            <Link role="menuitem" href="/admin" onClick={() => setOpen(false)} className={cn("flex items-center gap-2.5 px-3 py-2 text-[13px] hover:bg-hover", isActive("/admin", path) && "font-semibold")}>
+              <ShieldCheck className="size-4 text-muted" />
+              Admin
+            </Link>
+          )}
           <div className="border-t border-line px-3 pt-2 pb-0.5 text-[12px] text-muted">Tracking</div>
           {TRACKING_PAGES.map((p) => (
             <Link key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={cn("flex items-center gap-2.5 py-1.5 pr-3 pl-5 text-[13px] hover:bg-hover", isActive(p.href, path) && "font-semibold")}>

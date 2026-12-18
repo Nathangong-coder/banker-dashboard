@@ -29,6 +29,7 @@ import { Logo } from "./Logo";
 import { Tour, startTour, tourFromUrl } from "./Tour";
 import { HelpButton, SetupNudge } from "./HelpMenu";
 import { ExtensionUpdateBar } from "./ExtensionUpdateBar";
+import { AnnouncementBar } from "./AnnouncementBar";
 import { useBoot } from "./useBoot";
 import { ContactEditorHost } from "./EditContact";
 import { EmailFinderHost } from "./FindEmail";
@@ -40,9 +41,9 @@ import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadg
 setSignatureLogoSource(savedSignatureLogo);
 
 /** Pages that render without waiting for the local store (no personal data on them). */
-const PUBLIC_PATHS = ["/privacy", "/terms", "/capture", "/agent-practice", "/welcome", "/extension", "/extension/privacy", "/extension/support"];
+const PUBLIC_PATHS = ["/privacy", "/terms", "/capture", "/agent-practice", "/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist"];
 /** Pages with their own chrome (the landing page): no app header or sidebar. */
-const BARE_PATHS = ["/welcome", "/extension", "/extension/privacy", "/extension/support"];
+const BARE_PATHS = ["/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist"];
 
 /**
  * Edits made in Excel while the dashboard is open (Referral? ticked, a status changed) are read back when you come
@@ -456,6 +457,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {!isPublic && <CategoryBar path={path} badge={badge} />}
       {booted && !isPublic && mode === "demo" && <DemoBar />}
       {booted && !isPublic && mode === "legacy" && <LegacyBar />}
+      {ready && !isPublic && mode === "account" && <AnnouncementBar />}
       {ready && !isPublic && mode !== "demo" && <ExtensionUpdateBar />}
 
       <div className="flex min-h-0 flex-1">
@@ -494,7 +496,7 @@ export function Shell({ children }: { children: ReactNode }) {
  * needs onboarding; "make it required, not a skip for now"). Anyone with contacts or a workbook never sees it.
  * Settings and the pages its steps link to stay reachable (keys, Google's return).
  */
-const SETUP_OK = ["/start", "/settings", "/extension", "/privacy", "/terms"];
+const SETUP_OK = ["/start", "/settings", "/extension", "/privacy", "/terms", "/admin"];
 function useFirstRunSetup(on: boolean, path: string) {
   const router = useRouter();
   const done = useStore((s) => !!s.settings.onboarding?.doneAt);
