@@ -13,6 +13,7 @@
 import type { Contact, Experiment, Settings } from "./types";
 import { canonBank } from "./banks";
 import { hookFor } from "./hooks";
+import { fieldForPerson, sectorsOf } from "./sectors";
 import { currentTitle } from "./titles";
 
 /* ---------------- affinity (your own rules: Settings → Outreach rules) ---------------- */
@@ -449,6 +450,8 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
   const p = s.profile;
   const my = { school: p.school || "my school", nick: p.schoolNickname || `${p.school || "school"} student`, home: p.hometown || "my hometown" };
   const bank = emailBankName(c);
+  // The field you're recruiting for at their firm (owner, 2026-12-17): "private equity" at Blackstone for a PE recruiter.
+  const field = fieldForPerson(c.bank, sectorsOf(s.recruiting));
   const own = (k?: SchoolGroup) => k === "school" || k === "grad";
 
   // E3: tailored only with a verified path fact (a captured profile); otherwise it's the template wording, untagged.
@@ -498,8 +501,8 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
   } else if (senior) {
     // VP / Director / approved exception: the seniority line folds into the hook, humble and bare-bones.
     hook = tailored
-      ? `I know you are extremely busy as a {{position}}, but your path from ${PATH} really stood out to me and made me feel that you would have differentiated insights into building a career in investment banking.`
-      : `I know you are extremely busy as a {{position}}, but I felt that you would have differentiated insights into building a career in investment banking.`;
+      ? `I know you are extremely busy as a {{position}}, but your path from ${PATH} really stood out to me and made me feel that you would have differentiated insights into building a career in ${field}.`
+      : `I know you are extremely busy as a {{position}}, but I felt that you would have differentiated insights into building a career in ${field}.`;
     subject =
       a.kind === "hometown"
         ? homeSubject
@@ -528,7 +531,7 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
     const shared = own(a.school) ? `Fellow ${word} ${my.nick}` : a.school === "system" ? `Fellow ${word} ${system.label} Student` : a.school === "city" ? `Fellow ${word} ${city.label} Student` : "";
     subject = shared ? `${shared} Seeking to Connect` : `${word} Student Seeking to Connect`;
   } else if (a.kind === "standard") {
-    hook = tailored ? `Your path from ${PATH} stood out to me, and I wanted to reach out to learn more.` : `I wanted to reach out to you because I'm interested in learning more about investment banking at ${bank}.`;
+    hook = tailored ? `Your path from ${PATH} stood out to me, and I wanted to reach out to learn more.` : `I wanted to reach out to you because I'm interested in learning more about ${field} at ${bank}.`;
     subject = standardSubject;
   } else {
     hook = journeyA

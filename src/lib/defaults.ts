@@ -91,7 +91,7 @@ export const CONCISE_BASE: EmailBase = {
   id: "base_concise",
   name: "Concise (15-min ask)",
   opener: "",
-  intro: "I'm {{my_name}}, a {{my_major}} student at {{my_school}} recruiting for investment banking. {{my_pitch}}",
+  intro: "I'm {{my_name}}, a {{my_major}} student at {{my_school}} recruiting for {{field}}. {{my_pitch}}",
   ask: "Would you have 15 minutes for a quick call in the next week or two? I'd love to hear how you got to {{bank}} and what your work looks like day to day. I'm happy to work around your schedule, and I've attached my resume for context.",
   close: `Thank you for your time!
 
@@ -109,7 +109,7 @@ export const THREE_PARAGRAPH_BASE: EmailBase = {
   id: "base_3p",
   name: "3 paragraphs (10/1)",
   opener: "I hope this email finds you well!",
-  intro: "My name is {{my_name}}, I'm a {{my_major}} student at {{my_school}} interested in investment banking. {{my_pitch}}",
+  intro: "My name is {{my_name}}, I'm a {{my_major}} student at {{my_school}} interested in {{field}}. {{my_pitch}}",
   ask: "{{outreach_ask}}",
   close: `{{outreach_close}}
 
@@ -225,7 +225,7 @@ export const DEFAULT_TEMPLATES: Template[] = [
     subject: "{{my_school}} Student Seeking to Connect",
     body: `Hi {{first_name}},
 
-{{base_opener}} My name is {{my_name}}, I'm a student at {{my_school}} majoring in {{my_major}}, and I wanted to reach out to you because I'm interested in learning more about investment banking at {{bank}}.
+{{base_opener}} My name is {{my_name}}, I'm a student at {{my_school}} majoring in {{my_major}}, and I wanted to reach out to you because I'm interested in learning more about {{field}} at {{bank}}.
 
 {{base_ask}}
 
@@ -240,9 +240,9 @@ export const DEFAULT_TEMPLATES: Template[] = [
     subject: "{{my_school}} Student Seeking to Connect",
     body: `Hi {{first_name}},
 
-{{base_opener}} My name is {{my_name}}, I'm a student at {{my_school}} majoring in {{my_major}}, and I wanted to reach out to you because I'm interested in learning more about investment banking at {{bank}}.
+{{base_opener}} My name is {{my_name}}, I'm a student at {{my_school}} majoring in {{my_major}}, and I wanted to reach out to you because I'm interested in learning more about {{field}} at {{bank}}.
 
-So far, I've spoken to a number of analysts and associates, but I wanted to reach out to you specifically, because given your position as a {{position}}, I felt that you would have a longer term view on the industry and differentiated insights into the merits of a long term career in investment banking.
+So far, I've spoken to a number of analysts and associates, but I wanted to reach out to you specifically, because given your position as a {{position}}, I felt that you would have a longer term view on the industry and differentiated insights into the merits of a long term career in {{field}}.
 
 {{base_ask}}
 
@@ -279,7 +279,7 @@ So far, I've spoken to a number of analysts and associates, but I wanted to reac
     subject: "{{my_club}} Student Seeking to Connect",
     body: `Hi {{first_name}},
 
-{{base_opener}} My name is {{my_name}}, I'm a {{my_school}} student and {{my_club}} member majoring in {{my_major}}, and I wanted to reach out to you because I'm interested in learning more about investment banking at {{bank}}.
+{{base_opener}} My name is {{my_name}}, I'm a {{my_school}} student and {{my_club}} member majoring in {{my_major}}, and I wanted to reach out to you because I'm interested in learning more about {{field}} at {{bank}}.
 
 Seeing as how you were a member of {{my_club}} when you were an undergrad, I wanted to reach out to you specifically to hear more about your journey and how you found yourself at {{bank}} after graduating from {{my_school}}.
 
@@ -317,7 +317,7 @@ Seeing as how you were a member of {{my_club}} when you were an undergrad, I wan
     attachResume: true,
     subject: "{{my_school}} Student Seeking to Connect",
     body: personal(
-      "Seeing as how you attended USC, I was hoping to learn more about what it was like coming from {{my_school_city}} to {{their_city}} to pursue a career in investment banking, and I wanted to reach out to you specifically to learn more about your experience given the close relationship between our schools.",
+      "Seeing as how you attended USC, I was hoping to learn more about what it was like coming from {{my_school_city}} to {{their_city}} to pursue a career in {{field}}, and I wanted to reach out to you specifically to learn more about your experience given the close relationship between our schools.",
     ),
   },
   {

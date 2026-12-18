@@ -8,6 +8,7 @@ import { useStore } from "@/lib/store";
 import { callApi } from "@/lib/api";
 import { usableKeys } from "@/lib/keys";
 import { canonBank } from "@/lib/banks";
+import { jobTermsFor, sectorsOf } from "@/lib/sectors";
 import { boardOf, companyFor, freshJobs, handshakeJobsUrl, knownIds, mergeBoards, searchQueries, searchVariants, type Board, type FoundJob } from "@/lib/jobFinder";
 import { judge, rulesOf, sortReviewed, type Verdict } from "@/lib/jobReview";
 import { addReviewRule, reviewPending, summarize, trackedFrom } from "@/lib/jobReviewRun";
@@ -40,13 +41,19 @@ export function JobFinder() {
   const features = useExtension((s) => s.features);
   const liStatus = useFinderStatus();
   const gradDate = useStore((s) => s.apply.profile.gradDate);
-  const rules = useMemo(() => rulesOf(finder.rules, gradDate), [finder.rules, gradDate]);
+  const sectorList = useStore((s) => s.settings.recruiting?.sectors);
+  const rules = useMemo(() => rulesOf(finder.rules, gradDate, sectorList), [finder.rules, gradDate, sectorList]);
   const [list, setList] = useState<List>("review");
   const [rulesOpen, setRulesOpen] = useState(false);
   const [ask, setAsk] = useState<Parameters<typeof WhyModal>[0]["ask"]>(null);
   const [reviewing, setReviewing] = useState(false);
   // The first default ("summer analyst") is replaced by the broader one (owner, 2026-10-26); words you typed stay.
-  const [terms, setTerms] = useState(!finder.terms || finder.terms === "summer analyst" ? "finance summer internship" : finder.terms);
+  // Your sectors (setup): the role filter and the default words (owner, 2026-12-17: only what you recruit for).
+  const sectors = useStore((s) => s.settings.recruiting?.sectors);
+  const mySectors = useMemo(() => sectorsOf({ sectors }), [sectors]);
+  const [terms, setTerms] = useState(
+    !finder.terms || finder.terms === "summer analyst" ? (mySectors.every((x) => x === "ib") ? "finance summer internship" : jobTermsFor(mySectors)[0]) : finder.terms,
+  );
   const [years, setYears] = useState<number[]>(finder.years ?? [YEARS[0]]);
   const [location, setLocation] = useState(finder.location ?? "United States");
   const [busy, setBusy] = useState(false);
@@ -118,7 +125,7 @@ export function JobFinder() {
     try {
       const r = await callApi<{ jobs: Omit<FoundJob, "foundAt">[]; boards: Board[]; warnings: string[] }>(
         "/api/jobs/search",
-        { terms, years, usOnly, boards: boards.slice(-40), queries: hasSearch ? searchQueries(terms, years, banks.slice(0, 24)) : [] },
+        { terms, years, usOnly, sectors: mySectors, boards: boards.slice(-40), queries: hasSearch ? searchQueries(terms, years, banks.slice(0, 24), mySectors) : [] },
         settings,
       );
       const at = new Date().toISOString();
@@ -148,7 +155,7 @@ export function JobFinder() {
     try {
       const have = knownIds(finder.found, finder.dismissed, jobs, site);
       // Your words first, then finance-adjacent variations (each with the summer year), so runs find different jobs.
-      const qs = searchVariants(terms, years);
+      const qs = searchVariants(terms, years, new Date(), mySectors);
       const r =
         site === "linkedin"
           ? await sendCommand<{ max: number }>("linkedinJobs", { terms: qs[0], variants: qs, location, max: 30, watch, known: have })

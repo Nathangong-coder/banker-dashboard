@@ -25,6 +25,7 @@
     "check:scheduling": "tsx scripts/check-scheduling.mts",
     "check:selectors": "tsx scripts/check-selectors.mts",
     "check:night": "tsx scripts/check-night.mts",
+    "check:sectors": "tsx scripts/check-sectors.mts",
     "check:accuracy": "tsx scripts/check-accuracy.mts",
     "check:followups": "tsx scripts/check-followups.mts",
     "check:followtiming": "tsx scripts/check-followtiming.mts",

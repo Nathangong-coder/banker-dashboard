@@ -9,13 +9,13 @@ import { SITE } from "@/lib/site";
 import { aiReady, hasKey } from "@/lib/keys";
 import { AiVault, KeyVault } from "@/components/KeyVault";
 import { canonBank } from "@/lib/banks";
+import { SECTORS, SECTORS_RECOMMENDED_MAX, firmOffice, sectorGroups, sectorsOf, type SectorId } from "@/lib/sectors";
 import { uid, cn } from "@/lib/util";
 import {
   CYCLE_LABEL,
   MARKETS,
   MARKET_FIRMS,
   OFFICES,
-  ROLES,
   TEAMS,
   YEAR_LABEL,
   boardsFrom,
@@ -38,6 +38,7 @@ import {
   rulesFrom,
   sponsorshipOf,
   tasteFromSetup,
+  withSectors,
   withTopFirms,
   workAuthAnswers,
   type RecruitingCycle,
@@ -89,9 +90,17 @@ function initialAnswers(): SetupAnswers {
   };
 }
 
+/** Suggestions from each sector in turn (both sectors' top firms show, not only the first sector's 12). */
+function interleave(lists: string[][]): string[] {
+  const out: string[] = [];
+  for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i] && !out.includes(l[i])) out.push(l[i]);
+  return out;
+}
+
 /** A cycle's suggested firms: the tier picks, plus the IB banks of markets you can work in, minus non-sponsors if you need one. */
 function suggested(c: RecruitingCycle, rp: RecruitingProfile) {
-  const extra = marketsOf(rp).flatMap((m) => (MARKET_FIRMS[m] ?? []).filter((f) => f.tier !== "Private Equity" || c.roles.includes("Private equity")).map((f) => f.name));
+  const sectors = sectorsOf(rp);
+  const extra = sectors.includes("ib") ? marketsOf(rp).flatMap((m) => (MARKET_FIRMS[m] ?? []).filter((f) => f.tier !== "Private Equity" || sectors.includes("pe")).map((f) => f.name)) : [];
   return { ...c, firms: dropNoSponsor([...new Set([...c.firms, ...extra])], rp) };
 }
 
@@ -144,7 +153,7 @@ export default function StartPage() {
       const valid = r.cycles.filter((c) => opts.some((o) => o.summer === c.summer && o.kind === c.kind));
       if (valid.length) return { ...r, cycles: valid, focus: valid.some((c) => c.summer === r.focus) ? r.focus : valid[0].summer };
       const picks = opts.filter((o) => o.kind !== "freshman").slice(0, 2);
-      const cycles = (picks.length ? picks : opts.slice(0, 1)).map((o) => suggested(newCycle(o.summer, o.kind), { ...r, cycles: [] }));
+      const cycles = (picks.length ? picks : opts.slice(0, 1)).map((o) => suggested(newCycle(o.summer, o.kind, sectorsOf(r)), { ...r, cycles: [] }));
       return { ...r, cycles, focus: cycles[0]?.summer ?? 0 };
     });
 
@@ -158,7 +167,7 @@ export default function StartPage() {
     }
     if (step <= S.auth) ensureCycles();
     if (step === S.cycles && !rp.cycles.length) return toast.err("Pick at least one thing you're recruiting for.");
-    if (step === S.firms && !a.top?.length) return toast.err("Pick at least one bank for your top 10.");
+    if (step === S.firms && !a.top?.length) return toast.err("Pick at least one firm for your top 10.");
     setTab(0);
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
     window.scrollTo({ top: 0 });
@@ -232,12 +241,17 @@ export default function StartPage() {
         {step === S.cycles && <CyclesStep rp={rp} setRp={setRp} options={options} />}
         {step === S.firms && (
           <>
-            <p className="mb-3 text-[13px] text-muted">Your top {TASTE_MAX} banks, most wanted first, and the teams you&apos;re after at each. They lead every list and your notifications; every other bank stays on your lists too.</p>
+            <p className="mb-3 text-[13px] text-muted">
+              Your top {TASTE_MAX} {sectorsOf(rp).every((x) => x === "ib") ? "banks" : "firms"}, most wanted first, and the teams you&apos;re after at each. They lead every list and your notifications; every other firm stays on your lists too.
+            </p>
             <TopBanksEditor
               value={a.top ?? []}
               onChange={(top) => setA((x) => ({ ...x, top }))}
               defaultTeams={rp.cycles.find((c) => c.summer === rp.focus)?.teams ?? rp.cycles[0]?.teams ?? []}
-              suggestions={firmGroups(rp).flatMap((g) => g.firms.map((f) => f.name))}
+              suggestions={[
+                ...firmGroups(rp).filter((g) => g.recommended).flatMap((g) => g.firms.map((f) => f.name)),
+                ...interleave(sectorsOf(rp).map((id) => sectorGroups([id]).flatMap((g) => g.firms.map((f) => f.name)))),
+              ]}
             />
             <details className="mt-5 border-t border-line pt-3">
               <summary className="cursor-pointer text-[13px] font-semibold text-ink">Also keep an eye on… (by cycle, optional)</summary>
@@ -460,6 +474,8 @@ function CyclesStep({ rp, setRp, options }: { rp: RecruitingProfile; setRp: (f: 
   const has = (o: { summer: number; kind: string }) => rp.cycles.some((c) => c.summer === o.summer && c.kind === o.kind);
   return (
     <>
+      <SectorPicker rp={rp} setRp={setRp} />
+      <h3 className="mt-5 mb-1 text-[14px] font-semibold text-ink">Cycles</h3>
       <p className="mb-3 text-[13px] text-muted">
         Each cycle is its own process: its own firms, timeline and board on the Process page. Tick every one you&apos;re
         going for, then pick the one you&apos;re working on now.
@@ -479,7 +495,7 @@ function CyclesStep({ rp, setRp, options }: { rp: RecruitingProfile; setRp: (f: 
                   checked={on}
                   onChange={(e) =>
                     setRp((r) => {
-                      const cycles = e.target.checked ? [...r.cycles, suggested(newCycle(o.summer, o.kind), r)].sort((x, y) => x.summer - y.summer) : r.cycles.filter((x) => !(x.summer === o.summer && x.kind === o.kind));
+                      const cycles = e.target.checked ? [...r.cycles, suggested(newCycle(o.summer, o.kind, sectorsOf(r)), r)].sort((x, y) => x.summer - y.summer) : r.cycles.filter((x) => !(x.summer === o.summer && x.kind === o.kind));
                       return { ...r, cycles, focus: cycles.some((x) => x.summer === r.focus) ? r.focus : (cycles[0]?.summer ?? 0) };
                     })
                   }
@@ -497,18 +513,59 @@ function CyclesStep({ rp, setRp, options }: { rp: RecruitingProfile; setRp: (f: 
                   </label>
                 )}
               </label>
-              {on && c && (
-                <div className="mt-2 pl-7">
-                  <span className="mb-1 block text-[12px] text-muted">Roles</span>
-                  <Chips options={ROLES} value={c.roles} onChange={(roles) => setRp((r) => ({ ...r, cycles: r.cycles.map((x) => (x === c ? { ...x, roles } : x)) }))} />
-                </div>
-              )}
             </div>
           );
         })}
       </div>
       {rp.year === "sophomore" && <Note>Sophomores usually run two at once: sophomore programs now, and the junior summer analyst roles that open in January. Keep them both ticked.</Note>}
     </>
+  );
+}
+
+/**
+ * The sectors you recruit for (owner, 2026-12-17): cards in your order; more than two = an amber note (it spreads your
+ * networking thin). Changing them updates each cycle's suggested firms (`withSectors`).
+ */
+function SectorPicker({ rp, setRp }: { rp: RecruitingProfile; setRp: (f: (r: RecruitingProfile) => RecruitingProfile) => void }) {
+  const chosen = sectorsOf(rp);
+  const toggle = (id: SectorId) =>
+    setRp((r) => {
+      const now = sectorsOf(r);
+      const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+      return next.length ? withSectors(r, next) : r;
+    });
+  return (
+    <fieldset>
+      <legend className="mb-1 text-[14px] font-semibold text-ink">Sectors</legend>
+      <p className="mb-2 text-[13px] text-muted">
+        Pick up to {SECTORS_RECOMMENDED_MAX}. Your firm lists, job searches and people searches cover only these, and your emails name the field.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {SECTORS.map((s) => {
+          const on = chosen.includes(s.id);
+          const n = s.groups.reduce((k, g) => k + g.firms.length, 0);
+          return (
+            <label key={s.id} className={cn("flex cursor-pointer items-start gap-2.5 rounded border px-3 py-2.5", on ? "border-brass-strong bg-brass-soft/40" : "border-line hover:bg-subtle")}>
+              <input type="checkbox" className="mt-0.5 size-4 accent-brass-strong" checked={on} onChange={() => toggle(s.id)} disabled={on && chosen.length === 1} />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium text-ink">
+                  {s.label}
+                  {on && chosen.length > 1 && <span className="ml-1.5 text-[11.5px] font-normal text-muted">#{chosen.indexOf(s.id) + 1}</span>}
+                </span>
+                <span className="block text-[12px] text-muted">
+                  {s.blurb} · {n} firms
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {chosen.length > SECTORS_RECOMMENDED_MAX && (
+        <Note tone="amber">
+          {chosen.length} sectors spread your networking thin: each needs its own stories, contacts and timeline. Most people do best with {SECTORS_RECOMMENDED_MAX}.
+        </Note>
+      )}
+    </fieldset>
   );
 }
 
@@ -570,7 +627,7 @@ function FirmsStep({ rp, tab, setTab, setCycle, setRp }: { rp: RecruitingProfile
                     <input type="checkbox" className="size-4 accent-brass-strong" checked={picked.has(canonBank(f.name))} onChange={(e) => toggle(f.name, e.target.checked)} />
                     <span className={cn("min-w-0 flex-1 truncate", warn ? "text-muted" : "text-ink")}>
                       {f.name}
-                      {f.tier === "Private Equity" && <span className="ml-1 text-[11.5px] text-muted">PE</span>}
+                      {firmOffice(f.name) && <span className="ml-1 text-[11.5px] text-muted">{firmOffice(f.name)}</span>}
                     </span>
                     {rp.workAuth === "sponsor" && (
                       <SponsorToggle firm={f.name} value={sp.value} yours={sp.yours} onChange={(v) => setRp((r) => ({ ...r, sponsorship: { ...r.sponsorship, [canonBank(f.name)]: v } }))} />

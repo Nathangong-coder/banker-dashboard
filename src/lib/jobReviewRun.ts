@@ -17,8 +17,8 @@ import { toast } from "@/components/ui";
 const BATCH = 6;
 
 export function currentRules(): ReviewRules {
-  const a = useStore.getState().apply;
-  return rulesOf(a.finder.rules, a.profile.gradDate);
+  const { apply: a, settings } = useStore.getState();
+  return rulesOf(a.finder.rules, a.profile.gradDate, settings.recruiting?.sectors);
 }
 
 type Wire = Omit<JobReview, "at" | "version"> & { key: string };
@@ -150,7 +150,7 @@ export function addReviewRule(text: string) {
   const t = text.trim().replace(/\s+/g, " ").slice(0, 300);
   if (!t) return;
   useStore.getState().setApply((a) => {
-    const rules = rulesOf(a.finder.rules, a.profile.gradDate);
+    const rules = rulesOf(a.finder.rules, a.profile.gradDate, useStore.getState().settings.recruiting?.sectors);
     return {
       ...a,
       finder: {

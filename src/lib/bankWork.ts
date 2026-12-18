@@ -8,6 +8,7 @@ import { deskStatus, locationMatches, nextUpByDesk, teamMatches } from "./desks"
 import { officeInfo, officeTeam } from "./offices";
 import { teamOf } from "./locationTeam";
 import { DAY } from "./util";
+import { sectorPrestige } from "./sectors";
 
 /**
  * What's left to do at one bank (app/coverage), and how urgent the bank is. Pure: no store, no React.
@@ -204,7 +205,7 @@ export interface Urgency {
 
 export const URGENCY_WEIGHTS = { prestige: 25, applied: 25, gap: 30, todos: 20, timeline: 20 } as const;
 
-export const PRESTIGE: Record<string, number> = { "Bulge Bracket": 1, "Elite Boutique": 1, "Middle Market": 0.6, "Investment Bank": 0.5, "Private Equity": 0.6 };
+export const PRESTIGE: Record<string, number> = { "Bulge Bracket": 1, "Elite Boutique": 1, "Middle Market": 0.6, "Investment Bank": 0.5, "Private Equity": 0.6, "Venture Capital": 0.6, "Hedge Fund": 0.6, "Asset Management": 0.6, "Quant Trading": 0.6 };
 const CLOSED = /reject|declin|withdr|no longer|closed|denied|not selected/i;
 const OFFER = /offer|accept/i;
 const round1 = (x: number) => Math.round(x * 10) / 10;
@@ -218,7 +219,7 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
  * - Timeline, 20: only once a deadline is known (≤ 2 weeks full, ≤ 1 month 70%, ≤ 2 months 40%, later 15%, passed 0).
  */
 export function bankUrgency(
-  bank: { tier?: string; applied?: Application[] },
+  bank: { tier?: string; applied?: Application[]; name?: string },
   w: BankWork,
   opts: { stars?: number; timeline?: BankTimeline; now?: number } = {},
 ): Urgency {
@@ -226,7 +227,8 @@ export function bankUrgency(
   const now = opts.now ?? Date.now();
   const parts: UrgencyPart[] = [];
 
-  const prestige = opts.stars ? opts.stars / 5 : (PRESTIGE[bank.tier ?? ""] ?? 0.4);
+  // Outside banking, the tier list decides (mega funds above the lower middle market: `sectorPrestige`).
+  const prestige = opts.stars ? opts.stars / 5 : ((bank.name ? sectorPrestige(bank.name) : undefined) ?? PRESTIGE[bank.tier ?? ""] ?? 0.4);
   parts.push({
     id: "prestige",
     label: "Prestige",

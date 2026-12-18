@@ -1,3 +1,20 @@
+## Product vision: 7 steps (owner, 2026-12-17; summary in memory + CLAUDE.md)
+
+1. **Step 4, re-approach strategies (brainstorm together first).** Today Cold outreach only says "7+ days, email
+   again". Owner wants smart re-approach for a firm that isn't answering: campaigns (3–4 people at a time), new
+   angles, other teams, timing. Bank coverage should show the best team per bank, and at first all teams flagged as
+   needing outreach.
+2. **Meeting detection: signal vs noise test.** Chats found from the calendar / thank-yous are often wrong. Build a
+   labelled test set (real events marked chat / not chat) and measure the rules + AI filter before trusting them.
+3. **Smart replies** (step 3): auto-draft replies to bankers. Not trusted yet; build with review, never auto-send.
+4. **Interview prep / post-chat subtab** (step 7): decide whether post-coffee-chat needs its own page.
+5. **Tech recruiting** (after the sectors work): needs its own flow, integrated with the leading models through MCP
+   (people bulk-apply to tech roles); not just another firm list.
+6. **Background role search (cron).** A scheduled job that keeps searching for new relevant roles for your sectors
+   (most useful for PE / VC, where postings are rare), with a text when one appears. Uses Vercel Schedules / QStash.
+7. **Interview rounds input** (step 5): type first / second round dates directly (probably on Process), alongside the
+   automatic Gmail scan; the coordinator re-prioritizes outreach from them.
+
 ## Tailored first emails from their LinkedIn (owner, 2026-12-04: "a gpt feature where you can custom-tailor emails a bit more … looks at their linkedin, pulls out some interesting things, and asks them about it")
 
 Today the AI writes only the career-path hook ("your path from X to Y"), and only when `contact.profile` holds their

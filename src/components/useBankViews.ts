@@ -123,7 +123,7 @@ export function useBankViews(scoped: boolean, cycleYear?: number): { views: Bank
         .sort()[0];
       // Only this cycle's summer analyst applications count (an insight program isn't one).
       const applied = (r.applied ?? []).filter((a) => appRowForCycle(a.program, cyc.cycle, cyc.target));
-      const u = bankUrgency({ tier: r.tier, applied }, w, { stars: ratings[r.key]?.stars, timeline: deadline ? { deadline } : undefined, now });
+      const u = bankUrgency({ tier: r.tier, applied, name: r.name }, w, { stars: ratings[r.key]?.stars, timeline: deadline ? { deadline } : undefined, now });
       const offices = officesFor(r.name, r.desks, DESK_PRESETS, r.specialty?.teams);
       const deskBase = offices.map((o) => ({ office: o.office, team: o.team }));
       const desks = targetDesks(deskBase, coverage.deskPick?.[r.key], coverage.deskFocus, inTaste(taste, r.key) ? { teams: tasteTeams(taste, r.key), offices: tasteOffices(taste, r.key) } : undefined);

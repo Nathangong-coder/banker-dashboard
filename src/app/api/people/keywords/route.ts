@@ -32,8 +32,8 @@ export async function POST(req: Request) {
         model,
         output: Output.object({ schema: Out }),
         system:
-          "You help a college student search LinkedIn for investment bankers to network with. You only suggest search keywords. " +
-          "Prefer the way bankers write their own headlines. Never suggest a person's name.",
+          "You help a college student search LinkedIn for people at a firm (a bank, fund or trading firm) to network with. You only suggest search keywords. " +
+          "Prefer the way people at that kind of firm write their own headlines. Never suggest a person's name.",
         prompt: keywordPrompt(b),
       }),
     );

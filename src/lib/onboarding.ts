@@ -3,6 +3,7 @@ import type { DeskTarget } from "./desks";
 import type { OutreachRules } from "./outreach";
 import type { EmailHook, Settings } from "./types";
 import { TASTE_MAX, type Taste } from "./taste";
+import { SECTOR_TARGETS, defaultFirmsFor, sectorById, sectorFirmKeys, sectorGroups, sectorsOf, type SectorId } from "./sectors";
 
 /**
  * Guided setup (owner, 2026-11-30: "I want to send this to a friend & he will need hella onboarding"): your year,
@@ -13,7 +14,7 @@ import { TASTE_MAX, type Taste } from "./taste";
  */
 
 /** The guided setup's steps (app/start). Most of the setup is bundled here; each section's tour does the rest. */
-export const SETUP_STEPS = ["You", "Resume & LinkedIn", "Work authorization", "What you're recruiting for", "Top 10 banks", "Offices & timeline", "Your story", "Connect"] as const;
+export const SETUP_STEPS = ["You", "Resume & LinkedIn", "Work authorization", "What you're recruiting for", "Top 10 firms", "Offices & timeline", "Your story", "Connect"] as const;
 
 export type SchoolYear = "freshman" | "sophomore" | "junior" | "senior" | "masters";
 export type CycleKind = "freshman" | "sophomore" | "junior" | "fulltime";
@@ -48,6 +49,11 @@ export interface RecruitingProfile {
   alsoWork: string[];
   /** Your own word on a firm (canonBank key → sponsors or not); beats the built-in list. */
   sponsorship?: Record<string, "yes" | "no">;
+  /**
+   * The sectors you recruit for, in order (owner, 2026-12-17; ≤ 2 recommended): which firm lists setup offers, and what
+   * job and people searches look for. Undefined = investment banking (accounts from before this).
+   */
+  sectors?: SectorId[];
 }
 
 export const YEAR_LABEL: Record<SchoolYear, string> = {
@@ -150,18 +156,39 @@ export function phaseOf(c: Pick<RecruitingCycle, "timeline" | "summer" | "kind">
   return { phase, next: next ? { label: PHASE_LABEL[next[0]], month: next[1]! } : undefined };
 }
 
-/** A new cycle with sensible picks: junior = bulge bracket + elite boutiques, sophomore / freshman = bulge bracket. */
-export function newCycle(summer: number, kind: CycleKind): RecruitingCycle {
-  const tiers = kind === "junior" || kind === "fulltime" ? ["Bulge Bracket", "Elite Boutique"] : ["Bulge Bracket"];
+/**
+ * A new cycle with sensible picks for your sectors: IB junior = bulge bracket + elite boutiques, sophomore / freshman =
+ * bulge bracket; other sectors = their first tier (mega funds, tier 1 VCs…). Roles = your sectors' names.
+ */
+export function newCycle(summer: number, kind: CycleKind, sectors: SectorId[] = ["ib"]): RecruitingCycle {
   return {
     summer,
     kind,
-    roles: ["Investment banking"],
+    roles: sectors.map((id) => sectorById(id).label),
     offices: ["NY"],
     teams: ["Generalist"],
-    firms: STARTER_TARGETS.filter((t) => tiers.includes(t.tier ?? "")).map((t) => t.name),
+    firms: defaultFirmsFor(kind, sectors),
     timeline: defaultTimeline(kind, summer),
   };
+}
+
+/**
+ * Changing your sectors: each cycle gains the new sectors' suggested firms and loses the built-in firms of the ones
+ * you dropped (firms you typed or picked from another list stay). Roles follow.
+ */
+export function withSectors(rp: RecruitingProfile, sectors: SectorId[]): RecruitingProfile {
+  const before = sectorsOf(rp);
+  const added = sectors.filter((s) => !before.includes(s));
+  const dropped = before.filter((s) => !sectors.includes(s));
+  const gone = new Set(dropped.flatMap((id) => [...sectorFirmKeys(id)]));
+  // A firm in a sector you keep stays even if a dropped sector also lists it.
+  for (const id of sectors) for (const k of sectorFirmKeys(id)) gone.delete(k);
+  const cycles = rp.cycles.map((c) => ({
+    ...c,
+    roles: sectors.map((id) => sectorById(id).label),
+    firms: [...new Set([...c.firms.filter((f) => !gone.has(canonBank(f))), ...defaultFirmsFor(c.kind, added)])],
+  }));
+  return { ...rp, sectors, cycles };
 }
 
 // ── Firms ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -203,12 +230,19 @@ export function marketsOf(rp: Pick<RecruitingProfile, "alsoWork" | "homeCountry"
   return [...new Set([...rp.alsoWork, ...fromHome])].filter((m) => MARKET_FIRMS[m]);
 }
 
-/** The firm picker's groups for one cycle: the US tiers, then each market you can work in (marked recommended). */
-export function firmGroups(rp: Pick<RecruitingProfile, "alsoWork" | "homeCountry" | "workAuth">): { title: string; recommended?: boolean; firms: TargetBank[] }[] {
-  const tiers = ["Bulge Bracket", "Elite Boutique", "Middle Market"];
-  const groups: { title: string; recommended?: boolean; firms: TargetBank[] }[] = tiers.map((t) => ({ title: t, firms: STARTER_TARGETS.filter((x) => x.tier === t) }));
-  for (const m of marketsOf(rp).reverse())
-    groups.unshift({ title: `${m} (you can work there)`, recommended: true, firms: MARKET_FIRMS[m] });
+/**
+ * The firm picker's groups: each of your sectors' tiers (IB: BB / EB / MM; PE: mega funds … lower middle market; VC: tier
+ * 1, tier 2, seed, local funds for your offices…), then each market you can work in (marked recommended; their PE firms
+ * only when you recruit for PE).
+ */
+export function firmGroups(rp: Pick<RecruitingProfile, "alsoWork" | "homeCountry" | "workAuth" | "sectors"> & { cycles?: RecruitingCycle[] }): { title: string; recommended?: boolean; firms: TargetBank[] }[] {
+  const sectors = sectorsOf(rp);
+  const offices = [...new Set((rp.cycles ?? []).flatMap((c) => c.offices))];
+  const groups: { title: string; recommended?: boolean; firms: TargetBank[] }[] = sectorGroups(sectors, offices).map((g) => ({ title: g.title, firms: g.firms }));
+  for (const m of marketsOf(rp).reverse()) {
+    const firms = MARKET_FIRMS[m].filter((f) => f.tier !== "Private Equity" || sectors.includes("pe"));
+    if (sectors.includes("ib") || firms.some((f) => f.tier === "Private Equity")) groups.unshift({ title: `${m} (you can work there)`, recommended: true, firms });
+  }
   return groups;
 }
 
@@ -306,7 +340,7 @@ export function boardsFrom(cycles: RecruitingCycle[]): Record<string, number | "
 /** Firms to add to your list (any not already known: workbook targets / added / the starter list). */
 export function firmsToAdd(cycles: RecruitingCycle[], known: TargetBank[]): TargetBank[] {
   const have = new Set(known.map((t) => canonBank(t.name)));
-  const tierOf = new Map([...STARTER_TARGETS, ...Object.values(MARKET_FIRMS).flat()].map((t) => [canonBank(t.name), t.tier]));
+  const tierOf = new Map([...STARTER_TARGETS, ...SECTOR_TARGETS, ...Object.values(MARKET_FIRMS).flat()].map((t) => [canonBank(t.name), t.tier]));
   const out: TargetBank[] = [];
   for (const f of cycles.flatMap((c) => c.firms)) {
     const k = canonBank(f);

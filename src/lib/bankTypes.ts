@@ -5,8 +5,10 @@
  * knows, is "Other firms". Pure.
  */
 import { STARTER_TARGETS, canonBank, normalizeTier } from "./banks";
+import { SECTOR_TARGETS } from "./sectors";
 
-export const BANK_TYPES = ["Bulge Bracket", "Elite Boutique", "Middle Market", "Investment Bank", "Private Equity", "Other firms"] as const;
+// Sectors beyond banking (owner, 2026-12-17) get their own lanes / groups: VC, hedge funds, asset management, quant.
+export const BANK_TYPES = ["Bulge Bracket", "Elite Boutique", "Middle Market", "Investment Bank", "Private Equity", "Venture Capital", "Hedge Fund", "Asset Management", "Quant Trading", "Other firms"] as const;
 export type BankType = (typeof BANK_TYPES)[number];
 
 /** Short names for tight places (lane chips). */
@@ -16,17 +18,20 @@ export const BANK_TYPE_SHORT: Record<BankType, string> = {
   "Middle Market": "MM",
   "Investment Bank": "IB",
   "Private Equity": "PE",
+  "Venture Capital": "VC",
+  "Hedge Fund": "HF",
+  "Asset Management": "AM",
+  "Quant Trading": "Quant",
   "Other firms": "Other",
 };
 
-const STARTER = new Map(STARTER_TARGETS.map((t) => [canonBank(t.name), t.tier]));
+const STARTER = new Map([...STARTER_TARGETS, ...SECTOR_TARGETS].map((t) => [canonBank(t.name), t.tier]));
 
 export function bankTypeOf(row: { key: string; tier?: string }, coverage: { tierOf?: Record<string, string>; firmKind?: Record<string, "bank" | "other"> }): BankType {
   const kind = coverage.firmKind?.[row.key];
   if (kind === "other") return "Other firms";
   const tier = normalizeTier(coverage.tierOf?.[row.key] || row.tier || STARTER.get(row.key));
   if (tier && (BANK_TYPES as readonly string[]).includes(tier) && tier !== "Other firms") return tier as BankType;
-  if (tier === "Venture Capital") return "Private Equity";
   return kind === "bank" || tier ? "Investment Bank" : "Other firms";
 }
 

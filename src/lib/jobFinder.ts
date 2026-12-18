@@ -11,6 +11,7 @@
  *   3. LinkedIn Jobs, read by the extension in your own browser (opt-in, test build only; see extension/README.md).
  */
 import { canonBank } from "./banks";
+import { ROLE_WORDS, jobTermsFor, type SectorId } from "./sectors";
 import type { JobReview } from "./jobReview";
 
 export type JobSource = "workday" | "greenhouse" | "lever" | "search" | "linkedin" | "handshake";
@@ -128,6 +129,24 @@ export function isBankingRole(title: string, snippet = ""): boolean {
   return BANKING.test(snippet.toLowerCase());
 }
 
+/**
+ * A posting for one of your sectors (owner, 2026-12-17: only what you recruit for). Investment banking keeps its own
+ * rule; other sectors take their role words ("private equity", "venture", "quantitative trading", "investment
+ * analyst"…), drop named other divisions (software, HR, operations…), and keep a bare "Summer Analyst" / "Intern" (a
+ * fund's main program says just that).
+ */
+export function isTargetRole(title: string, snippet = "", sectors: SectorId[] = ["ib"]): boolean {
+  const t = title.toLowerCase();
+  if (sectors.some((id) => id !== "ib" && ROLE_WORDS[id].test(t))) return true;
+  if (sectors.includes("ib") && isBankingRole(title, snippet)) return true;
+  if (sectors.every((id) => id === "ib")) return false;
+  const OTHER = /\b(software|engineer(ing)?|infrastructure|data scien\w*|cyber|wealth|private bank(ing)?|operations|compliance|audit|legal|human resources|recruiting|marketing|retail|branch|teller|nurse|facilities|it support)\b/;
+  if (OTHER.test(t) && !(sectors.includes("quant") && /\bquant/.test(t))) return false;
+  if (/\b(summer (analyst|associate)|intern(ship)?|investment program)\b/.test(t)) return true;
+  const snip = snippet.toLowerCase();
+  return sectors.some((id) => ROLE_WORDS[id].test(snip));
+}
+
 const US_STATES =
   "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|district of columbia";
 const US_CITIES = "new york|nyc|san francisco|menlo park|palo alto|los angeles|chicago|houston|dallas|boston|charlotte|atlanta|seattle|miami|denver|austin|philadelphia|minneapolis|nashville|richmond|baltimore|st\\.? louis|cleveland|salt lake";
@@ -145,8 +164,8 @@ export function inUS(location?: string): boolean {
 const QUERY_SITES = ["myworkdayjobs.com", "boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co"];
 
 /** Google queries (≤ 30 words: Google cuts at 32) over the application systems banks use. */
-export function searchQueries(terms: string, years: number[], banks: string[] = []): string[] {
-  const words = terms.trim() || "summer analyst investment banking";
+export function searchQueries(terms: string, years: number[], banks: string[] = [], sectors: SectorId[] = ["ib"]): string[] {
+  const words = terms.trim() || (sectors.every((id) => id === "ib") ? "summer analyst investment banking" : jobTermsFor(sectors)[0]);
   const yearPart = years.length ? `(${years.map((y) => `"${y}"`).join(" OR ")})` : "";
   const sites = `(${QUERY_SITES.map((s) => `site:${s}`).join(" OR ")})`;
   const base = [`${sites} "${words.replace(/"/g, "")}" ${yearPart}`.trim()];
@@ -245,10 +264,12 @@ export function knownIds(found: FoundJob[], dismissed: string[], tracked: Tracke
  * your words first, then finance-adjacent variations, the summer year on each, rotated by day so runs differ.
  */
 export const SEARCH_VARIANTS = ["finance summer internship", "summer analyst", "investment banking summer analyst", "private equity summer intern", "economics consulting summer analyst", "corporate finance intern"];
-export function searchVariants(terms: string, years: number[], day = new Date()): string[] {
+export function searchVariants(terms: string, years: number[], day = new Date(), sectors: SectorId[] = ["ib"]): string[] {
   const year = years.length ? ` ${years.join(" ")}` : "";
-  const mine = terms.trim() || SEARCH_VARIANTS[0];
-  const rest = SEARCH_VARIANTS.filter((v) => v.toLowerCase() !== mine.toLowerCase());
+  // Your sectors' own terms replace the banking-flavored list when you recruit for something else.
+  const pool = sectors.every((id) => id === "ib") ? SEARCH_VARIANTS : [...jobTermsFor(sectors), "finance summer internship"];
+  const mine = terms.trim() || pool[0];
+  const rest = pool.filter((v) => v.toLowerCase() !== mine.toLowerCase());
   const shift = Math.floor(day.getTime() / 86_400_000) % rest.length;
   return [mine, ...rest.slice(shift), ...rest.slice(0, shift)].slice(0, 4).map((v) => `${v}${year}`);
 }

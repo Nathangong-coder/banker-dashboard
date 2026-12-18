@@ -42,6 +42,8 @@ const ALIASES: Record<string, string> = {
   "evercore isi": "evercore",
   "wells fargo securities": "wells fargo",
   "deutsche": "deutsche bank",
+  // "Securities" is a stop word, and Citadel (the hedge fund) is another employer than the market maker.
+  "citadel securities": "citadel securities",
   "db": "deutsche bank",
 };
 
@@ -123,6 +125,7 @@ export function normalizeTier(raw?: string): string | undefined {
   if (/venture|\bvc\b/.test(t)) return "Venture Capital";
   if (/hedge/.test(t)) return "Hedge Fund";
   if (/asset/.test(t)) return "Asset Management";
+  if (/quant|prop(rietary)? trading|market mak/.test(t)) return "Quant Trading";
   if (/trading/.test(t)) return "Trading";
   return raw.replace(/\s+/g, " ").trim();
 }

@@ -3,12 +3,14 @@ import { ORIGINAL_BASE } from "./defaults";
 import { hookFor } from "./hooks";
 import { teamOf } from "./locationTeam";
 import { composeOutreach, emailBankName } from "./outreach";
+import { fieldForPerson, sectorsOf } from "./sectors";
 
 export const PLACEHOLDERS: { key: string; desc: string }[] = [
   { key: "first_name", desc: "Contact first name" },
   { key: "last_name", desc: "Contact last name" },
   { key: "full_name", desc: "Contact full name" },
   { key: "bank", desc: "Contact's bank" },
+  { key: "field", desc: "The field you're recruiting for at their firm (investment banking, private equity, venture capital…)" },
   { key: "position", desc: "Contact's title" },
   { key: "team", desc: "Contact's team (e.g. Tech), else their location" },
   { key: "their_school", desc: "Contact's school (if known)" },
@@ -62,6 +64,7 @@ function values(c: Contact, s: Settings): Record<string, string> {
     last_name: c.lastName,
     full_name: c.name,
     bank: emailBankName(c),
+    field: fieldForPerson(c.bank, sectorsOf(s.recruiting)),
     position: emailTitle(c.position),
     team: teamOf(c) || c.location,
     their_school: c.school ?? "",

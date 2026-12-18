@@ -4,6 +4,7 @@ import { canonBank } from "./banks";
 import { abroad, detectRegion, usStateIn } from "./region";
 import { currentTitle } from "./titles";
 import { locationMatches } from "./desks";
+import { fieldFor, sectorById, sectorOfFirm, type SectorId } from "./sectors";
 
 /**
  * Finding people on LinkedIn from the extension (owner, 2026-11-27: "find relevant people at each firm based on the
@@ -79,7 +80,7 @@ export function peopleQueries(bank: string, office: { office: string; team: stri
     .filter((h) => h.on)
     .map((h) => {
       const school = h.keywords && hookField(h) === "school" ? h.keywords.trim() : "";
-      const keywords = ["investment banking", city ? quote(city) : "", h.keywords && !school ? quote(h.keywords) : ""].filter(Boolean).join(" ");
+      const keywords = [fieldFor(bank), city ? quote(city) : "", h.keywords && !school ? quote(h.keywords) : ""].filter(Boolean).join(" ");
       const shown = [`company: ${bank.trim()}`, school && `school: ${school}`, keywords].filter(Boolean).join(" · ");
       return { hookId: h.id, label: h.label, keywords: shown, url: peopleSearchUrl(keywords, 1, { company: bank.trim(), school }) };
     });
@@ -278,47 +279,48 @@ const planned = (keywords: string, hookId: string, label: string, pages: number)
  * "investment banking Moelis"), one per level you picked, one per search hook that's on (your school…), then each
  * office's city as a plain keyword. No Company / School filters, no quotes.
  */
-export function bankSearchPlan(bank: string, offices: { office: string; team: string }[], hooks: SearchHook[], levels: Seniority[] = ["analyst", "associate"]): PlannedSearch[] {
+export function bankSearchPlan(bank: string, offices: { office: string; team: string }[], hooks: SearchHook[], levels: Seniority[] = ["analyst", "associate"], sector?: SectorId): PlannedSearch[] {
   const name = searchName(bank);
   const out: PlannedSearch[] = [];
+  // The firm's own field (owner, 2026-12-17: only search for what they're recruiting for): "private equity Blackstone",
+  // "quantitative trader Jane Street"; a bank (or a firm nothing knows) keeps "investment banking".
+  const sec = sectorById(sector ?? sectorOfFirm(bank) ?? "ib");
+  const field = sec.field;
   // Each office's own search first (owner, 2026-12-04): a bank-wide search reads mostly other offices (Houlihan Lokey:
   // NY, LA, Chicago, London) before the city search ever ran. "tech investment banking Houlihan Lokey San Francisco".
   for (const o of offices) {
     const city = OFFICE_CITY[o.office] ?? o.office;
     const w = TEAM_WORD[o.team] ?? "";
-    if (city) out.push(planned(`${w ? `${w} ` : ""}investment banking ${name} ${city}`, `city:${o.office}`, `${o.office}${w ? ` ${o.team}` : ""}`, 3));
+    if (city) out.push(planned(`${w ? `${w} ` : ""}${field} ${name} ${city}`, `city:${o.office}`, `${o.office}${w ? ` ${o.team}` : ""}`, 3));
   }
   const teams = [...new Set(offices.map((o) => o.team))];
   for (const t of teams.length ? teams : ["Generalist"]) {
     const w = TEAM_WORD[t] ?? "";
-    out.push(planned(`${w} investment banking ${name}`, `team:${t}`, w ? `${t} team` : "Investment banking", 3));
+    out.push(planned(`${w} ${field} ${name}`, `team:${t}`, w ? `${t} team` : sec.label, 3));
   }
-  const levelWord: Partial<Record<Seniority, string>> = { analyst: "investment banking analyst", associate: "investment banking associate", intern: "investment banking summer analyst", vp: "investment banking vice president" };
+  const levelWord: Partial<Record<Seniority, string>> = sec.levels;
   for (const l of levels) if (levelWord[l]) out.push(planned(`${levelWord[l]} ${name}`, `level:${l}`, SENIORITY_LABEL[l], 2));
-  for (const h of hooks) if (h.on && h.keywords.trim()) out.push(planned(`${name} investment banking ${h.keywords.trim()}`, h.id, h.label, 2));
+  for (const h of hooks) if (h.on && h.keywords.trim()) out.push(planned(`${name} ${field} ${h.keywords.trim()}`, h.id, h.label, 2));
   for (const o of offices) {
     const city = OFFICE_CITY[o.office] ?? o.office;
-    if (city) out.push(planned(`${name} investment banking ${city}`, `city2:${o.office}`, `${o.office} (any team)`, 2));
+    if (city) out.push(planned(`${name} ${field} ${city}`, `city2:${o.office}`, `${o.office} (any team)`, 2));
   }
   const seen = new Set<string>();
   return out.filter((s) => !seen.has(s.keywords.toLowerCase()) && !!seen.add(s.keywords.toLowerCase()));
 }
 
 /** Without an AI key: fixed rewordings of a bank's search that weren't tried yet (`tried` = keywords already run). */
-export function rewordSearches(bank: string, offices: { office: string; team: string }[], tried: string[]): PlannedSearch[] {
+export function rewordSearches(bank: string, offices: { office: string; team: string }[], tried: string[], sector?: SectorId): PlannedSearch[] {
   const name = searchName(bank);
+  const sec = sector ?? sectorOfFirm(bank) ?? "ib";
   const full = bank.split(/\s\/\s|\s\|\s/)[0].trim();
   const done = new Set(tried.map((t) => t.toLowerCase().replace(/\s+/g, " ").trim()));
   const teams = [...new Set(offices.map((o) => TEAM_WORD[o.team]).filter(Boolean))];
-  const options = [
-    `${name} M&A analyst`,
-    `${name} IBD`,
-    `${full} investment banking`,
-    `${name} banking analyst`,
-    ...teams.map((w) => `${name} ${w} banker`),
-    `${name} associate M&A`,
-    `${name} summer analyst`,
-  ];
+  const lv = sectorById(sec).levels;
+  const options =
+    sec === "ib"
+      ? [`${name} M&A analyst`, `${name} IBD`, `${full} investment banking`, `${name} banking analyst`, ...teams.map((w) => `${name} ${w} banker`), `${name} associate M&A`, `${name} summer analyst`]
+      : [`${name} ${lv.analyst}`, `${name} ${lv.associate}`, `${full} ${sectorById(sec).field}`, `${name} investment team`, `${name} analyst`, `${name} associate`, `${name} ${lv.intern}`];
   return options.filter((k) => !done.has(k.toLowerCase())).slice(0, 4).map((k) => planned(k, "reword", "Reworded", 2));
 }
 
@@ -342,7 +344,7 @@ export function keywordPrompt(i: { bank: string; offices: { office: string; team
   const want = i.offices.map((o) => `${o.team} in ${OFFICE_CITY[o.office] ?? o.office}`).join("; ") || "any team, any US office";
   const tried = i.tried.map((t) => `- "${t.keywords}" (page ${t.page}): ${t.cards} people shown, ${t.atBank} of them work at ${i.bank} now`).join("\n");
   return [
-    `We are searching LinkedIn's people search for investment bankers who work at ${i.bank} now, to network with as a college student.`,
+    `We are searching LinkedIn's people search for people in ${fieldFor(i.bank)} who work at ${i.bank} now, to network with as a college student.`,
     `Who we want: ${i.levels.map((l) => SENIORITY_LABEL[l].toLowerCase()).join(", ") || "analysts and associates"}; ${want}.`,
     i.hooks.length ? `Bonus if they share one of these with the student (optional, never required): ${i.hooks.join(", ")}.` : "",
     `LinkedIn's search box takes plain keywords (no quotes needed); it matches names, headlines, current and past companies, schools and locations. We don't use its Company filter (unreliable), and location is only checked afterwards (many bankers list their college town or nothing).`,

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { HttpError, errorResponse } from "@/lib/server/http";
 import { keysFrom } from "@/lib/server/keys";
 import { webSearch } from "@/lib/server/search";
-import { boardOf, inUS, isBankingRole, isInternship, jobKey, parseResultTitle, type Board, type FoundJob } from "@/lib/jobFinder";
+import { boardOf, inUS, isInternship, isTargetRole, jobKey, parseResultTitle, type Board, type FoundJob } from "@/lib/jobFinder";
 
 export const maxDuration = 60;
 
@@ -28,6 +28,8 @@ const Body = z.object({
   bankingOnly: z.boolean().default(true),
   /** Keep only US postings (or ones with no location given). */
   usOnly: z.boolean().default(true),
+  /** The sectors you recruit for: the role filter keeps their postings (none = investment banking). */
+  sectors: z.array(z.enum(["ib", "pe", "vc", "hf", "am", "quant"])).max(6).default(["ib"]),
 });
 
 const TIMEOUT = 9000;
@@ -76,7 +78,7 @@ async function listBoard(b: Board, terms: string): Promise<Omit<FoundJob, "found
 
 export async function POST(req: Request) {
   try {
-    const { terms, years, boards, queries, bankingOnly, usOnly } = Body.parse(await req.json());
+    const { terms, years, boards, queries, bankingOnly, usOnly, sectors } = Body.parse(await req.json());
     const serperKeys = keysFrom(req, "serper");
     const braveKeys = keysFrom(req, "brave");
     if (!boards.length && (!queries.length || (!serperKeys.length && !braveKeys.length)))
@@ -124,7 +126,7 @@ export async function POST(req: Request) {
     const jobs = found.filter((f) => {
       if (!f.title || seen.has(f.key)) return false;
       seen.add(f.key);
-      return isInternship(f.title, years) && (!bankingOnly || isBankingRole(f.title, f.snippet)) && (!usOnly || inUS(f.location));
+      return isInternship(f.title, years) && (!bankingOnly || isTargetRole(f.title, f.snippet, sectors.length ? sectors : ["ib"])) && (!usOnly || inUS(f.location));
     });
     return Response.json({ jobs: jobs.slice(0, 300), boards: [...learned.values()], warnings: warnings.slice(0, 10) });
   } catch (e) {

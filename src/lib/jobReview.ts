@@ -143,6 +143,18 @@ export const DEFAULT_ROLE_TYPES: RoleType[] = [
   },
 ];
 
+/**
+ * The defaults for your sectors (owner, 2026-12-17): someone recruiting for quant or asset management gets those roles
+ * as Apply (the owner's own list skips them), and S&T moves up to Apply for quant. A list you saved is never changed.
+ */
+export function sectorDefaults(sectors: string[] = []): RoleType[] {
+  const up = new Set<string>();
+  if (sectors.includes("quant")) up.add("quant").add("sales_trading");
+  if (sectors.includes("am")) up.add("asset_management");
+  if (sectors.includes("hf")) up.add("asset_management");
+  return up.size ? DEFAULT_ROLE_TYPES.map((t) => (up.has(t.id) ? { ...t, verdict: "apply" as const } : t)) : DEFAULT_ROLE_TYPES;
+}
+
 /** Class years from your graduation date: that class and the one before it (the owner applies to both). */
 export function defaultClassYears(gradDate?: string): number[] {
   const y = Number((gradDate ?? "").match(/(20\d{2})/)?.[1]);
@@ -150,8 +162,8 @@ export function defaultClassYears(gradDate?: string): number[] {
 }
 
 /** Your saved rules, with defaults filled in (and "Not finance" always there, last). */
-export function rulesOf(saved: Partial<ReviewRules> | undefined, gradDate?: string): ReviewRules {
-  let types = saved?.roleTypes?.length ? saved.roleTypes : DEFAULT_ROLE_TYPES;
+export function rulesOf(saved: Partial<ReviewRules> | undefined, gradDate?: string, sectors?: string[]): ReviewRules {
+  let types = saved?.roleTypes?.length ? saved.roleTypes : sectorDefaults(sectors);
   // Role types added to the defaults after you saved your list: added above the catch-all (deleting one keeps it gone).
   const seen = saved?.defaultsSeen ?? (saved?.roleTypes?.length ? ORIGINAL_DEFAULTS : DEFAULT_ROLE_TYPES.map((t) => t.id));
   const fresh = DEFAULT_ROLE_TYPES.filter((d) => !seen.includes(d.id) && !types.some((t) => t.id === d.id));

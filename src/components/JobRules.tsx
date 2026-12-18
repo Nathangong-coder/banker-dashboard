@@ -21,7 +21,8 @@ export function JobRules({ stale, onRecheck }: { stale: number; onRecheck: () =>
   const saved = useStore((s) => s.apply.finder.rules);
   const gradDate = useStore((s) => s.apply.profile.gradDate);
   const setApply = useStore((s) => s.setApply);
-  const rules = rulesOf(saved, gradDate);
+  const sectors = useStore((s) => s.settings.recruiting?.sectors);
+  const rules = rulesOf(saved, gradDate, sectors);
   const [label, setLabel] = useState("");
   const [covers, setCovers] = useState("");
   const [years, setYears] = useState(rules.classYears.join(", "));
@@ -29,7 +30,7 @@ export function JobRules({ stale, onRecheck }: { stale: number; onRecheck: () =>
   /** `reword` = what the AI is told changed (bumps the version). */
   const save = (next: Partial<ReviewRules>, reword = false) =>
     setApply((a) => {
-      const cur = rulesOf(a.finder.rules, a.profile.gradDate);
+      const cur = rulesOf(a.finder.rules, a.profile.gradDate, sectors);
       return {
         ...a,
         finder: {

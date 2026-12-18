@@ -36,7 +36,8 @@ check("never flagged for a citizen", !sponsorWarning("Deutsche Bank", { ...intl,
 check("your own 'they sponsor' wins", !sponsorWarning("Deutsche Bank", { ...intl, sponsorship: { [canonBank("Deutsche Bank")]: "yes" } }));
 check("dropNoSponsor removes Deutsche, keeps Goldman", JSON.stringify(dropNoSponsor(["Deutsche Bank", "Goldman Sachs"], intl)) === JSON.stringify(["Goldman Sachs"]));
 const groups = firmGroups(intl);
-check("Canada's firms come first, recommended", !!groups[0].recommended && groups[0].firms.some((f) => f.name === "TD Securities") && groups[0].firms.some((f) => f.tier === "Private Equity"), groups[0]);
+check("Canada's firms come first, recommended", !!groups[0].recommended && groups[0].firms.some((f) => f.name === "TD Securities"), groups[0]);
+check("…its PE firms only when you recruit for PE (owner, 2026-12-17: only what you recruit for)", !groups[0].firms.some((f) => f.tier === "Private Equity") && firmGroups({ ...intl, sectors: ["ib", "pe"] })[0].firms.some((f) => f.tier === "Private Equity"));
 check("no market groups for a US-only student", firmGroups({ alsoWork: [], workAuth: "citizen" }).every((g) => !g.recommended));
 
 const a = newCycle(2027, "sophomore");

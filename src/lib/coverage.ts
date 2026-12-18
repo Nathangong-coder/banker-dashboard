@@ -288,7 +288,7 @@ export function scoreboard(rows: CoverageRow[], unit: ScoreUnit) {
   return { ...counts, total, replied, pct: total ? Math.round((counts.reached / total) * 100) : 0 };
 }
 
-export const TIER_ORDER = ["Bulge Bracket", "Elite Boutique", "Middle Market", "Investment Bank", "Private Equity"];
+export const TIER_ORDER = ["Bulge Bracket", "Elite Boutique", "Middle Market", "Investment Bank", "Private Equity", "Venture Capital", "Hedge Fund", "Asset Management", "Quant Trading"];
 
 export function tierRank(t?: string) {
   const i = t ? TIER_ORDER.indexOf(t) : -1;

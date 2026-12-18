@@ -86,7 +86,7 @@ export function TopBanksEditor({ value, onChange, defaultTeams, suggestions = ST
           ))}
         </ol>
       ) : (
-        <p className="rounded-lg border border-dashed border-line-2 px-3 py-4 text-center text-[13px] text-muted">Pick up to {TASTE_MAX} banks. They lead every list, and notifications cover them first.</p>
+        <p className="rounded-lg border border-dashed border-line-2 px-3 py-4 text-center text-[13px] text-muted">Pick up to {TASTE_MAX} firms. They lead every list, and notifications cover them first.</p>
       )}
       <form
         className="flex flex-wrap items-center gap-1.5"
@@ -97,7 +97,7 @@ export function TopBanksEditor({ value, onChange, defaultTeams, suggestions = ST
         }}
       >
         <div className="w-64 max-sm:w-full">
-          <Input list="top-bank-suggestions" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={full ? `Your top ${TASTE_MAX} is full` : "Type a bank"} aria-label="Add a bank" disabled={full} />
+          <Input list="top-bank-suggestions" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={full ? `Your top ${TASTE_MAX} is full` : "Type a firm"} aria-label="Add a firm" disabled={full} />
           <datalist id="top-bank-suggestions">
             {suggestions.map((n) => (
               <option key={n} value={n} />

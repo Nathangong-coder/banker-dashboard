@@ -875,6 +875,31 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Click-tested on the 127.0.0.1 demo (write one draft in pick mode → step 2, pick an office on Outreach); console clean.
   **Not run:** 390 px (window won't resize), the guessed-email lines with real data, LinkedIn reads before drafting.
 
+## Sectors beyond banking + the 9 PM text fix (owner, 2026-12-17; `check:sectors`, `check:night`)
+
+- **Product vision** (owner): an adaptive networking + application CRM for ANY job search, in 7 steps (application
+  overview, cold outreach, inbox responsiveness, inbox proactivity, smart coordinator, current-year applications, prep).
+  Open items from it are at the top of TODO.md.
+- **Sectors** (`lib/sectors.ts`, pure): IB (BB / EB / MM), PE (mega funds, upper MM, MM, LMM), VC (tier 1, tier 2, seed,
+  local funds by office), hedge funds (multi-manager, fundamental & macro, credit), asset management (largest, active &
+  boutique), quant (prop / market makers, quant funds); ~15 firms a tier, `SECTORS_REVIEWED`. `recruiting.sectors`
+  (undefined = IB) is picked in setup's "What you're recruiting for" (cards, amber past `SECTORS_RECOMMENDED_MAX` = 2);
+  `withSectors` adds / removes each cycle's built-in firms (typed firms stay); the per-cycle Roles chips are gone (roles =
+  sector names). Firm pickers / top-10 suggestions show only your sectors (`firmGroups`, market PE firms only with PE).
+- **Only what you recruit for:** people searches use the firm's field + level words (`bankSearchPlan(…, sector?)`, derived
+  from the firm: "private equity Blackstone", "quantitative trader Jane Street"; banks unchanged); job search
+  `isTargetRole(title, snippet, sectors)` + sector job terms (`/api/jobs/search` takes `sectors`); job review defaults
+  (`sectorDefaults`: quant / AM = Apply for those recruiters, saved lists untouched); `{{field}}` placeholder +
+  composeOutreach hooks = `fieldForPerson` (the firm's sector if it's yours, else your first; IB-only = always
+  "investment banking"; the 3-paragraph / concise bases and starter templates use it; ORIGINAL_BASE kept verbatim).
+- **Lanes:** `BANK_TYPES` gained Venture Capital / Hedge Fund / Asset Management / Quant Trading (VC was folded into PE);
+  `TIER_ORDER`, `PRESTIGE`; `sectorPrestige` ranks inside a sector by tier (mega funds above LMM). "Citadel Securities"
+  is an alias (Securities is a stop word; Citadel the fund is another employer).
+- **9 PM text:** CallMeBot echoes the whole text, then "Message queued"; the 12/16 check cut the reply to 160 chars first,
+  so every real send read as failed and each hour re-sent message 1. `lib/callMeBot.ts#callMeBotReply` reads the whole
+  reply; `digestpart:<id>` = messages already sent tonight (a retry sends only the rest). Email tracking lists only sent
+  emails.
+
 ## Find people: runs report to their own tab (owner, 2026-12-04; extension 1.23.2)
 
 - **What broke:** the worker sent every page / status of a people run with `askDashboard`, i.e. to the LAST Coverage
