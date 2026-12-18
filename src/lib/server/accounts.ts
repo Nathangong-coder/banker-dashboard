@@ -149,7 +149,7 @@ export async function deleteAccount(id: string) {
   const itemIds = ((await db().hkeys(INBOX(id))) ?? []) as string[];
   if (itemIds.length) await db().del(...itemIds.map((i) => CAPIMG(id, i)));
   if (a?.twilio && (await db().get<string>(TWNUM(a.twilio.number))) === id) await db().del(TWNUM(a.twilio.number));
-  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`);
+  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`);
   // Claude connector tokens (lib/server/oauth.ts keeps their keys in this set).
   const tokens = ((await db().smembers(`oauthtok:${id}`)) ?? []) as string[];
   if (tokens.length) await db().del(...tokens);
@@ -206,6 +206,8 @@ export const TRACK = (id: string) => `track:${id}`;
 export const DIGEST_ERR = (id: string) => `digesterr:${id}`;
 /** What happened to the last 9 PM text (sent + CallMeBot's reply, or "nothing to send"), shown on Reminders. */
 export const DIGEST_NOTE = (id: string) => `digestnote:${id}`;
+/** "<day>|<n>": how many of tonight's messages already went out (a retry sends only the rest). */
+export const DIGEST_PART = (id: string) => `digestpart:${id}`;
 
 export async function getSends(id: string) {
   return ((await db().hgetall<Record<string, QueuedSend>>(SENDS(id))) ?? {}) as Record<string, QueuedSend>;

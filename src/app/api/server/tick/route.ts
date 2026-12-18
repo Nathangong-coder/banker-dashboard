@@ -1,6 +1,6 @@
 import { cleanLayout } from "@/lib/textLayout";
 import { errorResponse } from "@/lib/server/http";
-import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, type Account } from "@/lib/server/accounts";
+import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, type Account } from "@/lib/server/accounts";
 import { accessToken, infoSessionsBetween, listEvents } from "@/lib/server/google";
 import { verifyQstash } from "@/lib/server/jobs";
 import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
@@ -135,11 +135,17 @@ async function nightText(a: Account, app: string) {
     await db().set(DIGEST_NOTE(id), `${day}: nothing to send tonight`);
     return false;
   }
+  // Messages that already went out tonight (an earlier hour failed part-way): the retry sends only the rest, so a
+  // failure on message 2 never repeats message 1 every hour.
+  const part = await db().get<string>(DIGEST_PART(id));
+  const done = part?.startsWith(`${day}|`) ? Number(part.slice(day.length + 1)) || 0 : 0;
+  let i = done;
   try {
     let reply = "";
-    for (let i = 0; i < messages.length; i++) {
-      if (i) await new Promise((r) => setTimeout(r, 4000));
+    for (; i < messages.length; i++) {
+      if (i > done) await new Promise((r) => setTimeout(r, 4000));
       reply = await sendWhatsApp(a, messages[i]);
+      await db().set(DIGEST_PART(id), `${day}|${i + 1}`, { ex: 86_400 });
     }
     await db().del(DIGEST_ERR(id));
     await db().set(DIGEST_NOTE(id), `${day}: ${messages.length} message${messages.length === 1 ? "" : "s"}, CallMeBot said "${reply}"`);
@@ -147,7 +153,7 @@ async function nightText(a: Account, app: string) {
   } catch (e) {
     // Give the next hour a try, and tell the dashboard why.
     await db().set(DIGEST_DAY(id), prev ?? "");
-    await db().set(DIGEST_ERR(id), `${day}: ${(e as Error).message}`);
+    await db().set(DIGEST_ERR(id), `${day}: ${i ? `${i} of ${messages.length} sent, then ` : ""}${(e as Error).message}`);
     return false;
   }
 }

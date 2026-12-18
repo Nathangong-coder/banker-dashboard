@@ -455,5 +455,18 @@ function addDaysIso(iso: string, n: number) {
   check("…and a null taste (cleared)", SyncBody.safeParse({ ...body(0), taste: null }).success);
 }
 
+{
+  // CallMeBot echoes the whole text, then says "Message queued" (owner, 2026-12-17: only the first 160 chars were
+  // checked, so every real send counted as failed and the next hour sent the first message again).
+  const { callMeBotReply } = await import("../src/lib/callMeBot");
+  const long = "📊 *Big banks*%0A" + "🟢 Bank of America (First round): 4 chats → Confirm an intro from William%0A".repeat(18);
+  const ok = callMeBotReply(`<html><body><p>Message to: +14255550123</p><p>Text to send: ${long}</p><p><b>Message queued.</b> You will receive it in a few seconds.</p></body></html>`);
+  check("a long echoed text, then Message queued = sent", ok.ok);
+  check("…its note is the status, not the echo, and has no phone number", ok.words.startsWith("Message queued") && !/4255550123/.test(ok.words));
+  const bad = callMeBotReply(`<p>Message to: +14255550123</p><p>Text to send: ${long}</p><p>APIKey is invalid. You need to get a new one.</p>`);
+  check("an invalid key after the echo = failed", !bad.ok && /APIKey is invalid/.test(bad.words));
+  check("a bare refusal = failed", !callMeBotReply("You have exceeded the limit of messages").ok);
+}
+
 console.log(failed ? `\n${failed} failed` : "\nall night-text checks passed");
 process.exit(failed ? 1 : 0);

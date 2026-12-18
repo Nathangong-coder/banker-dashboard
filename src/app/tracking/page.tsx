@@ -67,7 +67,8 @@ function TrackingInner() {
   const [to, setTo] = useState("");
   const [showOther, setShowOther] = useState(false);
 
-  const rows = useMemo(() => trackedRows(tracking.messages, contacts, tracking.mx), [tracking, contacts]);
+  // Only emails that went out: drafts and scheduled emails carrying the image are on Outgoing, not here (owner, 2026-12-17).
+  const rows = useMemo(() => trackedRows(tracking.messages, contacts, tracking.mx).filter((r) => !!r.m.sentAt), [tracking, contacts]);
   const kpis = useMemo(() => trackingKpis(rows, tracking.mx), [rows, tracking.mx]);
   const firms = useMemo(() => [...new Set(rows.map((r) => r.firm).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
 
@@ -121,7 +122,7 @@ function TrackingInner() {
       />
 
       <div className="kpi-strip !mb-0">
-        <Kpi label="Tracked emails sent" value={kpis.sent} sub={rows.length - kpis.sent ? `${rows.length - kpis.sent} not sent yet` : undefined} />
+        <Kpi label="Tracked emails sent" value={kpis.sent} />
         <Kpi label="Opened" value={kpis.opened} sub={kpis.sent ? `at least ${pct(kpis.share)}` : undefined} />
         <Kpi label="Replied" value={kpis.replied} sub={kpis.sent ? pct(kpis.replied / kpis.sent) : undefined} tone={kpis.replied ? "good" : undefined} />
         <Kpi label="Time to first open" value={durationLabel(kpis.medianToOpen)} sub="median" />
@@ -265,7 +266,7 @@ function EmailRow({ r, showOther, selected, onOpen }: { r: TrackedRow; showOther
   const { m, c, s } = r;
   const tz = tzFor(c);
   const who = c?.name ?? (m.to[0] || "Unknown recipient");
-  const status = !m.sentAt ? { label: "Not sent yet", dot: "bg-line-2", text: "text-muted" } : r.replied ? { label: "Replied", dot: "bg-blue", text: "text-blue" } : s.opens ? { label: "Opened", dot: "bg-green", text: "text-green" } : { label: "Not opened", dot: "bg-line-2", text: "text-muted" };
+  const status = r.replied ? { label: "Replied", dot: "bg-blue", text: "text-blue" } : s.opens ? { label: "Opened", dot: "bg-green", text: "text-green" } : { label: "Not opened", dot: "bg-line-2", text: "text-muted" };
   return (
     <li>
       <button
