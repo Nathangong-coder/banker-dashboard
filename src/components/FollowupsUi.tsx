@@ -49,7 +49,7 @@ export function Cell({ children, className, main, shrink }: { children?: ReactNo
       className={cn(
         "px-3 py-2 first:pl-4 last:pr-4 max-lg:block max-lg:p-0 max-lg:first:pl-0 max-lg:last:pr-0",
         main && "max-lg:min-w-0 max-lg:flex-1 max-lg:basis-[70%]",
-        shrink && "w-px",
+        shrink && "lg:w-px",
         "max-lg:last:ml-auto",
         className,
       )}

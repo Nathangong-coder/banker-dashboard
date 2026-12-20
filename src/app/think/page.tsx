@@ -81,7 +81,8 @@ export default function ThinkPage() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <ObjectHeader
         icon={<Flame className="size-5" />}
-        title="Warm follow-ups"
+        title="People who wrote back"
+        sub="Everyone who replied, met you or referred you, and why they are or aren't on Today's list."
         meta={busy ?? undefined}
         actions={
           <Button variant="primary" icon={<RefreshCw className={cn("size-4", busy && "animate-spin")} />} disabled={!!busy || !settings.server?.id} onClick={() => void refresh(true)}>

@@ -71,7 +71,7 @@ export function AutoSendCard() {
                 and tick &ldquo;See all your Google Docs documents&rdquo; and &ldquo;See information about your Google Drive files&rdquo; (both read-only).
               </div>
             ))}
-            {status?.lastDigestError && <div className="text-[12px] text-red">WhatsApp: {status.lastDigestError}</div>}
+            {status?.lastDigestError && <div className="text-[12px] text-red">9 PM text: {status.lastDigestError}</div>}
             {status?.error && <div className="text-[12px] text-red">{status.error}</div>}
             <div className="flex flex-wrap gap-2 pt-1">
               <Button size="sm" loading={busy} onClick={() => run(async () => toast.ok((await syncServer()) ? "Synced with the server." : "Nothing to sync."))}>

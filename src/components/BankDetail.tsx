@@ -251,10 +251,10 @@ export function KindBadge({ c }: { c: Contact }) {
   const k = liveKind(c);
   if (!k && c.liveMark !== "off") return null;
   const by = c.liveMark ? " (set by you)" : "";
-  if (!k) return <Badge className="px-1 py-0 text-[10px]">Not live{by}</Badge>;
+  if (!k) return <Badge className="px-1 py-0 text-[10px]">Not talking{by}</Badge>;
   return (
     <Badge tone={k === "referral" ? "amber" : k === "live" ? "green" : "neutral"} className="px-1 py-0 text-[10px]">
-      {k === "referral" ? "⚠ Referral" : k === "live" ? "Live" : "Awaiting"}
+      {k === "referral" ? "⚠ Referral" : k === "live" ? "Talking" : "Waiting on a reply"}
       {by}
     </Badge>
   );
@@ -270,7 +270,7 @@ export function PersonMenu({ c }: { c: Contact }) {
   const movedOn = c.status === "ignored";
   return (
     <Menu
-      label={`Actions for ${c.name}`}
+      label={`More for ${c.name}`}
       items={[
         { label: "Done by hand", hint: "Thanked / messaged them outside the dashboard (text, LinkedIn)", onClick: () => (markHandled(c.id), toast.ok(`${c.name}: marked done.`)) },
         c.call &&
@@ -280,12 +280,13 @@ export function PersonMenu({ c }: { c: Contact }) {
             onClick: () => (notThem(c.id), toast.ok(`Calendar event taken off ${c.name}.`)),
           },
         "divider",
-        c.liveMark !== "live" && { label: "Mark live", hint: "You're talking (e.g. by text)", onClick: () => update(c.id, { liveMark: "live" }, note("Marked live by hand")) },
-        c.liveMark !== "off" && { label: "Not live", hint: "Whatever the dates say", onClick: () => update(c.id, { liveMark: "off" }, note("Marked not live by hand")) },
-        c.liveMark && { label: "Live: automatic", onClick: () => update(c.id, { liveMark: undefined }) },
+        c.liveMark !== "live" && { label: "Mark as talking", hint: "You're talking (e.g. by text)", onClick: () => update(c.id, { liveMark: "live" }, note("Marked live by hand")) },
+        c.liveMark !== "off" && { label: "Not talking", hint: "Whatever the dates say", onClick: () => update(c.id, { liveMark: "off" }, note("Marked not live by hand")) },
+        c.liveMark && { label: "Talking: automatic", onClick: () => update(c.id, { liveMark: undefined }) },
         "divider",
         !movedOn && {
-          label: "Move on now",
+          label: "Stop now (no reply)",
+          hint: "No more follow-ups to them",
           onClick: () => update(c.id, { status: "ignored", outcome: { kind: "no_reply", at: new Date().toISOString(), note: "Moved on by hand", confirmed: true } }, note("Moved on by hand")),
         },
         movedOn &&

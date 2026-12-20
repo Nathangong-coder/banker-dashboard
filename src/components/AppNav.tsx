@@ -4,15 +4,21 @@ import Link from "@/components/Link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Compass, LogOut, Menu as MenuIcon, Moon, ShieldCheck, Sparkles, Sun, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/util";
-import { EMAIL_PAGES, NAV, PROFILE_PAGES, TRACKING_PAGES, categoryOf, isActive, type NavPage } from "./navData";
+import { EMAIL_PAGES, MORE, PRIMARY, PROFILE_PAGES, categoryOf, isActive, primaryOf, type NavPage } from "./navData";
+import { countName } from "./NavBar";
 
-export { ALL_PAGES, EMAIL_PAGES, IceCube, NAV, PROFILE_PAGES, TRACKING_PAGES, categoryOf, isActive, type NavCategory, type NavPage } from "./navData";
+export { ALL_PAGES, EMAIL_PAGES, IceCube, MORE, PRIMARY, PROFILE_PAGES, TRACKING_PAGES, categoryOf, isActive, type NavCategory, type NavPage } from "./navData";
 import { useSession } from "@/lib/session";
 import { isDark, toggleDark } from "./ThemePicker";
 import { SignInButton, signOut } from "./Account";
 import { startTour } from "./Tour";
 
-const Count = ({ n }: { n: number }) => (n > 0 ? <span className="num rounded bg-brass-strong px-1.5 text-[11px] leading-[18px] font-semibold text-white">{n}</span> : null);
+const Count = ({ n }: { n: number }) =>
+  n > 0 ? (
+    <span className="num rounded bg-brass-strong px-1.5 text-[11px] leading-[18px] font-semibold text-white" aria-hidden="true">
+      {n}
+    </span>
+  ) : null;
 
 /** The current category's pages, down the left (only when it has more than one). */
 export function SideNav({ path, badge }: { path: string; badge: (href: string) => number }) {
@@ -29,6 +35,7 @@ export function SideNav({ path, badge }: { path: string; badge: (href: string) =
               key={p.href}
               href={p.href}
               aria-current={on ? "page" : undefined}
+              aria-label={countName(p.label, p.href, badge(p.href))}
               className={cn("relative flex items-center gap-2.5 rounded px-2.5 py-2 text-[13px]", on ? "bg-side-active font-semibold" : "hover:bg-side-hover")}
             >
               {on && <span className="absolute top-1.5 bottom-1.5 -left-2 w-[3px] rounded-r bg-side-mark" />}
@@ -90,7 +97,7 @@ export function ProfileMenu({ path }: { path: string }) {
   const ref = useOutside(open, () => setOpen(false));
   const dark = useDarkMode();
   const signedOut = mode === "demo" || mode === "legacy" || mode === "blocked" || !user;
-  const onProfilePage = [...PROFILE_PAGES, ...TRACKING_PAGES, ...EMAIL_PAGES].some((p) => isActive(p.href, path));
+  const onProfilePage = [...PROFILE_PAGES, ...EMAIL_PAGES].some((p) => isActive(p.href, path));
   return (
     <div ref={ref} className="relative">
       <button
@@ -141,13 +148,6 @@ export function ProfileMenu({ path }: { path: string }) {
               Admin
             </Link>
           )}
-          <div className="border-t border-line px-3 pt-2 pb-0.5 text-[12px] text-muted">Tracking</div>
-          {TRACKING_PAGES.map((p) => (
-            <Link key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={cn("flex items-center gap-2.5 py-1.5 pr-3 pl-5 text-[13px] hover:bg-hover", isActive(p.href, path) && "font-semibold")}>
-              <p.icon className="size-4 text-muted" />
-              {p.label}
-            </Link>
-          ))}
           <div className="border-t border-line px-3 pt-2 pb-0.5 text-[12px] text-muted">Email settings</div>
           {EMAIL_PAGES.map((p) => (
             <Link key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={cn("flex items-center gap-2.5 py-1.5 pr-3 pl-5 text-[13px] hover:bg-hover", isActive(p.href, path) && "font-semibold")}>
@@ -187,7 +187,9 @@ export function MobileMenu({ path, badge, footer }: { path: string; badge: (href
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
-  const groups: { label: string; pages: NavPage[] }[] = [...NAV, { label: "You", pages: PROFILE_PAGES }, { label: "Tracking", pages: TRACKING_PAGES }, { label: "Email settings", pages: EMAIL_PAGES }];
+  // Every page, flat: the one-job pages first, then More's groups, then yours (spec 2026-12-18).
+  const groups: { label: string; pages: NavPage[] }[] = [{ label: "", pages: PRIMARY }, ...MORE, { label: "You", pages: PROFILE_PAGES }, { label: "Email settings", pages: EMAIL_PAGES }];
+  const main = primaryOf(path);
   return (
     <>
       <button type="button" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(true)} className="grid size-11 shrink-0 place-items-center text-top-ink md:hidden">
@@ -205,19 +207,24 @@ export function MobileMenu({ path, badge, footer }: { path: string; badge: (href
             </div>
             {groups.map((g) => (
               <div key={g.label} className="border-b border-line py-1">
-                {g.pages.length > 1 && <div className="px-4 pt-2 pb-1 text-[12px] text-muted">{g.label}</div>}
-                {g.pages.map((p) => (
-                  <Link
-                    key={p.href}
-                    href={p.href}
-                    onClick={() => setOpen(false)}
-                    className={cn("flex min-h-11 items-center gap-3 px-4 text-[14px]", isActive(p.href, path) ? "bg-brass-soft font-semibold text-brass-ink" : "hover:bg-hover")}
-                  >
-                    <p.icon className="size-4 text-muted" />
-                    <span className="flex-1">{p.label}</span>
-                    <Count n={badge(p.href)} />
-                  </Link>
-                ))}
+                {g.label && <div className="px-4 pt-2 pb-1 text-[12px] text-muted">{g.label}</div>}
+                {g.pages.map((p) => {
+                  const on = g.pages === PRIMARY ? p === main : isActive(p.href, path);
+                  return (
+                    <Link
+                      key={p.href}
+                      href={p.href}
+                      onClick={() => setOpen(false)}
+                      aria-current={on ? "page" : undefined}
+                      aria-label={countName(p.label, p.href, badge(p.href))}
+                      className={cn("flex min-h-11 items-center gap-3 px-4 text-[14px]", on ? "bg-brass-soft font-semibold text-brass-ink" : "hover:bg-hover")}
+                    >
+                      <p.icon className="size-4 text-muted" />
+                      <span className="flex-1">{p.label}</span>
+                      <Count n={badge(p.href)} />
+                    </Link>
+                  );
+                })}
               </div>
             ))}
             <div className="mt-auto p-3">{footer}</div>

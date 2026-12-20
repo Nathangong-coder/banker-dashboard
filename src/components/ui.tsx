@@ -473,10 +473,11 @@ const PLACES: [RegExp, string, string][] = [
   [/Settings → Reminders|WhatsApp|ntfy/i, "/settings?tab=reminders", "Reminders"],
   [/Settings → Backup/i, "/settings?tab=backup", "Backup"],
   // Capital-D "Drafts" names the page; "drafts" in a sentence doesn't.
-  [/Include VP\+|\b(on|in|Open|Opening|open) Drafts\b/, "/drafts", "Drafts"],
+  [/Include VP\+|Include VPs and above|\b(on|in|Open|Opening|open) Drafts\b/, "/drafts", "Drafts"],
   [/Find people/i, "/find", "Find people"],
-  [/Outgoing/, "/outgoing", "Outgoing"],
-  [/Cold outreach/i, "/followups", "Cold outreach"],
+  [/Outgoing|\b(see|on|Open) Scheduled\b/, "/outgoing", "Scheduled"],
+  [/Send emails/, "/outreach", "Send emails"],
+  [/Cold outreach|\b(on|Open) Follow-ups\b/, "/followups", "Follow-ups"],
   [/chrome:\/\/extensions|the extension/i, "/extension", "Extension help"],
 ];
 export function placeLinks(text: string): ToastAction[] {

@@ -421,7 +421,7 @@ export async function draftAndSchedule(
   const s = await scheduleDrafts(ready);
   if (s.overlap.length) out.info.push(`Left out (already in Gmail's Scheduled folder): ${s.overlap.slice(0, 4).join(", ")}`);
   out.ok.push(
-    s.mode === "coverage" ? `Scheduled ${s.n}: Coverage sends each at a random time in your send window.` : s.note ?? `${s.n} on "To schedule in Gmail" with their times. Turn on the extension's "schedule my drafts in Gmail" to have them scheduled in Gmail itself.`,
+    s.mode === "coverage" ? `Scheduled ${s.n}: Coverage sends each at a random time in your send window.` : s.note ?? `${s.n} scheduling in Gmail… at their times. Turn on the extension's "schedule my drafts in Gmail" to have them scheduled in Gmail itself.`,
   );
   return out;
 }
@@ -448,9 +448,9 @@ export async function moveCoverageSendsToGmail(): Promise<string> {
   );
   if (n && useExtension.getState().features.gmailSchedule) {
     const { runGmailSchedule } = await import("./gmailScheduleRun");
-    return runGmailSchedule().catch((e) => `${n} moved to "To schedule in Gmail", but the extension couldn't schedule them: ${(e as Error).message}`);
+    return runGmailSchedule().catch((e) => `${n} are scheduling in Gmail…, but the extension couldn't schedule them: ${(e as Error).message}`);
   }
-  return `${n} of ${queued.length} moved to "To schedule in Gmail" with their times. Turn on the extension's Gmail scheduling to put them in Gmail's Scheduled folder.`;
+  return `${n} of ${queued.length} are scheduling in Gmail… at their times. Turn on the extension's Gmail scheduling to put them in Gmail's Scheduled folder.`;
 }
 
 /**

@@ -125,7 +125,7 @@ export function GetStarted() {
     { done: !!ob?.tourAt, title: "The basics", body: "Where everything is, in a minute. Replay it any time from the ? button at the top.", href: "#", label: ob?.tourClosedAt ? "Continue" : "Start the tour", onClick: () => startTour() },
     ...SECTION_TOURS.map(tourItem),
     { done: !!ext, title: "Add the Chrome extension", body: "Finds bankers on LinkedIn from your browser and schedules emails in Gmail. (Finding bankers sets it up with you.)", href: SITE.extension.chromeUrl || "/extension", label: "Add to Chrome", external: true },
-    { done: contacts.some((c) => c.draft || c.sentAt), title: "Draft and schedule your first real emails", body: "Outreach home: find emails, draft, schedule in a few clicks.", href: "/outreach", label: "Open" },
+    { done: contacts.some((c) => c.draft || c.sentAt), title: "Draft and schedule your first real emails", body: "Send emails: find emails, draft, schedule in a few clicks.", href: "/outreach", label: "Open" },
   ];
   const left = items.filter((i) => !i.done).length;
   if (!left) return null;

@@ -18,7 +18,8 @@ import { openedLabel } from "@/lib/applied";
 import { EditContactButton } from "@/components/EditContact";
 import { DeskDashboard } from "@/components/DeskDashboard";
 import { BankGmailButton } from "@/components/GmailLabelLinks";
-import { deskLabel } from "@/lib/bankDesks";
+import { deskLabel, type DeskTodo } from "@/lib/bankDesks";
+import type { BankView } from "@/components/useBankViews";
 
 /**
  * A bank (docs/DESIGN.md L-2): highlights + the Process tracker's steps as a Path (one click sets the step), the people
@@ -74,7 +75,7 @@ function Bank() {
     return (
       <Card>
         <Empty icon={<Building2 className="size-6" />} title="Bank not found">
-          It may be hidden on Bank coverage. Search for a bank in the bar at the top.
+          It may be hidden on Banks. Search for a bank in the bar at the top.
         </Empty>
       </Card>
     );
@@ -106,14 +107,16 @@ function Bank() {
         }
         fields={[
           { label: "Tier", value: v.r.tier || "—" },
-          { label: "Desks", value: offices || "—" },
+          { label: "Teams & offices", value: offices || "—" },
           { label: `Summer ${cycle.cycle}`, value: v.app ? APP_WORD[v.app] : "No application yet" },
           { label: "Emailed", value: v.tally.emailed },
           { label: "Waiting on a reply", value: `${v.tally.outstanding} of ${v.tally.capacity}` },
           { label: "Chats", value: <>{v.health.chats}{v.health.toCheck > 0 && <span className="text-amber"> (+{v.health.toCheck} to confirm)</span>}</> },
         ]}
       >
-        <Path steps={steps} current={v.column.id} onPick={(id) => moveToColumn(v.r.key, id === v.column.id ? null : id, cycle)} label="Process step" />
+        <div id="bank-path" className="scroll-mt-28">
+          <Path steps={steps} current={v.column.id} onPick={(id) => moveToColumn(v.r.key, id === v.column.id ? null : id, cycle)} label="Process step" />
+        </div>
         <div className="mt-1.5 text-[12px] text-muted">
           {v.column.set ? (
             <>
@@ -127,6 +130,8 @@ function Bank() {
           )}
         </div>
       </RecordHeader>
+
+      <BankSummary v={v} steps={steps} onChangeStep={() => document.getElementById("bank-path")?.scrollIntoView({ behavior: "smooth", block: "center" })} />
 
       <DeskDashboard v={v} />
 
@@ -263,6 +268,70 @@ function OpenedField({ bankKey }: { bankKey: string }) {
     <button type="button" onClick={() => setEdit(true)} className="text-left hover:underline" title={o ? `${o.source === "manual" ? "Set by you" : o.source === "posting" ? `From the posting${o.note ? `: ${o.note}` : ""}` : `From your application${o.note ? `: ${o.note}` : ""}`}. Click to change.` : "Click to set the date"}>
       {o ? openedLabel(o) : <span className="text-muted">Not known · set</span>}
     </button>
+  );
+}
+
+/** Interviewing here: outreach pauses (Send emails leaves the bank out at these steps, lib/outreachBoard.ts#filterReason). */
+const INTERVIEW_STEPS = new Set(["first", "superday", "offer"]);
+const TODO_FIRST: DeskTodo["kind"][] = ["reply", "thank", "follow_up", "check_in"];
+const TODO_VERB: Record<DeskTodo["kind"], string> = { reply: "reply to", thank: "thank", follow_up: "follow up with", check_in: "check in with" };
+
+/**
+ * One plain sentence above the desks (spec 2026-12-18, R5): who you know here, who replied, who talked with you, and
+ * the next step, from the same to-dos the desk columns list (lib/bankDesks.ts#deskStats). Interviewing here = a calm
+ * "outreach paused" line instead of a next step.
+ */
+function BankSummary({ v, steps, onChangeStep }: { v: BankView; steps: { id: string; label: string }[]; onChangeStep: () => void }) {
+  const people = v.r.allContacts;
+  const replied = people.filter((c) => c.repliedAt || c.status === "replied" || c.status === "call_scheduled").length;
+  const talked = v.health.chats;
+  const todos = [...v.tally.desks.flatMap((d) => d.todo), ...v.tally.unplaced.todo].filter((t) => !t.soon);
+  const next = todos.sort((a, b) => TODO_FIRST.indexOf(a.kind) - TODO_FIRST.indexOf(b.kind))[0];
+  const first = (name: string) => name.split(" ")[0];
+  const step = steps.find((s) => s.id === v.column.id);
+  const paused = INTERVIEW_STEPS.has(v.column.id);
+  const bits = [
+    people.length ? `You know ${people.length} ${people.length === 1 ? "person" : "people"} here` : "You don't know anyone here yet",
+    replied ? `${replied} replied` : "",
+    talked ? `${talked} talked with you` : "",
+  ].filter(Boolean);
+  return (
+    <div className="grid gap-2">
+      {paused && step && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-blue-soft px-4 py-2 text-[13px] text-ink-2">
+          <span>
+            <span className="font-semibold text-ink">Outreach paused here:</span> you&rsquo;re interviewing ({step.label}
+            {step.id === "superday" ? ", the final round" : ""}).
+          </span>
+          <button type="button" onClick={onChangeStep} className="font-medium text-brass-ink hover:underline">
+            Change the step
+          </button>
+        </div>
+      )}
+      <p className="px-1 text-[13px] text-ink-2">
+        {bits.join(" · ")}.
+        {!paused && next && (
+          <>
+            {" "}
+            <span className="font-semibold text-ink">Next:</span> {TODO_VERB[next.kind]}{" "}
+            <Link href={`/person?id=${encodeURIComponent(next.c.id)}`} className="font-medium text-brass-ink hover:underline">
+              {first(next.c.name)}
+            </Link>
+            .
+          </>
+        )}
+        {!paused && !next && !people.length && (
+          <>
+            {" "}
+            <span className="font-semibold text-ink">Next:</span>{" "}
+            <Link href={`/find?banks=${encodeURIComponent(v.r.name)}`} className="font-medium text-brass-ink hover:underline">
+              find people here
+            </Link>
+            .
+          </>
+        )}
+      </p>
+    </div>
   );
 }
 

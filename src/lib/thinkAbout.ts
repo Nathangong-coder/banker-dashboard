@@ -440,11 +440,11 @@ export function standing(c: Contact, now: number, isReferrer: (c: Contact) => bo
   if (q) return { engaged, listed: false, text: `An email to them is scheduled for ${md(q)}: nothing to do until it goes out.` };
   if (c.mail?.otherPerson) return { engaged, listed: false, text: `The address on file belongs to ${c.mail.otherPerson}: fix it to track them.` };
   if (c.status === "done") return { engaged, listed: false, text: "Status is Done, so they're not tracked. Change the status to track them again." };
-  if (c.status === "ignored") return { engaged, listed: false, text: "Moved on. Bring them back on Bank coverage to track them again." };
+  if (c.status === "ignored") return { engaged, listed: false, text: "Stopped, no reply. Bring them back on their bank's page to track them again." };
   if (c.outcome) return { engaged, listed: false, text: `Closed: ${c.outcome.kind.replace("_", " ")}.` };
   if (c.resolved) return { engaged, listed: false, text: `Resolved by you ${md(c.resolved.at)}: ${c.resolved.note}. Back on the list when they write again.` };
   if (c.call && Date.parse(c.call.at) > now) return { engaged, listed: false, text: `Call on ${md(c.call.at)}: nothing to chase before it.` };
-  if (!engaged) return { engaged, listed: false, text: "No reply or chat yet: they're on Cold outreach." };
+  if (!engaged) return { engaged, listed: false, text: "No reply or chat yet: their follow-ups are on Send emails." };
   const ex = lastExchange(c);
   if (!ex.you) return { engaged, listed: false, text: "You haven't emailed them since you talked: send a thank-you or note (it shows here once a chat or reply is on record)." };
   return { engaged, listed: false, text: `You wrote last (${md(ex.you)}); nothing to follow up on yet.` };

@@ -113,17 +113,17 @@ export function DeskDashboard({ v }: { v: BankView }) {
     <section id="desks" className="scroll-mt-28 rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-2">
         <LayoutGrid className="size-[18px] text-muted" aria-hidden="true" />
-        <h2 className="text-[14px] font-semibold text-ink">People by desk</h2>
+        <h2 className="text-[14px] font-semibold text-ink">People by team &amp; office</h2>
         <span className="num text-[12px] text-muted">
           {t.emailed} emailed · <b className="font-semibold text-ink">{t.outstanding} of {t.capacity}</b> waiting
           {t.live > 0 && ` · ${t.live} talking`}
           {t.todo > 0 && <span className="text-red"> · {t.todo} to do</span>}
-          {pick?.length ? " · desks set by you" : ""}
+          {pick?.length ? " · teams & offices set by you" : ""}
         </span>
         <div className="flex-1" />
         <DeskFocusPicker teams={v.deskBase.map((d) => d.team)} />
         <Button size="sm" icon={<SlidersHorizontal className="size-3.5" />} onClick={() => setEditing(true)}>
-          Desks here
+          Teams &amp; offices here
         </Button>
       </header>
       {t.desks.length || unplaced ? (
@@ -135,19 +135,19 @@ export function DeskDashboard({ v }: { v: BankView }) {
         </div>
       ) : (
         <p className="border-t border-line px-4 py-3 text-[13px] text-muted">
-          {focused ? "No desk here matches your focus (only " + [focus?.offices?.[0], focus?.teams?.[0]].filter(Boolean).join(" / ") + "). Clear it, or add a desk with Desks here." : "No desks yet. Add one with Desks here."}
+          {focused ? "No team & office here matches your focus (only " + [focus?.offices?.[0], focus?.teams?.[0]].filter(Boolean).join(" / ") + "). Clear it, or add one with Teams & offices here." : "No teams & offices yet. Add one with Teams & offices here."}
         </p>
       )}
       {passed > 0 && (
         <p className="border-t border-line px-4 py-2 text-[12px] text-muted">
-          {passed} {passed === 1 ? "person" : "people"} you passed on (moved on, bounced, left or said no) {passed === 1 ? "isn't" : "aren't"} shown.{" "}
+          {passed} {passed === 1 ? "person" : "people"} you passed on (stopped with no reply, bounced, left or said no) {passed === 1 ? "isn't" : "aren't"} shown.{" "}
           <Link href={`/sheet?view=contacts&bank=${encodeURIComponent(v.r.name)}`} className="text-brass-ink hover:underline">
             See everyone
           </Link>
         </p>
       )}
       <BulkAddPeople v={v} />
-      <Modal open={editing} onClose={() => setEditing(false)} title={`Desks at ${v.r.name}`}>
+      <Modal open={editing} onClose={() => setEditing(false)} title={`Teams & offices at ${v.r.name}`}>
         <DeskEditor v={v} onDone={() => setEditing(false)} />
       </Modal>
       <Modal open={!!batch} onClose={() => setBatch(null)} title={`Schedule ${batch?.length ?? 0} email${batch?.length === 1 ? "" : "s"}`} wide>
@@ -206,7 +206,7 @@ function DeskColumn({
   return (
     <div className="bg-panel px-5 pt-4 pb-5">
       <div className="flex items-center gap-2">
-        <h3 className="text-[15px] font-semibold text-ink">{noDesk ? "No desk yet" : deskLabel(d.desk)}</h3>
+        <h3 className="text-[15px] font-semibold text-ink">{noDesk ? "No team or office yet" : deskLabel(d.desk)}</h3>
         <span className="num text-[12px] text-muted">{d.people.length}</span>
         {!noDesk && (
           <span className="ml-auto">
@@ -215,13 +215,13 @@ function DeskColumn({
         )}
       </div>
       {noDesk ? (
-        <p className="mt-1 text-[12.5px] text-muted">No office set, or an office / team you don&apos;t target here. Edit someone (✎) to set their office and they move onto that desk.</p>
+        <p className="mt-1 text-[12.5px] text-muted">No office set, or an office / team you don&apos;t target here. Edit someone (✎) to set their office and they move onto that team &amp; office.</p>
       ) : (
         <div className="num mt-1 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
           <span className={cn("size-1.5 rounded-full", state.dot)} aria-hidden="true" />
           <span className="text-ink-2">{state.text}</span>
           <span aria-hidden="true">·</span>
-          <span title="Emailed, no reply yet, not moved on">
+          <span title="Emailed, no reply yet, not stopped">
             <b className="font-semibold text-ink">{d.outstanding.length} of {d.cap}</b> waiting
           </span>
           <span aria-hidden="true">·</span>
@@ -274,7 +274,7 @@ function DeskColumn({
               </Button>
             )}
             {s.id === "ready" && !noDesk && ticked.length > d.open && !d.live.length && <p className="mt-1.5 text-[12px] text-amber">More than the {d.open} open here (your cap is {d.cap} waiting at once).</p>}
-            {s.id === "held" && <p className="mt-1 text-[12px] text-muted">Your rule: no VP+ without a tie. Open someone to email them anyway.</p>}
+            {s.id === "held" && <p className="mt-1 text-[12px] text-muted">Your rule: no VPs and above without something in common. Open someone to email them anyway.</p>}
             {s.id === "noEmail" && (
               <Button size="sm" className="mt-2" disabled={!!busy} onClick={() => onEmails(d.noEmail)} title="Look them up with Apollo / Hunter and see what each found">
                 Find emails…
@@ -380,7 +380,7 @@ function TasteTeams({ v }: { v: BankView }) {
         ))}
       </div>
       <p className="mt-1.5 text-[12px] text-muted">
-        {teams.length ? `Desks: ${teams.join(", ")} in ${offices.length ? offices.join(", ") : "your usual offices"}, unless you pick desks below.` : "None picked: your usual desks."}
+        {teams.length ? `Teams: ${teams.join(", ")} in ${offices.length ? offices.join(", ") : "your usual offices"}, unless you pick below.` : "None picked: your usual teams & offices."}
       </p>
     </div>
   );
@@ -435,7 +435,7 @@ function DeskEditor({ v, onDone }: { v: BankView; onDone: () => void }) {
               />
               <span className="font-medium">{deskLabel(d)}</span>
               <span className="text-[12px] text-muted">
-                {base.has(id) ? "your usual desk" : "added"}
+                {base.has(id) ? "your usual" : "added"}
                 {people ? ` · ${people} ${people === 1 ? "person" : "people"} there` : ""}
               </span>
             </li>
@@ -443,7 +443,7 @@ function DeskEditor({ v, onDone }: { v: BankView; onDone: () => void }) {
         })}
       </ul>
       <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
-        <span className="text-[12px] text-muted">Add a desk</span>
+        <span className="text-[12px] text-muted">Add a team &amp; office</span>
         <Select className="h-8" value={office} onChange={(e) => setOffice(e.target.value)} aria-label="Office">
           {OFFICES.map((o) => (
             <option key={o}>{o}</option>
@@ -469,7 +469,7 @@ function DeskEditor({ v, onDone }: { v: BankView; onDone: () => void }) {
       </div>
       <div className="flex items-center gap-2 border-t border-line pt-3">
         <Button variant="ghost" onClick={() => save(undefined)} disabled={!pick?.length}>
-          Use my usual desks
+          Use my usual teams &amp; offices
         </Button>
         <div className="flex-1" />
         <Button onClick={onDone}>Cancel</Button>

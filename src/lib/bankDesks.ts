@@ -235,7 +235,7 @@ export const DESK_SECTION_TITLE: Record<DeskSectionId, string> = {
   waiting: "Waiting on a reply",
   replied: "Replied earlier",
   ready: "Ready to email",
-  held: "Held: VP and above",
+  held: "Too senior to email first",
   noEmail: "Need an email",
   other: "Not emailed",
 };
@@ -252,7 +252,7 @@ function talkingNote(c: Contact): string {
   const heard = [c.lastHeardAt, c.repliedAt].filter((x): x is string => !!x).sort().pop();
   if (c.call?.at) return join(Date.parse(c.call.at) > Date.now() ? `Call ${md(c.call.at)}` : `Talked ${md(c.call.at)}`, c.position);
   if (heard) return join(`Replied ${md(heard)}`, c.position);
-  return join(c.liveMark === "live" ? "Marked live" : "Talking", c.position);
+  return join(c.liveMark === "live" ? "Marked as talking" : "Talking", c.position);
 }
 
 /**

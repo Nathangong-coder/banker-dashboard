@@ -578,8 +578,8 @@ export interface Settings {
   outreach: import("./outreach").OutreachRules;
   /** Your call availability and the reply / invite templates (lib/scheduling.ts). undefined = defaults. */
   scheduling?: import("./scheduling").SchedulingSettings;
-  /** Automatic reminders. `whatsappDaily` undefined = on once WhatsApp is connected. */
-  alerts?: { whatsappDaily?: boolean };
+  /** Automatic reminders. `whatsappDaily` / `ntfyNight` undefined = on once WhatsApp / an ntfy topic is set (the 9 PM text). */
+  alerts?: { whatsappDaily?: boolean; ntfyNight?: boolean };
   /**
    * This browser's account on the dashboard's server (api/server): random id + secret token, made in the browser.
    * The server keeps Gmail access (to send queued drafts) and the 9am WhatsApp text for it. Never exported.

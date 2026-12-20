@@ -42,6 +42,7 @@ const TOOLS: Tool[] = [
       return {
         gmail: a.google?.email ?? null,
         whatsappText: !!a.whatsapp,
+        ntfyText: !!a.ntfy,
         calendar: !!a.google?.calendar,
         replyTracking: !!a.google?.read,
         trackedPeople: a.track?.length ?? 0,

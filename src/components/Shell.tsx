@@ -8,7 +8,8 @@ import { useStore } from "@/lib/store";
 import { useExtensionBridge } from "@/lib/applyBridge";
 import { useSaveShortcut } from "./useSaveShortcut";
 import { coldDueCount } from "@/lib/followupsOverview";
-import { todoGroup, todoItems } from "@/lib/todoList";
+import { todoItems } from "@/lib/todoList";
+import { queueCounts } from "@/lib/queues";
 import { upkeepPatches } from "@/lib/contactUpkeep";
 import { properBankName } from "@/lib/banks";
 import { Toaster, toast } from "./ui";
@@ -318,7 +319,7 @@ function useServerSync(ready: boolean) {
       clearTimeout(t);
       clearInterval(evening);
     };
-  }, [ready, syncing, sends, settings.followUp, settings.keys.whatsappPhone, settings.keys.whatsappApiKey, settings.alerts]);
+  }, [ready, syncing, sends, settings.followUp, settings.keys.whatsappPhone, settings.keys.whatsappApiKey, settings.keys.ntfyTopic, settings.keys.ntfyServer, settings.alerts]);
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -406,11 +407,11 @@ export function Shell({ children }: { children: ReactNode }) {
     const i = setInterval(() => setClock(Date.now()), 10 * 60_000);
     return () => clearInterval(i);
   }, []);
-  const todoDue = useMemo(
-    () => todoItems(contacts, banks, fu, reminders, clock).filter((i) => todoGroup(i.due, clock) === "overdue" || todoGroup(i.due, clock) === "today").length,
-    [contacts, banks, fu, reminders, clock],
-  );
-  const badge = (href: string) => (href === "/todo" ? todoDue : href === "/followups" ? due : href === "/info-sessions" ? toReview : 0);
+  // One job per page (spec 2026-12-18): Today counts only its own queue (what you owe people talking to you), Send
+  // emails the follow-ups due, Scheduled what's on its way: every to-do in exactly one queue (lib/queues.ts).
+  const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock), contacts, clock, settings), [contacts, banks, fu, reminders, clock, settings]);
+  // /followups (Follow-ups, under More) has no count of its own: its due list is Send emails' number.
+  const badge = (href: string) => (href === "/todo" ? counts.today : href === "/outreach" ? counts.followUpsDue : href === "/outgoing" ? counts.scheduled : href === "/info-sessions" ? toReview : 0);
 
   if (BARE_PATHS.includes(path) || path.startsWith("/welcome/"))
     return (

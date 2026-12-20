@@ -49,11 +49,12 @@ export const TOURS: Record<TourId, TourDef> = {
     icon: Compass,
     stops: [
       { path: "/", title: "Welcome to Coverage", body: "A quick look at where things are. After this, each section has its own tour (Home → Learn each section) that sets it up with you and has you try it." },
-      { path: "/", target: "cat-Home", title: "Home", body: ({ cycles }) => `Your day: what needs you tonight, your recruiting cycles${cycles.length ? ` (${cycles.join("; ")})` : ""}, and the checklist of section tours.` },
-      { target: "cat-Banks", title: "Banks", body: "Every firm you picked: one Process board per cycle, Bank coverage by office, and your spreadsheet if you have one." },
-      { target: "cat-Outreach", title: "Outreach", body: "Find bankers, find their emails, draft first emails in your words and schedule them in Gmail." },
-      { target: "cat-Follow-ups", title: "Follow-ups", body: "To-do has everything due. Cold outreach = no reply yet; Warm = people you've talked to (thank-yous, replies, check-ins)." },
-      { target: "cat-Prep", title: "Prep", body: "Your calendar's coffee chats, a brief and questions before each one, and a log of how it went." },
+      { path: "/", target: "cat-Today", title: "Today", body: ({ cycles }) => `What you owe people already talking to you: replies, thank-yous, check-ins, reminders. Home (the logo) has your recruiting cycles${cycles.length ? ` (${cycles.join("; ")})` : ""} and the checklist of section tours.` },
+      { target: "cat-Send emails", title: "Send emails", body: "Get cold emails out: find bankers and their emails, draft first emails in your words, and send the follow-ups that are due." },
+      { target: "cat-Scheduled", title: "Scheduled", body: "Everything on its way out and when. Change a time or cancel from here." },
+      { target: "cat-Banks", title: "Banks", body: "Where you stand with every firm you picked. Open a bank for everyone there and the next step." },
+      { target: "cat-Prep", title: "Prep", body: "Get ready for your next call or interview: a brief and questions before each one." },
+      { target: "cat-More", title: "More", body: "Every other page, in one list: Find people, Drafts, Follow-ups, Process, your spreadsheet, the calendar, analytics…" },
       { target: "new", title: "+ New", body: "Add a person, a chat log, a reminder or a calendar invite from any page." },
       { target: "help", title: "Lost? Press ?", body: "Replays any tour, reopens your setup (it's saved) and shows the checklist." },
       { target: "profile", title: "Settings", body: "Profile, email settings (templates, signature, send times), keys and reminders." },
@@ -66,7 +67,7 @@ export const TOURS: Record<TourId, TourDef> = {
     icon: Mail,
     test: "A test email in your Gmail drafts",
     stops: [
-      { path: "/outreach", target: "outreach-steps", title: "Outreach home: 4 steps", body: "Find people → find their emails → draft → schedule. Most days you run these four from here in a few clicks." },
+      { path: "/outreach", target: "outreach-steps", title: "Send emails: 4 steps", body: "Find people → find their emails → draft → schedule. Most days you run these four from here in a few clicks." },
       { path: "/outreach", target: "outreach-board", title: "The banks at that step", body: "Each office shows its seats: filled = emailed, outlined = found, empty = still to find. Open a bank to see its people, tick who to email, and Draft & schedule." },
       { path: "/templates", title: "Your templates", body: "The first email and two follow-ups. Blanks like {{first_name}} are filled per banker; [[AI: …]] lines are written only from facts on their LinkedIn. Edit the wording here any time." },
       { path: "/settings?tab=email&sub=writing", title: "What your emails look like", body: "Your real first email, filled for a made-up banker, in your font and signature. Change either and the preview follows.", task: "emailLook" },
@@ -110,7 +111,7 @@ export const TOURS: Record<TourId, TourDef> = {
     stops: [
       { path: "/process", target: "process-cycles", title: "One board per cycle", body: ({ cycles }) => `Switch boards here${cycles.length > 1 ? ` (${cycles.join(" / ")})` : ""}. Each cycle keeps its own firms and steps.` },
       { path: "/process", title: "Drag firms along", body: "Watching → Networking → Applied → First round → Superday → Offer. Coverage guesses the step from your emails and applications; drag to correct it. Star the firms you care most about." },
-      { path: "/coverage", title: "Bank coverage", body: "Each firm by office: who you know there, emailed, talked to, referral. Click a firm for why it's ranked and what to do next." },
+      { path: "/coverage", title: "Banks", body: "Each firm by office: who you know there, emailed, talked to, referral. Click a firm for why it's ranked and what to do next." },
       { path: "/corrections", title: "Fix anything Coverage guessed", body: "Firms, tiers, offices, people's teams and addresses. Your fix always wins." },
     ],
   },
@@ -119,9 +120,9 @@ export const TOURS: Record<TourId, TourDef> = {
     blurb: "To-do, cold follow-ups, warm thank-yous.",
     icon: IceCube,
     stops: [
-      { path: "/todo", title: "To-do", body: "Everything that needs you, by when it's due: follow-ups, thank-yous, replies, reminders, your checklists." },
-      { path: "/followups", title: "Cold outreach", body: "Emails with no reply yet. Follow-up #1 after a week, #2 a week later, then they move on by themselves. Draft & schedule them all in a few clicks." },
-      { path: "/think", title: "Warm follow-ups", body: "People who replied or talked to you: thank-yous within a day, replies you owe, a check-in when someone goes quiet." },
+      { path: "/todo", title: "Today", body: "What you owe people already talking to you, by when it's due: replies, thank-yous, check-ins, reminders, your checklists. Cold follow-ups are on Send emails." },
+      { path: "/followups", title: "Follow-ups", body: "Emails with no reply yet. Follow-up #1 after a week, #2 a week later, then they move on by themselves. Draft & schedule them all in a few clicks." },
+      { path: "/think", title: "People who wrote back", body: "People who replied or talked to you: thank-yous within a day, replies you owe, a check-in when someone goes quiet." },
     ],
   },
   prep: {

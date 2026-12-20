@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Outgoing",
-  description: "Every email on its way out: drafts, scheduled in Gmail, and recently sent.",
+  title: "Scheduled",
+  description: "What's going out and when: change a time or cancel it.",
   alternates: { canonical: "/outgoing" },
 };
 

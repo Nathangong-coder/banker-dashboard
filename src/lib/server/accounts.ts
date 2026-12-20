@@ -38,6 +38,8 @@ export interface Account {
   /** `read`: read-only Gmail was granted too (hourly reply / thank-you / intro tracking, lib/server/gmailTrack.ts). */
   google?: { refresh: string; email: string; connectedAt: string; calendar?: boolean; read?: boolean; docs?: boolean; scopes?: string[] };
   whatsapp?: { phone: string; apiKey: string };
+  /** ntfy push for the 9 PM text and info-session texts (owner, 2026-12-18): https server + sealed topic. */
+  ntfy?: { server: string; topic: string };
   /** Local day (YYYY-MM-DD in `tz`) → what the 9 PM text says. */
   digests: Record<string, { items: DigestItem[]; queued: number }>;
   /** When the dashboard last pushed `digests` (the text says "as of …" when it's old). */
@@ -172,6 +174,7 @@ export async function mergeAccounts(keepId: string, dropId: string) {
     ...keep,
     google: keep.google ?? drop.google,
     whatsapp: keep.whatsapp ?? drop.whatsapp,
+    ntfy: keep.ntfy ?? drop.ntfy,
     capture: keep.capture ?? drop.capture,
     twilio: keep.twilio ?? drop.twilio,
     people: keep.people ?? drop.people,

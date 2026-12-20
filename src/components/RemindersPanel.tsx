@@ -150,12 +150,25 @@ export function Reminders() {
             <Channel
               icon={<Smartphone />}
               title="Phone push (ntfy)"
-              sub={ntfyReady ? "Free push notifications through the ntfy app. Can schedule up to 3 days ahead." : <SetupHint text="Install the ntfy app, subscribe to a hard-to-guess topic, and paste that topic in" />}
+              sub={
+                ntfyReady ? (
+                  <>
+                    Free push through the ntfy app (topic <span className="font-mono">{k.ntfyTopic}</span>).{" "}
+                    {settings.alerts?.ntfyNight !== false ? "Your 9 PM text goes here too; the server sends it when automatic sending is on." : "The 9 PM text isn't sent here."}
+                  </>
+                ) : (
+                  <NtfySetup onSaved={(topic) => setSettings((x) => ({ ...x, keys: { ...x.keys, ntfyTopic: topic, ntfyServer: x.keys.ntfyServer || "https://ntfy.sh" } }))} />
+                )
+              }
             >
               {ntfyReady && (
                 <>
+                  <label className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap">
+                    <Checkbox checked={settings.alerts?.ntfyNight !== false} onChange={(on) => setSettings((x) => ({ ...x, alerts: { ...x.alerts, ntfyNight: on } }))} />
+                    9 PM text here
+                  </label>
                   <Button size="sm" variant="ghost" loading={busy === "test-ntfy"} onClick={() => test("ntfy")}>
-                    Send test
+                    Send me a test
                   </Button>
                   <Button size="sm" variant="brass" loading={busy === "ntfy"} onClick={() => schedule("ntfy")}>
                     Schedule next 3 days
@@ -240,6 +253,48 @@ function Channel({ icon, title, sub, status, children }: { icon: React.ReactNode
       </div>
       {children && <div className="flex flex-wrap items-center gap-1.5">{children}</div>}
     </li>
+  );
+}
+
+/** A random topic nobody can guess: "coverage-" + 12 base32 characters. */
+function newTopic() {
+  const abc = "abcdefghijklmnopqrstuvwxyz234567";
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return `coverage-${Array.from(bytes, (b) => abc[b & 31]).join("")}`;
+}
+
+/** No ntfy topic yet: offer a generated one; it's saved only after a test push to it goes through. */
+function NtfySetup({ onSaved }: { onSaved: (topic: string) => void }) {
+  const [topic] = useState(newTopic);
+  const [busy, setBusy] = useState(false);
+  const settings = useStore((s) => s.settings);
+  const use = async () => {
+    setBusy(true);
+    try {
+      await callApi("/api/notify", { channel: "ntfy", title: "Coverage test", message: "ntfy is set up. Your 9 PM text will arrive here.", ntfy: { server: settings.keys.ntfyServer || "https://ntfy.sh", topic } }, settings);
+      onSaved(topic);
+      toast.ok("Sent a test push. If it arrived, you're set.");
+    } catch (e) {
+      toast.err((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <span className="block space-y-1.5">
+      <span className="block">
+        Install the ntfy app (<a className="text-brass-ink underline" href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy.sh</a>) and subscribe to this topic:{" "}
+        <span className="font-mono text-ink">{topic}</span>. Your 9 PM text and alerts go there. Anyone who knows the topic can read it.
+      </span>
+      <span className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant="brass" loading={busy} onClick={use}>
+          Send a test and use it
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard?.writeText(topic).then(() => toast.ok("Copied."))}>
+          Copy topic
+        </Button>
+      </span>
+    </span>
   );
 }
 

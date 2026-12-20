@@ -1,6 +1,6 @@
 import { cleanLayout } from "@/lib/textLayout";
 import { errorResponse } from "@/lib/server/http";
-import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, type Account } from "@/lib/server/accounts";
+import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, unseal, type Account } from "@/lib/server/accounts";
 import { accessToken, infoSessionsBetween, listEvents } from "@/lib/server/google";
 import { verifyQstash } from "@/lib/server/jobs";
 import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
@@ -9,6 +9,8 @@ import { sweepDrafts } from "@/lib/server/draftSweep";
 import { PgStore } from "@/lib/server/store";
 import { planItems } from "@/lib/server/tonight";
 import { sendWhatsApp } from "@/lib/server/whatsapp";
+import { sendNtfy } from "@/lib/server/ntfy";
+import { channelNote, channelParts, channelsOf, sendEverywhere, type ChannelTally, type NightChannel } from "@/lib/nightChannels";
 import { LABELS, TEXT_HOUR, afterCallLines, jobRunLine, nextTextDay, nightMessages, type CallPerson, type DigestItem } from "@/lib/digestFormat";
 import { looksLikeChat, matchEvent } from "@/lib/calendarMatch";
 import { followUpTiming, reminderDue } from "@/lib/infoSessions";
@@ -139,23 +141,47 @@ async function nightText(a: Account, app: string) {
   // failure on message 2 never repeats message 1 every hour.
   const part = await db().get<string>(DIGEST_PART(id));
   const done = part?.startsWith(`${day}|`) ? Number(part.slice(day.length + 1)) || 0 : 0;
+  // ntfy first, then WhatsApp; a message counts once either took it (lib/nightChannels.ts), so the part counter
+  // advances and a channel that's down (CallMeBot out of messages) never makes the other repeat message 1 every hour.
+  const channels = channelsOf(a);
+  const tallies = new Map<NightChannel, ChannelTally>();
+  const secrets = textSecrets(a);
   let i = done;
-  try {
-    let reply = "";
-    for (; i < messages.length; i++) {
-      if (i > done) await new Promise((r) => setTimeout(r, 4000));
-      reply = await sendWhatsApp(a, messages[i]);
-      await db().set(DIGEST_PART(id), `${day}|${i + 1}`, { ex: 86_400 });
-    }
-    await db().del(DIGEST_ERR(id));
-    await db().set(DIGEST_NOTE(id), `${day}: ${messages.length} message${messages.length === 1 ? "" : "s"}, CallMeBot said "${reply}"`);
-    return true;
-  } catch (e) {
-    // Give the next hour a try, and tell the dashboard why.
-    await db().set(DIGEST_DAY(id), prev ?? "");
-    await db().set(DIGEST_ERR(id), `${day}: ${i ? `${i} of ${messages.length} sent, then ` : ""}${(e as Error).message}`);
-    return false;
+  for (; i < messages.length; i++) {
+    if (i > done) await new Promise((r) => setTimeout(r, 4000));
+    const title = `Coverage: 9 PM text${messages.length > 1 ? ` (${i + 1}/${messages.length})` : ""}`;
+    const ok = await sendEverywhere(channels, (ch) => sendOn(a, ch, title, messages[i]), tallies, secrets);
+    if (!ok) break;
+    await db().set(DIGEST_PART(id), `${day}|${i + 1}`, { ex: 86_400 });
   }
+  const note = channelNote(day, messages.length, [...tallies.values()]);
+  if (i >= messages.length) {
+    await db().del(DIGEST_ERR(id));
+    await db().set(DIGEST_NOTE(id), note);
+    return true;
+  }
+  // Every channel failed on message i + 1: give the next hour a try, and tell the dashboard why.
+  await db().set(DIGEST_DAY(id), prev ?? "");
+  await db().set(DIGEST_ERR(id), `${day}: ${i ? `${i} of ${messages.length} sent, then ` : ""}no channel took message ${i + 1} · ${channelParts(messages.length, [...tallies.values()])}`);
+  return false;
+}
+
+/** The ntfy topic and the WhatsApp number: kept out of any stored error. */
+function textSecrets(a: Account) {
+  const out: string[] = [];
+  try {
+    if (a.ntfy) out.push(unseal(a.ntfy.topic));
+    if (a.whatsapp) out.push(unseal(a.whatsapp.phone), unseal(a.whatsapp.apiKey));
+  } catch {
+    /* unreadable: the senders fail on their own */
+  }
+  return out;
+}
+
+/** One text through one channel; resolves with the channel's answer (CallMeBot's status), throws on failure. */
+async function sendOn(a: Account, ch: NightChannel, title: string, text: string): Promise<string | void> {
+  if (ch === "ntfy") return sendNtfy(a, title, text);
+  return sendWhatsApp(a, text);
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -169,7 +195,8 @@ const timeIn = (tz: string, at: Date) => new Intl.DateTimeFormat("en-US", { time
  * claim so the next hour retries. Returns how many texts went out.
  */
 async function infoSessionReminders(a: Account, req: Request) {
-  if (!a.google?.calendar || !a.whatsapp) return 0;
+  const channels = channelsOf(a);
+  if (!a.google?.calendar || !channels.length) return 0;
   const now = Date.now();
   const sessions = (await infoSessionsBetween(a, new Date(now - 3 * 3600_000).toISOString(), new Date(now + 3 * 3600_000).toISOString())).filter((s) => !s.allDay);
   let sent = 0;
@@ -198,7 +225,8 @@ async function infoSessionReminders(a: Account, req: Request) {
             : `2) It's ${WEEKDAYS[wd]}: send thank-yous tonight or next week? Pick here: ${review}`;
         text = `✅ *${title}* just ended. 1) Send who you met: ${capture} ${when}`;
       }
-      await sendWhatsApp(a, text);
+      // Sent when ntfy or WhatsApp took it; neither → the claim is freed and the next hour retries.
+      if (!(await sendEverywhere(channels, (ch) => sendOn(a, ch, "Coverage: info session", text), new Map()))) throw new Error("no channel took it");
       sent++;
     } catch {
       await db().del(key);
@@ -208,8 +236,8 @@ async function infoSessionReminders(a: Account, req: Request) {
 }
 
 /**
- * Hourly (QStash schedule), for every account with WhatsApp: info-session reminders (any day, needs Calendar access)
- * and, every night from 9 PM local, the night's messages via CallMeBot.
+ * Hourly (QStash schedule), for every account with ntfy or WhatsApp: info-session reminders (any day, needs Calendar
+ * access) and, every night from 9 PM local, the night's messages (ntfy push and / or CallMeBot).
  */
 export async function POST(req: Request) {
   try {
@@ -226,7 +254,7 @@ export async function POST(req: Request) {
       if (a.google?.read) await ensureWatch(a).catch((e: Error) => console.warn(`[gmail-push] watch ${a.id}: ${e.message.slice(0, 200)}`));
       // Open tracking: the image on drafts written in Gmail that have sat 10 minutes.
       if (a.tracking?.on) await sweepDrafts(a, req, { minGapMs: 5 * 60_000, budgetMs: 20_000 }).catch((e: Error) => console.warn(`[sweep] ${a.id}: ${e.message.slice(0, 200)}`));
-      if (!a.whatsapp) continue;
+      if (!a.whatsapp && !a.ntfy) continue;
       try {
         sessionTexts += await infoSessionReminders(a, req);
       } catch {

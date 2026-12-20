@@ -8,7 +8,9 @@ import { ObjectHeader, Tabs } from "@/components/crm";
 import { Button, Card, Checkbox, Empty, Menu, Modal, toast } from "@/components/ui";
 import { gmailThreadUrl } from "@/lib/gmailLinks";
 import { PersonLinks } from "@/components/PersonLinks";
-import { ScheduledList } from "@/components/ScheduledList";
+import { useTaste } from "@/lib/tasteActions";
+import { todoItems } from "@/lib/todoList";
+import { splitQueues } from "@/lib/queues";
 import { bankKey, useStore } from "@/lib/store";
 import { type BoardOffice, type BoardRow } from "@/lib/outreachBoard";
 import { useOutreachBoard, type FilteredBank } from "@/components/useOutreachBoard";
@@ -43,8 +45,6 @@ import { byConnection } from "@/lib/plannedConnection";
 
 export default function OutreachHome() {
   const router = useRouter();
-  const contacts = useStore((s) => s.contacts);
-  const banks = useStore((s) => s.banks);
   const settings = useStore((s) => s.settings);
   const templates = useStore((s) => s.templates);
   const linkedinOn = useExtension((s) => !!s.features.linkedinPeople);
@@ -110,8 +110,10 @@ export default function OutreachHome() {
   // Opens the schedule dialog with every name listed (leave anyone out, change any time). It never makes Gmail drafts.
   const schedule = (list: Contact[]) => setBatch(list);
 
-  const [tab, setTab] = useState<OutTab>("first");
-  const followUpsDue = useMemo(() => dueFollowUps(contacts, banks, settings.followUp).length, [contacts, banks, settings.followUp]);
+  // ?tab=followups (Today's "6 follow-ups due â†’ Send emails") opens that tab.
+  const [tab, setTab] = useState<OutTab>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "followups" ? "followups" : "first"));
+  const dueRows = useDueFollowUps();
+  const followUpsDue = dueRows.length;
   // The step shown: the furthest one with work (schedule → draft → emails → people) until you pick one.
   const counts: Record<Stage, number> = { people: missing, emails: needEmail.length, draft: ready.length, schedule: drafted.length };
   const auto: Stage = counts.schedule ? "schedule" : counts.draft ? "draft" : counts.emails ? "emails" : "people";
@@ -126,21 +128,24 @@ export default function OutreachHome() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <ObjectHeader
         icon={<Send className="size-[18px]" />}
-        title="Outreach"
+        title="Send emails"
+        sub="Get cold emails out: first emails and the follow-ups that are due."
         actions={
           <Menu
+            label="More for Send emails"
             items={[
               { label: "Search hooks", hint: "What gets typed into LinkedIn", onClick: () => router.push("/settings?tab=email&sub=search") },
               { label: "Offices & groups per bank", hint: "Pick the office you're going for at each bank", onClick: () => router.push("/settings?tab=outreach#bank-desks") },
               { label: "Find people page", hint: "LinkedIn, Google or Apollo search", onClick: () => router.push("/find") },
               { label: "Drafts", hint: "Write, check and schedule first emails in bulk", onClick: () => router.push("/drafts") },
-              { label: "Cold outreach", hint: "Follow-ups due, drafted, scheduled", onClick: () => router.push("/followups") },
+              { label: "Follow-ups", hint: "Every follow-up: history, calendar, who's waiting on a reply", onClick: () => router.push("/followups") },
+              { label: "Scheduled", hint: "What's going out and when", onClick: () => router.push("/outgoing") },
             ]}
           />
         }
       />
 
-      <Card className="overflow-visible">
+      <Card className="relative overflow-visible">
         <Tabs
           className="px-3"
           value={tab}
@@ -148,9 +153,12 @@ export default function OutreachHome() {
           tabs={[
             { id: "first", label: "First emails" },
             { id: "followups", label: "Follow-ups due", count: followUpsDue },
-            { id: "scheduled", label: "Scheduled" },
           ]}
         />
+        {/* What's on its way is Scheduled's job (one place per job, spec 2026-12-18): a link, not a third copy of that list. */}
+        <Link href="/outgoing" className="absolute top-0 right-3 hidden h-10 items-center gap-1 text-[12.5px] font-medium text-brass-ink hover:underline sm:inline-flex">
+          See what&rsquo;s scheduled <ChevronRight className="size-3.5" aria-hidden="true" />
+        </Link>
 
         {tab === "first" && (
           <>
@@ -216,12 +224,7 @@ export default function OutreachHome() {
             <FilteredBanks filtered={filtered} />
           </>
         )}
-        {tab === "followups" && <FollowUps contacts={contacts} banks={banks} templates={templates} />}
-        {tab === "scheduled" && (
-          <div className="p-3">
-            <ScheduledList />
-          </div>
-        )}
+        {tab === "followups" && <FollowUps rows={dueRows} templates={templates} />}
       </Card>
 
       <Modal open={!!batch} onClose={() => setBatch(null)} title={`Schedule ${batch?.length ?? 0} email${batch?.length === 1 ? "" : "s"}`} wide>
@@ -231,7 +234,7 @@ export default function OutreachHome() {
   );
 }
 
-type OutTab = "first" | "followups" | "scheduled";
+type OutTab = "first" | "followups";
 type Stage = "people" | "emails" | "draft" | "schedule";
 const ORDER: Stage[] = ["people", "emails", "draft", "schedule"];
 
@@ -303,13 +306,26 @@ function StepTabs({ stage, counts, onPick }: { stage: Stage; counts: Record<Stag
   );
 }
 
-/** The follow-ups the tab counts: due, with an email, not already on its way. */
-function dueFollowUps(contacts: Contact[], banks: ReturnType<typeof useStore.getState>["banks"], fu: ReturnType<typeof useStore.getState>["settings"]["followUp"]) {
-  return contacts
-    .map((c) => ({ c, a: nextAction(c, fu, banks[bankKey(c.bank, c.region)]) }))
-    .filter(({ c, a }) => a.kind === "follow_up" && a.isDue && !a.unknownDate && !!c.email && !c.serverSend && c.gmailSchedule?.state !== "waiting" && c.gmailSchedule?.state !== "scheduled")
-    .sort((x, y) => (x.a.due?.getTime() ?? 0) - (y.a.due?.getTime() ?? 0));
+/**
+ * The follow-ups the tab lists: Send emails' queue (lib/queues.ts#splitQueues `send`, due now), so the tab, the bar's
+ * count and Today's "N follow-ups due" line are the same people; anyone with an email on its way is on Scheduled.
+ */
+function useDueFollowUps() {
+  const contacts = useStore((s) => s.contacts);
+  const banks = useStore((s) => s.banks);
+  const fu = useStore((s) => s.settings.followUp);
+  const reminders = useStore((s) => s.coverage.reminders);
+  const taste = useTaste();
+  const [now] = useState(() => Date.now());
+  return useMemo(() => {
+    const { send } = splitQueues(todoItems(contacts, banks, fu, reminders, now, taste), contacts, now);
+    return send
+      .filter((i) => !i.soon && i.c)
+      .map((i) => ({ c: i.c!, a: nextAction(i.c!, fu, banks[bankKey(i.c!.bank, i.c!.region)], new Date(now)) }))
+      .sort((x, y) => (x.a.due?.getTime() ?? 0) - (y.a.due?.getTime() ?? 0));
+  }, [contacts, banks, fu, reminders, taste, now]);
 }
+type DueRow = ReturnType<typeof useDueFollowUps>[number];
 
 /* ---------------- the banks at the picked step ---------------- */
 
@@ -322,13 +338,18 @@ function Seats({ o }: { o: BoardOffice }) {
         {o.office} {o.team}
       </span>
       {o.full ? (
-        <Check className="size-3.5 text-green" aria-label="full" />
+        <Check className="size-3.5 text-green" aria-label="full: someone is talking with you or referred you here" />
       ) : (
-        <span className="inline-flex gap-[3px]" aria-hidden="true">
-          {cells.map((k, i) => (
-            <span key={i} className={cn("size-3 rounded-[3px]", k === "emailed" ? "bg-brass-strong" : k === "found" ? "border border-brass-strong bg-brass-soft" : "border border-line-2")} />
-          ))}
-        </span>
+        <>
+          <span className="inline-flex gap-[3px]" aria-hidden="true">
+            {cells.map((k, i) => (
+              <span key={i} className={cn("size-3 rounded-[3px]", k === "emailed" ? "bg-brass-strong" : k === "found" ? "border border-brass-strong bg-brass-soft" : "border border-line-2")} />
+            ))}
+          </span>
+          <span className="sr-only">
+            : {o.awaiting} emailed, {o.found} found, {o.missing} to find
+          </span>
+        </>
       )}
     </span>
   );
@@ -357,7 +378,7 @@ function BankList(p: { board: BoardRow[]; rows: BoardRow[]; stage: Stage; viewOf
   if (!p.board.length)
     return (
       <Empty icon={<Mail className="size-5" />} title="No banks yet">
-        Import your spreadsheet or add banks on Bank coverage → Settings.
+        Import your spreadsheet or add banks on Banks → Settings.
       </Empty>
     );
   const rows = all ? p.board : p.rows;
@@ -524,7 +545,7 @@ function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails,
           <div className="flex min-h-10 flex-wrap items-center gap-3 px-3 py-1.5 text-[12px]">
             {pickable.length > 0 && <Checkbox checked={allOn} onChange={(on) => setSel(on ? new Set(pickable.map((c) => c.id)) : new Set())} label="Select everyone" />}
             <span className="font-medium text-ink-2">{everyone ? `Everyone found here (${r.found.length})` : `${plural(stepList.length, "person", "people")} ${STEP_NOUN[stage]}`}</span>
-            {r.held.length > 0 && (stage === "draft" || stage === "people" || everyone) && <LabeledCheck checked={vp} onChange={setVp} label="Include VP+" title="Your rule is VPs and below unless you share a tie" />}
+            {r.held.length > 0 && (stage === "draft" || stage === "people" || everyone) && <LabeledCheck checked={vp} onChange={setVp} label="Include VPs and above" title="Your rule: VPs and above are too senior to email first unless you have something in common" />}
             <span className="flex-1" />
             {stage === "people" && !everyone && r.missing > 0 && (linkedinOn ? <Button size="sm" disabled={!!busy} icon={<Search className="size-3.5" />} onClick={() => onFind(r)}>Search LinkedIn for {r.missing}</Button> : <Link href={`/find?banks=${encodeURIComponent(r.bank)}`} className="font-medium text-brass-ink hover:underline">Find people here</Link>)}
             {pickable.length > 0 && (
@@ -534,7 +555,7 @@ function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails,
             )}
           </div>
           {people.map((c) => {
-            const state = !emailUsable(c) ? "Needs email" : c.draft ? (c.draft.gmailDraftId ? "In Gmail" : "Drafted") : r.held.includes(c) ? "VP+: skipped (your rule)" : "Ready to draft";
+            const state = !emailUsable(c) ? "Needs email" : c.draft ? (c.draft.gmailDraftId ? "In Gmail" : "Drafted") : r.held.includes(c) ? "Too senior to email first (your rule)" : "Ready to draft";
             return (
               <div key={c.id} className="px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -665,14 +686,14 @@ function LabeledCheck({ checked, onChange, label, title }: { checked: boolean; o
 
 /* ---------------- follow-ups: your template, word for word ---------------- */
 
-function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks: ReturnType<typeof useStore.getState>["banks"]; templates: ReturnType<typeof useStore.getState>["templates"] }) {
+function FollowUps({ rows, templates }: { rows: DueRow[]; templates: ReturnType<typeof useStore.getState>["templates"] }) {
   const settings = useStore((s) => s.settings);
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
   const [off, setOff] = useState<Set<string>>(new Set());
-  const rows = useMemo(() => dueFollowUps(contacts, banks, settings.followUp), [contacts, banks, settings.followUp]);
-  const toDraft = rows.filter(({ c }) => !off.has(c.id) && pendingFollowUpDraft(c)?.step !== c.followUps + 1);
+  // No address on file = can't be drafted (listed so the count matches; their row says so).
+  const toDraft = rows.filter(({ c }) => !off.has(c.id) && !!c.email && pendingFollowUpDraft(c)?.step !== c.followUps + 1);
   const toSchedule = rows.filter(({ c }) => !off.has(c.id) && pendingFollowUpDraft(c)?.step === c.followUps + 1);
 
   const draftAll = async () => {
@@ -696,7 +717,7 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
     try {
       const s = await scheduleDrafts(toSchedule.map(({ c }) => c.id));
       if (s.overlap.length) toast.info(`Left out (already in Gmail's Scheduled folder): ${s.overlap.slice(0, 4).join(", ")}`);
-      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} follow-ups (6–8 days after your last email, random times in your send window).` : s.note ?? `${s.n} added to "To schedule in Gmail" (see Scheduled below).`);
+      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} follow-ups (6–8 days after your last email, random times in your send window).` : s.note ?? `${s.n} scheduling in Gmail… (see Scheduled).`);
     } catch (e) {
       toast.err((e as Error).message);
     } finally {
@@ -751,6 +772,8 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
                       )
                     ) : mine ? (
                       <span className="text-ink-2">In Gmail</span>
+                    ) : !c.email ? (
+                      <span className="text-amber">No email address</span>
                     ) : (
                       <span className="text-muted">Not drafted yet</span>
                     )}
@@ -762,6 +785,7 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
                       </Button>
                     )}
                     <Menu
+                      label={`More for ${c.name}`}
                       items={[
                         { label: "Open their record", onClick: () => router.push(`/person?id=${encodeURIComponent(c.id)}`) },
                         ...(c.mail?.messages?.at(-1)?.threadId ?? c.threadId ? [{ label: "Open the thread in Gmail", onClick: () => window.open(gmailThreadUrl((c.mail?.messages?.at(-1)?.threadId ?? c.threadId)!), "_blank") }] : []),
@@ -780,7 +804,7 @@ function FollowUps({ contacts, banks, templates }: { contacts: Contact[]; banks:
         </ul>
       ) : (
         <Empty icon={<Check className="size-5" />} title="No follow-ups due">
-          Everything else is on <Link href="/followups" className="text-brass-ink hover:underline">Cold outreach</Link>.
+          New ones show up 5 days after your last email. Every follow-up so far is on <Link href="/followups" className="text-brass-ink hover:underline">Follow-ups</Link>.
         </Empty>
       )}
     </div>

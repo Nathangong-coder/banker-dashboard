@@ -64,7 +64,7 @@ export default function RolodexPage() {
     <>
       <PageHeader
         title="Rolodex"
-        sub="Everyone who wrote back, met you or referred you, from your email conversations, chats and referrals."
+        sub="Find anyone you know and how you know them."
         right={
           <Button icon={<Download className="size-3.5" />} disabled={!shown.length} onClick={download}>
             Export CSV

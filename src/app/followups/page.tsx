@@ -82,7 +82,8 @@ export default function FollowupsPage() {
     <>
       <ObjectHeader
         icon={<IceCube className="size-5" />}
-        title="Cold outreach"
+        title="Follow-ups"
+        sub="Every follow-up to people who haven't replied: history, calendar, and who's waiting on a reply."
         actions={
           <>
             <SendModeMenu onAuto={toReminders} />
@@ -766,7 +767,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
               { label: "Snooze 3 days", icon: <Clock />, onClick: () => snoozeMany(selected, 3) },
               { label: "Snooze a week", icon: <Clock />, onClick: () => snoozeMany(selected, 7) },
               "divider",
-              selWaiting.length > 0 && { label: `Take ${selWaiting.length} off "To schedule in Gmail"`, hint: "The drafts stay in Gmail", icon: <X />, onClick: () => (removeFromHandoff(selWaiting.map((c) => c.id)), toast.ok(`${selWaiting.length} off the list. The drafts stay in Gmail.`)) },
+              selWaiting.length > 0 && { label: `Stop scheduling ${selWaiting.length} in Gmail`, hint: "The drafts stay in Gmail", icon: <X />, onClick: () => (removeFromHandoff(selWaiting.map((c) => c.id)), toast.ok(`${selWaiting.length} off the list. The drafts stay in Gmail.`)) },
               selected.some((c) => c.serverSend) && { label: "Cancel scheduled sends", hint: "The drafts stay in Gmail", icon: <X />, onClick: () => void cancelSends(selected) },
               withDraft.length > 0 && { label: `Discard ${withDraft.length} draft${withDraft.length === 1 ? "" : "s"}`, hint: "Deleted in Gmail too; first emails go back to not contacted", icon: <Trash2 />, onClick: () => void discardDrafts(withDraft) },
               { label: "Stop following up", hint: "Mark them Moved on: no more follow-ups (kept in your sheet)", icon: <UserX />, onClick: () => (stopFollowingUp(selected), setSel(new Set())) },

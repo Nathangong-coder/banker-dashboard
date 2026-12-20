@@ -14,16 +14,42 @@ export function IceCube({ className }: { className?: string }) {
 }
 
 /**
- * Navigation (owner, 2026-11-22): the header lists the categories only; a category's pages appear in the left
- * sidebar once you're in it (Salesforce's app navigation + a vertical sub-nav). Settings, Corrections and
- * Applications live in the profile menu.
+ * Navigation (owner + council of test users, 2026-12-18: "each page should only have 1 real job";
+ * docs/superpowers/specs/2026-12-18-one-job-per-page.md). The bar lists the one-job pages, each named by its job;
+ * every other page is a tool for one of those jobs and sits in ONE "More" menu, grouped with small headings. No route
+ * was removed: global search (ALL_PAGES) and the phone menu still list every page. Settings, Corrections, Admin and
+ * the email settings stay in the profile menu.
  */
-export type NavPage = { href: string; label: string; icon: ComponentType<{ className?: string }>; /** One line under it in the category menu. */ hint?: string };
+export type NavPage = {
+  href: string;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  /** One line: the page's one job (the More menu, search). */
+  hint?: string;
+  /** Other paths that count as this page in the bar (record pages: /bank → Banks, /person → Rolodex). */
+  also?: string[];
+};
 export type NavCategory = { label: string; icon: NavPage["icon"]; pages: NavPage[]; /** Other paths that belong here (record pages). */ also?: string[] };
 
-export const NAV: NavCategory[] = [
+/** The bar, in this order: each page has one job (R1). */
+export const PRIMARY: NavPage[] = [
+  { href: "/todo", label: "Today", icon: ListTodo, hint: "What you owe people already talking to you" },
+  { href: "/outreach", label: "Send emails", icon: Send, hint: "Get cold emails out: first emails and follow-ups due" },
+  { href: "/outgoing", label: "Scheduled", icon: Inbox, hint: "What's going out and when; change or cancel it" },
+  { href: "/coverage", label: "Banks", icon: Building2, hint: "Where you stand with every firm", also: ["/bank"] },
+  { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Find anyone you know and how you know them", also: ["/person"] },
+  { href: "/prep", label: "Prep", icon: Coffee, hint: "Get ready for your next call or interview" },
+  // On the bar since 2026-12-01 (owner: hidden pages were hard to find; it was only in the profile menu).
+  { href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Apply to roles and track each application" },
+];
+
+/**
+ * "More": tools for one of the jobs above, one plain list under small headings. On these pages the left sidebar lists
+ * the page's group, so related tools are one click apart.
+ */
+export const MORE: NavCategory[] = [
   {
-    label: "Home",
+    label: "Overview",
     icon: Home,
     pages: [
       { href: "/", label: "Dashboard", icon: LayoutGrid, hint: "Tonight's list, this week's numbers" },
@@ -31,12 +57,13 @@ export const NAV: NavCategory[] = [
     ],
   },
   {
-    label: "Follow-ups",
-    icon: IceCube,
+    label: "Emails",
+    icon: Mail,
     pages: [
-      { href: "/todo", label: "To-do", icon: ListTodo, hint: "Everything that needs you, cold and warm, by when it's due" },
-      { href: "/followups", label: "Cold outreach", icon: IceCube, hint: "Follow up on emails with no reply yet" },
-      { href: "/think", label: "Warm follow-ups", icon: Flame, hint: "Replies, thank-yous and check-ins with people you've talked to" },
+      { href: "/find", label: "Find people", icon: Search, hint: "Pick banks and who qualifies; Coverage searches LinkedIn in your browser" },
+      { href: "/drafts", label: "Drafts", icon: Mail, hint: "Write, check and put first emails in Gmail in bulk" },
+      { href: "/followups", label: "Follow-ups", icon: IceCube, hint: "Every follow-up: history, calendar, and who's waiting on a reply" },
+      { href: "/think", label: "People who wrote back", icon: Flame, hint: "Who's on Today's list and why" },
       { href: "/ongoing", label: "Conversations", icon: MessagesSquare, hint: "Every email thread with a banker, by who owes the next email" },
     ],
   },
@@ -44,40 +71,37 @@ export const NAV: NavCategory[] = [
     label: "Banks",
     icon: Building2,
     pages: [
-      { href: "/coverage", label: "Bank coverage", icon: Building2, hint: "Every bank by office: who you know, what's next" },
       { href: "/process", label: "Process", icon: Workflow, hint: "Each bank's recruiting step, Watching to Offer" },
       { href: "/sheet", label: "Spreadsheet", icon: Sheet, hint: "Your workbook, grid or contact list" },
     ],
-    also: ["/bank", "/person"],
   },
   {
-    label: "Outreach",
-    icon: Mail,
-    pages: [
-      { href: "/outreach", label: "Outreach home", icon: Send, hint: "Banks missing people: find, draft and schedule in a few clicks" },
-      { href: "/find", label: "Find people", icon: Search, hint: "Pick banks and who qualifies; Coverage searches LinkedIn in your browser" },
-      { href: "/drafts", label: "Drafts", icon: Mail, hint: "Write, check and schedule first emails in bulk" },
-    ],
-  },
-  {
-    label: "Prep",
-    icon: Coffee,
+    label: "Calls & events",
+    icon: CalendarDays,
     pages: [
       { href: "/calendar", label: "Calendar", icon: CalendarDays, hint: "Coffee chats and info sessions on your calendar" },
-      { href: "/prep", label: "Coffee chat prep", icon: Coffee, hint: "Brief, questions and grading for a chat" },
       { href: "/log", label: "Activity log", icon: NotebookPen, hint: "Every conversation you've logged" },
       { href: "/info-sessions", label: "Info sessions", icon: Presentation, hint: "Sessions, who you met, thank-yous" },
     ],
   },
-  // On the bar since 2026-12-01 (owner: hidden pages were hard to find; it was only in the profile menu).
   {
-    label: "Applications",
-    icon: BriefcaseBusiness,
-    pages: [{ href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to, autofill, and each firm's application status" }],
+    label: "Tracking",
+    icon: MailCheck,
+    pages: [
+      { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails, and when" },
+      { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text: what's in it, when it updates, where it goes" },
+      { href: "/inbox", label: "Clean inbox", icon: Archive, hint: "Sort your Gmail inbox: keep what matters, archive the rest" },
+    ],
   },
   // No Agent tab (owner, 2026-12-03: "don't make an agent tab, make things use agents as a default"): the browser
   // agent backs up the fixed steps where they run; its settings are Settings → Data → AI backup.
 ];
+
+/** Every page in the bar and in More (the phone menu lists them flat). */
+export const NAV_PAGES: NavPage[] = [...PRIMARY, ...MORE.flatMap((c) => c.pages)];
+
+/** The bar link a path belongs to (a record page counts as its list: /bank → Banks). */
+export const primaryOf = (path: string) => PRIMARY.find((p) => isActive(p.href, path) || p.also?.some((a) => isActive(a, path)));
 
 /** In the profile menu, not the bar. */
 export const PROFILE_PAGES: NavPage[] = [
@@ -103,21 +127,18 @@ export const EMAIL_SETTINGS: NavCategory = { label: "Email settings", icon: Mail
  * email tracking [and] outgoing… categorized under a section like analytics or tracking"): look-up and upkeep pages,
  * not daily work. In the profile menu; on these pages the sidebar lists them.
  */
-export const TRACKING_PAGES: NavPage[] = [
-  { href: "/outgoing", label: "Outgoing", icon: Inbox, hint: "Every email on its way out: drafts, scheduled in Gmail, sent" },
-  { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails, and when" },
-  { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Everyone who wrote back, met you or referred you" },
-  { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text: what's in it, when it updates, where it goes" },
-  { href: "/inbox", label: "Clean inbox", icon: Archive, hint: "Sort your Gmail inbox: keep what matters, archive the rest" },
-];
-export const TRACKING: NavCategory = { label: "Tracking", icon: MailCheck, pages: TRACKING_PAGES };
+// Since 2026-12-18 Outgoing (= Scheduled) and Rolodex are on the bar, and the rest of Tracking is a group in More.
+export const TRACKING: NavCategory = MORE.find((c) => c.label === "Tracking")!;
+export const TRACKING_PAGES: NavPage[] = TRACKING.pages;
 
 /** Every page once, for search and the phone menu. */
-export const ALL_PAGES: NavPage[] = [...NAV.flatMap((c) => c.pages), ...PROFILE_PAGES, ...TRACKING_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
+export const ALL_PAGES: NavPage[] = [...NAV_PAGES, ...PROFILE_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
 
-export const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
-export const categoryOf = (path: string) =>
-  [...NAV, TRACKING, EMAIL_SETTINGS].find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
+export function isActive(href: string, path: string) {
+  return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
+}
+/** The More group (or email settings) a page is in: the left sidebar lists it. Bar pages have no sidebar. */
+export const categoryOf = (path: string) => [...MORE, EMAIL_SETTINGS].find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
 
 
 /**

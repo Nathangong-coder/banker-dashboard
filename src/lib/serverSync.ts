@@ -29,6 +29,7 @@ import { OPEN_DAYS } from "./pixel";
 import { matchTrackedSends, refreshMx, registerSwept } from "./trackingActions";
 import type { SweptWire } from "./trackingView";
 import { trackingArmOf } from "./outreach";
+import { ntfyFor } from "./nightChannels";
 
 /**
  * The browser half of automatic sending (server half: app/api/server). The browser keeps the source of truth and
@@ -39,6 +40,8 @@ import { trackingArmOf } from "./outreach";
 export interface ServerStatus {
   email: string | null;
   whatsapp: boolean;
+  /** The server pushes the 9 PM text to your ntfy topic too. */
+  ntfy?: boolean;
   /** The server may read your Google Calendar (for the 9 PM thank-you reminders). False = reconnect to add it. */
   calendar?: boolean;
   /** The server may read Gmail (hourly reply / thank-you / referral tracking). False = reconnect to add it. */
@@ -256,17 +259,21 @@ export function syncServer(): Promise<ServerStatus | null> {
     const opens = wantsOpens(st);
     const k = st.settings.keys;
     const whatsappOn = !!(k.whatsappPhone && k.whatsappApiKey) && st.settings.alerts?.whatsappDaily !== false;
+    const ntfy = ntfyFor(st.settings);
+    // The 9 PM text goes out when either channel is on (owner, 2026-12-18: ntfy, since CallMeBot ran out).
+    const textOn = whatsappOn || !!ntfy;
     const body = {
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Los_Angeles",
       whatsapp: whatsappOn ? { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } : null,
-      digests: whatsappOn ? withOfficeGaps(nightPlan(st.contacts, st.banks, st.settings.followUp, 14, reminderRows(st.contacts, st.coverage.reminders)), st) : {},
-      progress: whatsappOn ? progressFor(st) : undefined,
+      ntfy,
+      digests: textOn ? withOfficeGaps(nightPlan(st.contacts, st.banks, st.settings.followUp, 14, reminderRows(st.contacts, st.coverage.reminders)), st) : {},
+      progress: textOn ? progressFor(st) : undefined,
       // Your top 10 (kept on the server for notifications).
       taste: tasteBody(tasteOf(st)),
       // Your own text's layout (null = Standard); the server renders tonight's text with it.
       textLayout: st.settings.textLayout ?? null,
       // People you're talking to, so the server can match today's Google Calendar events to them for thank-you reminders.
-      people: whatsappOn ? calendarPeople(st.contacts) : [],
+      people: textOn ? calendarPeople(st.contacts) : [],
       // Everyone the server should watch in Gmail for replies, thank-yous and intros (used only with read access).
       track: trackList(st.contacts),
       jobRun: jobRunOf(st.apply),
@@ -308,7 +315,7 @@ export function syncServer(): Promise<ServerStatus | null> {
         await drainOpens(r);
         await trackingUpkeep();
       }
-      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
+      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, ntfy: r.ntfy, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
       useServerStatus.setState({ status });
       return status;
     } catch (e) {

@@ -286,7 +286,7 @@ export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { con
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className="mr-auto text-[12px] text-muted">
-          {mode === "coverage" ? "Coverage sends each from your Gmail at its time." : "They go on “To schedule in Gmail” at these times; the extension (or you) puts them in Gmail's Schedule send."}
+          {mode === "coverage" ? "Coverage sends each from your Gmail at its time." : "They start scheduling in Gmail… at these times; the extension (or you) puts them in Gmail's Schedule send."}
         </span>
         <Button variant="ghost" onClick={onClose}>
           Cancel

@@ -11,6 +11,7 @@ import { cn } from "@/lib/util";
 export function ObjectHeader({
   icon,
   title,
+  sub,
   actions,
   controls,
 }: {
@@ -18,6 +19,8 @@ export function ObjectHeader({
   /** Optional: Follow-ups pages leave it out (owner, 2026-11-24: "only that word on the top"). */
   eyebrow?: ReactNode;
   title: ReactNode;
+  /** The page's one job in a sentence: the title's tooltip, never a line under it (owner, 2026-11-29). */
+  sub?: string;
   actions?: ReactNode;
   meta?: ReactNode;
   controls?: ReactNode;
@@ -32,7 +35,9 @@ export function ObjectHeader({
           <span className="grid size-8 shrink-0 place-items-center rounded-md bg-brass-soft text-brass-ink [&_svg]:size-[18px]" aria-hidden="true">
             {icon}
           </span>
-          <h1 className="truncate text-[18px] leading-tight font-bold text-ink">{title}</h1>
+          <h1 className="truncate text-[18px] leading-tight font-bold text-ink" title={sub}>
+            {title}
+          </h1>
         </div>
         {(actions || controls) && (
           <div className="flex flex-wrap items-center gap-2">

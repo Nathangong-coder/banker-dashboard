@@ -66,7 +66,7 @@ export default function PrivacyPage() {
           email text.
         </li>
         <li>
-          If you use WhatsApp reminders: your WhatsApp number and CallMeBot key (encrypted), and the next two weeks of reminder lists (names, email addresses
+          If you use WhatsApp or ntfy reminders: your WhatsApp number and CallMeBot key, or your ntfy topic and ntfy server address (encrypted), and the next two weeks of reminder lists (names, email addresses
           and labels such as &ldquo;Follow-up #1&rdquo;, and the text of reminders you set), plus the names, email addresses, firms, LinkedIn profile links, last-emailed dates and
           last-logged-conversation dates of people who replied to you, have a call with you or met you at an info session (to recognize them on your
           calendar and link their profile in the evening text).
@@ -116,7 +116,7 @@ export default function PrivacyPage() {
         thank-you; that text isn&apos;t stored, only the date and which person it went to. It reads nothing else in your mailbox, and keeps only what
         section 2 lists. If an AI model is set up in your dashboard, your browser sends those reply texts to it to spot referrals and promises, and those recent emails to decide which conversations still need an email from you. If you also allow read-only Calendar access
         (<code>calendar.events.readonly</code>), the server reads that day&apos;s events once in the evening (9 PM your time), only
-        to list the people you met so you remember to thank them, log the conversation and connect on LinkedIn. With WhatsApp reminders on, it also reads the next few hours of your calendar
+        to list the people you met so you remember to thank them, log the conversation and connect on LinkedIn. With WhatsApp or ntfy reminders on, it also reads the next few hours of your calendar
         every hour to find info sessions (events titled like &ldquo;… Info Session&rdquo;) and text you before and after each one, and it lists
         your info sessions for the dashboard&apos;s Info sessions page and your phone&apos;s capture page. When you open the dashboard&apos;s Calendar
         page (or press Sync), it reads your events from three weeks back to six weeks ahead and sends them to your browser, which picks out

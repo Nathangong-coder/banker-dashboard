@@ -76,7 +76,7 @@ export default function CoveragePage() {
   if (!rows.length && !workbook)
     return (
       <>
-        <PageHeader title="Bank coverage" />
+        <PageHeader title="Banks" sub="Where you stand with every firm." />
         <Card>
           <Empty title="No banks yet">
             Upload your spreadsheet: any bank tab, or a list of firms (like an “Institution Name” column), shows up here.
@@ -97,10 +97,11 @@ export default function CoveragePage() {
   // are other views of the same object, reached from the header's ⋯ menu (no tab bar on top).
   const more = (
     <Menu
+      label="More for Banks"
       items={[
         tab !== "offices" && { label: "Coverage by office", onClick: () => setTab("offices") },
-        tab !== "analytics" && { label: "Analytics", hint: "Reach, live banks, firm ranking", onClick: () => setTab("analytics") },
-        tab !== "settings" && { label: "Recruiting plan and bank list", hint: "Desks, banks on your list, specialists", onClick: () => setTab("settings") },
+        tab !== "analytics" && { label: "Analytics", hint: "Reach, banks talking with you, firm ranking", onClick: () => setTab("analytics") },
+        tab !== "settings" && { label: "Recruiting plan and bank list", hint: "Teams & offices, banks on your list, specialists", onClick: () => setTab("settings") },
         "divider",
         { label: "Process tracker board", onClick: () => router.push("/process") },
       ]}
@@ -123,7 +124,7 @@ export default function CoveragePage() {
             icon={<Building2 className="size-5" />}
             eyebrow={
               <button type="button" onClick={() => setTab("offices")} className="hover:text-ink hover:underline">
-                Bank coverage
+                Banks
               </button>
             }
             title={tab === "analytics" ? "Analytics" : "Recruiting plan and bank list"}
@@ -178,7 +179,7 @@ function OfficesTab({ views, cap, total }: { views: BankView[]; cap: number; tot
           </span>
         </div>
         {!list.length ? (
-          <Empty title="Every office is maxed out">Someone live or referral at each office you recruit for, or {cap} awaiting a reply. Nice.</Empty>
+          <Empty title="Every office is full">Someone talking with you or a referral at each office you recruit for, or {cap} waiting on a reply. Nice.</Empty>
         ) : (
           <ul className="divide-y divide-line">
             {shown.map((v) => (
@@ -233,10 +234,11 @@ function OfficeBank({ v, cap, open, setOpen, filter }: { v: BankView; cap: numbe
                     on ? "border-navy bg-navy text-white" : o.full ? "border-green/40 bg-green-soft/40 text-ink-2" : "border-red/40 bg-red-soft/30 text-ink hover:border-red",
                     dim && !on && "opacity-60",
                   )}
-                  title={o.full ? `${o.office} is maxed out` : `${o.office}: ${o.awaiting.length} of ${cap} awaiting, nobody live`}
+                  title={o.full ? `${o.office} is full` : `${o.office}: ${o.awaiting.length} of ${cap} waiting on a reply, nobody talking with you`}
                 >
                   <b className="font-medium">{o.office}</b>
-                  <span className="num">{o.full ? (o.referral.length ? "referral" : o.live.length ? "live" : `${o.awaiting.length}/${cap}`) : `${o.awaiting.length}/${cap}`}</span>
+                  <span className="num">{o.full ? (o.referral.length ? "referral" : o.live.length ? "talking" : `${o.awaiting.length}/${cap}`) : `${o.awaiting.length}/${cap}`}</span>
+                  <span className="sr-only">{o.full ? ", full" : ", room to email more"}</span>
                   {on ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
                 </button>
               </span>
@@ -374,14 +376,14 @@ function AnalyticsTab({ views }: { views: BankView[] }) {
       )}
       <div className="kpi-strip">
         <Kpi label={pe ? "Firms reached" : "Banks reached"} value={t.reached} ring={t.banks ? t.reached / t.banks : 0} sub={`of ${t.banks} you're tracking`} />
-        <Kpi label={pe ? "Live firms" : "Live banks"} value={t.liveBanks} sub={`a referral or someone live · ${t.livePeople} ${t.livePeople === 1 ? "person" : "people"} live`} tone={t.liveBanks ? "good" : undefined} />
+        <Kpi label={pe ? "Firms talking with you" : "Banks talking with you"} value={t.liveBanks} sub={`a referral or someone talking · ${t.livePeople} ${t.livePeople === 1 ? "person" : "people"} talking`} tone={t.liveBanks ? "good" : undefined} />
         <Kpi
           label="Outstanding emails"
           value={t.outstanding}
           sub={[t.owed && `${t.owed} replies / thank-yous`, t.followUps && `${t.followUps} follow-ups`, t.drafts && `${t.drafts} drafts`].filter(Boolean).join(" · ") || "nothing waiting on you"}
           tone={t.owed ? "bad" : t.outstanding ? undefined : "good"}
         />
-        <Kpi label="Awaiting replies" value={t.awaiting} sub="emailed, no reply yet, not moved on" />
+        <Kpi label="Waiting on a reply" value={t.awaiting} sub="emailed, no reply yet, not stopped" />
       </div>
 
       <Card>

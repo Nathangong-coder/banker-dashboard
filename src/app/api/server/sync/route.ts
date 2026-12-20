@@ -3,6 +3,7 @@ import { cleanLayout } from "@/lib/textLayout";
 import { HttpError, errorResponse } from "@/lib/server/http";
 import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, authAccount, db, dropSends, getSends, putSend, saveAccount, seal, type QueuedSend } from "@/lib/server/accounts";
 import { ensureTick, queueSendJob } from "@/lib/server/jobs";
+import { ntfyServer } from "@/lib/server/ntfy";
 import { ackHits, readHits } from "@/lib/server/opens";
 import { ackTexts, pruneTracked, trackAccount, trackStates } from "@/lib/server/gmailTrack";
 import { ackSwept, sweepDrafts, sweptList } from "@/lib/server/draftSweep";
@@ -50,6 +51,8 @@ export async function POST(req: Request) {
     else if (b.jobRun) next.jobRun = b.jobRun;
     if (b.whatsapp === null) delete next.whatsapp;
     else if (b.whatsapp) next.whatsapp = { phone: seal(b.whatsapp.phone), apiKey: seal(b.whatsapp.apiKey) };
+    if (b.ntfy === null) delete next.ntfy;
+    else if (b.ntfy) next.ntfy = { server: ntfyServer(b.ntfy.server), topic: seal(b.ntfy.topic) };
     await saveAccount(next);
 
     await dropSends(a.id, b.ack);
@@ -65,7 +68,7 @@ export async function POST(req: Request) {
       await putSend(a.id, q);
       await queueSendJob(req, a.id, s.draftId, s.sendAt);
     }
-    if (next.whatsapp || next.google?.read || next.tracking?.on) await ensureTick(req);
+    if (next.whatsapp || next.ntfy || next.google?.read || next.tracking?.on) await ensureTick(req);
 
     // Reply tracking: drop texts already read, then check whoever is due (short budget; the hourly tick does the rest).
     let tracking: Awaited<ReturnType<typeof trackStates>> | undefined;
@@ -89,6 +92,7 @@ export async function POST(req: Request) {
     return Response.json({
       email: next.google?.email ?? null,
       whatsapp: !!next.whatsapp,
+      ntfy: !!next.ntfy,
       calendar: !!next.google?.calendar,
       gmailRead: !!next.google?.read,
       docs: !!next.google?.docs,

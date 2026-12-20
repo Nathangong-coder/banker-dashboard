@@ -98,11 +98,17 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
   });
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <ObjectHeader
         icon={<Building2 className="size-5" />}
-        eyebrow="Bank coverage"
+        eyebrow="Banks"
+        sub="Where you stand with every firm, by office."
         title={
+          <span className="flex min-w-0 items-center gap-2">
+            Banks
+            <span className="font-normal text-muted" aria-hidden="true">
+              ·
+            </span>
           <ViewSwitcher
             views={allViews}
             current={saved}
@@ -132,6 +138,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
               </>
             )}
           />
+          </span>
         }
         actions={menu}
         meta={
@@ -193,7 +200,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
       {display === "list" ? (
         list(rows.map((r) => r.v))
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+        <div className="relative overflow-x-auto rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
           <table className="w-full min-w-[760px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-line bg-subtle text-left">
@@ -223,7 +230,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
                           <span className="num text-[12px] text-muted">{group.items.length}</span>
                           <span className="flex flex-wrap items-center gap-x-3 text-[12px] text-muted">
                             {byLevel.map((x) => (
-                              <span key={x.l} className="flex items-center gap-1">
+                              <span key={x.l} className="flex items-center gap-1" title={`${x.n} ${x.l.toLowerCase()}`}>
                                 <span className={cn("inline-block size-2.5 rounded-[2px]", x.lv === 0 ? "border border-line-2" : FILL[x.lv])} aria-hidden="true" />
                                 {x.n} {x.l.toLowerCase()}
                               </span>
@@ -305,20 +312,26 @@ function Cell({ c }: { c: GridCell }) {
   if (!c.hires)
     return (
       <span className="text-muted" title="This office doesn't hire summer analysts">
-        —
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">This office doesn&apos;t hire summer analysts</span>
       </span>
     );
   if (!c.inPlan && !c.people.length)
     return (
       <span className="text-[12px] text-muted/70" title="Not one of your offices at this bank">
-        ·
+        <span aria-hidden="true">·</span>
+        <span className="sr-only">Not one of your offices at this bank</span>
       </span>
     );
   return (
     <div className="flex items-center gap-2.5" title={`${LEVEL_LABEL[c.level]}${c.team ? ` · ${c.team}` : ""}`}>
       <span className={cn("block size-6 shrink-0 rounded-[5px]", c.level === 0 ? "border-[1.5px] border-line-2" : FILL[c.level])} aria-hidden="true" />
       <span className="min-w-0 leading-tight">
-        <span className={cn("block truncate", c.teamConfirmed ? "text-ink" : "text-amber italic")}>{c.team ? `${c.team}${c.teamConfirmed ? "" : "?"}` : "Any team"}</span>
+        <span className="sr-only">{LEVEL_LABEL[c.level]}: </span>
+        <span className={cn("block truncate", c.teamConfirmed ? "text-ink" : "text-amber italic")}>
+          {c.team ? `${c.team}${c.teamConfirmed ? "" : "?"}` : "Any team"}
+          {c.team && !c.teamConfirmed && <span className="sr-only"> (team only guessed)</span>}
+        </span>
         <span className="block text-[12px] text-muted">{c.note}</span>
       </span>
     </div>
@@ -446,7 +459,7 @@ function PersonRow({ c }: { c: Contact }) {
           </>
         )}
       </span>
-      <span className="truncate text-[12.5px] text-ink-2">{c.outcome?.kind === "no_reply" ? "Moved on" : STATUS_LABEL[c.status]}</span>
+      <span className="truncate text-[12.5px] text-ink-2">{c.outcome?.kind === "no_reply" ? "Stopped, no reply" : STATUS_LABEL[c.status]}</span>
     </li>
   );
 }

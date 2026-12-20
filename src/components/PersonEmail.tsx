@@ -193,7 +193,7 @@ export function PersonEmail({ c }: { c: Contact }) {
           </div>
           {!canGmailSchedule && (
             <p className="text-[12px] text-muted">
-              Schedule picks its time and puts it on “To schedule in Gmail”. With the extension&apos;s “Let Coverage schedule my drafts in Gmail” on, it&apos;s scheduled in Gmail itself.
+              Schedule picks its time and starts scheduling it in Gmail. With the extension&apos;s “Let Coverage schedule my drafts in Gmail” on, it&apos;s scheduled in Gmail itself.
             </p>
           )}
         </div>

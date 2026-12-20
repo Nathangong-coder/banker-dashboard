@@ -453,6 +453,9 @@ function addDaysIso(iso: string, n: number) {
   check("sync body accepts a top 10", SyncBody.safeParse(body(10)).success);
   check("sync body refuses 11", !SyncBody.safeParse(body(11)).success);
   check("…and a null taste (cleared)", SyncBody.safeParse({ ...body(0), taste: null }).success);
+  check("sync body accepts an ntfy topic", SyncBody.safeParse({ ...body(0), ntfy: { server: "https://ntfy.sh", topic: "coverage-abcdefghijkl" } }).success);
+  check("…refuses a topic ntfy wouldn't take", !SyncBody.safeParse({ ...body(0), ntfy: { server: "https://ntfy.sh", topic: "my topic" } }).success);
+  check("…and null (ntfy off)", SyncBody.safeParse({ ...body(0), ntfy: null }).success);
 }
 
 {
@@ -466,6 +469,60 @@ function addDaysIso(iso: string, n: number) {
   const bad = callMeBotReply(`<p>Message to: +14255550123</p><p>Text to send: ${long}</p><p>APIKey is invalid. You need to get a new one.</p>`);
   check("an invalid key after the echo = failed", !bad.ok && /APIKey is invalid/.test(bad.words));
   check("a bare refusal = failed", !callMeBotReply("You have exceeded the limit of messages").ok);
+}
+
+// ntfy for the 9 PM text (owner, 2026-12-18: CallMeBot "You have 0 messages left… subscribe").
+{
+  const { channelsOf, plainForNtfy, ntfyTitle, sendEverywhere, channelNote, redact, ntfyFor } = await import("../src/lib/nightChannels");
+  check("channels: ntfy first, then WhatsApp", JSON.stringify(channelsOf({ ntfy: {}, whatsapp: {} })) === '["ntfy","whatsapp"]');
+  check("channels: none without either", channelsOf({}).length === 0);
+  check("channels: ntfy alone", JSON.stringify(channelsOf({ ntfy: {} })) === '["ntfy"]');
+  const plain = plainForNtfy("📊 *Big banks*\n• *Follow-up #2* (3): Jane Doe\n2*3*4 stays\n_Due_ soon");
+  check("ntfy text: *bold* / _italic_ markers come off, the words stay", plain === "📊 Big banks\n• Follow-up #2 (3): Jane Doe\n2*3*4 stays\nDue soon", plain);
+  check("ntfy title = first line without markers", ntfyTitle("\n*Tonight* list\nmore") === "Tonight list", ntfyTitle("\n*Tonight* list\nmore"));
+  check("errors lose the topic", !redact("403 forbidden for coverage-abc123xyz", ["coverage-abc123xyz"]).includes("abc123xyz"));
+
+  // WhatsApp out of messages, ntfy fine: every message counts as sent; the note names both, never the text.
+  type Ch = "ntfy" | "whatsapp";
+  const tallies = new Map();
+  const sentVia: string[] = [];
+  let all = true;
+  for (const msg of ["msg one", "msg two", "msg three"])
+    all &&= await sendEverywhere(["ntfy", "whatsapp"], async (ch: Ch) => {
+      if (ch === "whatsapp") throw new Error("CallMeBot: You have 0 messages left");
+      sentVia.push(`${ch}:${msg}`);
+    }, tallies, ["coverage-topic"]);
+  check("ntfy ok + WhatsApp failing = all 3 messages sent", all && sentVia.length === 3, sentVia);
+  const note = channelNote("2026-12-18", 3, [...tallies.values()]);
+  check("note says ntfy sent and WhatsApp failed with CallMeBot's reason", /ntfy: sent/.test(note) && /WhatsApp: failed \(CallMeBot: You have 0 messages left\)/.test(note), note);
+  check("note never has the message text", !/msg (one|two|three)/.test(note), note);
+  let waTries = 0;
+  const t2 = new Map();
+  for (let r = 0; r < 2; r++) await sendEverywhere(["ntfy", "whatsapp"], async (ch: Ch) => { if (ch === "whatsapp") { waTries++; throw new Error("down"); } }, t2);
+  check("a channel that failed isn't tried again for the next messages", waTries === 1, waTries);
+
+  // Both down: not sent (the tick frees tonight and the part counter stays put).
+  const t3 = new Map();
+  const none = await sendEverywhere(["ntfy", "whatsapp"], async (ch: Ch) => { throw new Error(`${ch} down`); }, t3);
+  check("both channels failing = not sent", !none);
+  const n3 = channelNote("2026-12-18", 2, [...t3.values()]);
+  check("…and the note names both failures", /ntfy: failed \(ntfy down\)/.test(n3) && /WhatsApp: failed \(whatsapp down\)/.test(n3), n3);
+
+  // Partial: WhatsApp took message 1, then failed.
+  const t4 = new Map();
+  let k = 0;
+  for (let r = 0; r < 2; r++) await sendEverywhere(["whatsapp"], async () => { if (k++ > 0) throw new Error("limit"); return "Message queued"; }, t4);
+  const n4 = channelNote("2026-12-18", 2, [...t4.values()]);
+  check("partial: '1 of 2, then failed'", /WhatsApp: 1 of 2, then failed \(limit\)/.test(n4), n4);
+
+  {
+    const keys = { ntfyTopic: "coverage-abcdefghijkl", ntfyServer: "https://ntfy.sh/" };
+    check("sync body: a topic → { server, topic }", JSON.stringify(ntfyFor({ keys })) === '{"server":"https://ntfy.sh","topic":"coverage-abcdefghijkl"}', ntfyFor({ keys }));
+    check("sync body: no topic → null", ntfyFor({ keys: { ntfyTopic: "" } }) === null);
+    check("sync body: 9 PM text turned off for ntfy → null", ntfyFor({ keys, alerts: { ntfyNight: false } }) === null);
+    check("sync body: a topic ntfy refuses (spaces) → null", ntfyFor({ keys: { ntfyTopic: "my topic" } }) === null);
+    check("sync body: an http server → null", ntfyFor({ keys: { ntfyTopic: "coverage-x1y2z3", ntfyServer: "http://example.com" } }) === null);
+  }
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall night-text checks passed");

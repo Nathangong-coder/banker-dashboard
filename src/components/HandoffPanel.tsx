@@ -22,7 +22,7 @@ import { tzLabel } from "@/lib/availability";
  */
 const STATUS: Record<HandoffStatus, { label: string; count: string; dot: string; text: string }> = {
   attention: { label: "Needs attention", count: "need attention", dot: "bg-red", text: "text-red" },
-  waiting: { label: "Waiting for Gmail", count: "waiting for Gmail", dot: "bg-amber", text: "text-amber" },
+  waiting: { label: "Scheduling in Gmail…", count: "scheduling in Gmail", dot: "bg-amber", text: "text-amber" },
   in_gmail: { label: "In Gmail", count: "in Gmail", dot: "bg-green", text: "text-green" },
 };
 const MY_TZ = () => Intl.DateTimeFormat().resolvedOptions().timeZone;

@@ -875,6 +875,27 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Click-tested on the 127.0.0.1 demo (write one draft in pick mode → step 2, pick an office on Outreach); console clean.
   **Not run:** 390 px (window won't resize), the guessed-email lines with real data, LinkedIn reads before drafting.
 
+## One job per page + ntfy texts (owner + council of test users, 2026-12-18; spec `docs/superpowers/specs/2026-12-18-one-job-per-page.md`)
+
+- **Rule (owner):** each page has one real job; don't merge lists into one busy page; keep the Rolodex. The council
+  added: one place per job, queues (finishable) vs references (kept records) never mixed, and one next step per person
+  computed in ONE place: `lib/queues.ts` (`splitQueues` → today / send / scheduled, `queueCounts`; `check:queues`).
+  A person with an email on its way is only on Scheduled.
+- **Nav:** bar = Today (/todo), Send emails (/outreach), Scheduled (/outgoing), Banks (/coverage), Rolodex, Prep,
+  Applications + one "More" menu (every other page, grouped); counts in link names, `aria-current`. Phones: one flat
+  menu. Redirects /today /send /scheduled /banks (307). No route was removed.
+- **Today** = only the `today` queue (replies, thank-yous, check-ins, chats to confirm, referral steps, reminders) +
+  one line per other queue. **Send emails** = First emails / Follow-ups due (the send queue); its Scheduled tab is a
+  link to /outgoing. **Bank page:** a plain sentence ("You know 4 people here · 1 replied. Next: thank Maya.") and,
+  at First round / Superday / Offer, "Outreach paused here: you're interviewing". Plain words: desk → "team &
+  office", live/awaiting → "waiting on a reply", Held → "Too senior to email first"; grid cells have screen-reader text.
+- **Phone width gotcha:** an `sr-only` span (position absolute) inside an `overflow-x-auto` box escapes it unless the
+  box is `relative` (the Banks grid was 723 px wide at 390); a `w-px` shrink cell must be `lg:w-px` (FollowupsUi Cell).
+- **ntfy for the 9 PM text** (CallMeBot ran out: "0 messages left… subscribe"): `account.ntfy {server, topic sealed}`
+  from the sync body (`nightChannels.ts#ntfyFor`), `server/ntfy.ts#sendNtfy` (plain text, 2xx or throw, topic never in
+  errors), `tick` sends ntfy then WhatsApp; a message counts when either took it (`sendEverywhere`), the note names each
+  channel's result. Reminders → Phone push (ntfy): a generated `coverage-<12>` topic, saved only after a test push.
+
 ## Sign-up cap, waitlist, admins (owner, 2026-12-18; `lib/server/admin.ts`)
 
 - **Cap:** a NEW Google account signs up only while `users:all` (every user id; `saveUser` adds, `deleteUserRecord`

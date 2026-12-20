@@ -111,7 +111,8 @@ export default function OutgoingPage() {
     <div className="space-y-3">
       <ObjectHeader
         icon={<Send className="size-[18px]" />}
-        title="Outgoing"
+        title="Scheduled"
+        sub="What's going out and when: change a time or cancel it."
         actions={
           <>
             <span data-tour="outgoing-mode" className="inline-flex">
@@ -196,7 +197,7 @@ export default function OutgoingPage() {
             ))
         ) : (
           <Empty icon={<Inbox className="size-5" />} title="No drafts waiting">
-            Write them from <Link href="/outreach" className="text-brass-ink hover:underline">Outreach</Link> or a person&apos;s page.
+            Write them from <Link href="/outreach" className="text-brass-ink hover:underline">Send emails</Link> or a person&apos;s page.
           </Empty>
         )}
       </Card>

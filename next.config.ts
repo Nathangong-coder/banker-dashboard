@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
       { source: "/firms", destination: "/coverage?tab=analytics", permanent: false },
       // The Agent page is gone (owner, 2026-12-03): its settings are Settings → Data → AI backup.
       { source: "/agent", destination: "/settings?tab=data#agent", permanent: false },
+      // One job per page (owner, 2026-12-18; docs/superpowers/specs/2026-12-18-one-job-per-page.md): the plain names.
+      { source: "/today", destination: "/todo", permanent: false },
+      { source: "/send", destination: "/outreach", permanent: false },
+      { source: "/scheduled", destination: "/outgoing", permanent: false },
+      { source: "/banks", destination: "/coverage", permanent: false },
     ];
   },
 };
