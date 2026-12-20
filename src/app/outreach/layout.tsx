@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Send emails",
+  title: "Outreach home",
   description: "Get cold emails out: first emails (find people, find emails, draft, schedule) and the follow-ups that are due.",
   alternates: { canonical: "/outreach" },
 };

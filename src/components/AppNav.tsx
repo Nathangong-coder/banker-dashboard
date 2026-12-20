@@ -4,10 +4,10 @@ import Link from "@/components/Link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Compass, LogOut, Menu as MenuIcon, Moon, ShieldCheck, Sparkles, Sun, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/util";
-import { EMAIL_PAGES, MORE, PRIMARY, PROFILE_PAGES, categoryOf, isActive, primaryOf, type NavPage } from "./navData";
+import { EMAIL_PAGES, MORE, NAV, PROFILE_PAGES, categoryOf, isActive, type NavPage } from "./navData";
 import { countName } from "./NavBar";
 
-export { ALL_PAGES, EMAIL_PAGES, IceCube, MORE, PRIMARY, PROFILE_PAGES, TRACKING_PAGES, categoryOf, isActive, type NavCategory, type NavPage } from "./navData";
+export { ALL_PAGES, EMAIL_PAGES, IceCube, MORE, NAV, STAGES, PROFILE_PAGES, TRACKING_PAGES, categoryOf, isActive, type NavCategory, type NavPage } from "./navData";
 import { useSession } from "@/lib/session";
 import { isDark, toggleDark } from "./ThemePicker";
 import { SignInButton, signOut } from "./Account";
@@ -26,10 +26,10 @@ export function SideNav({ path, badge }: { path: string; badge: (href: string) =
   if (!c || c.pages.length < 2) return null;
   return (
     <aside className="sticky top-[92px] hidden h-[calc(100vh-92px)] w-[208px] shrink-0 overflow-y-auto border-r border-top-line bg-side px-2 py-3 text-side-ink md:block">
-      <div className="px-2.5 pb-2 text-[12px] text-side-muted">{c.label}</div>
+      <div className="px-2.5 pb-2 text-[12px] text-side-muted">{c.stage ? `Stage ${c.stage} · ${c.label}` : c.label}</div>
       <nav aria-label={c.label} className="grid gap-0.5">
         {c.pages.map((p) => {
-          const on = isActive(p.href, path);
+          const on = !p.shortcut && isActive(p.href, path);
           return (
             <Link
               key={p.href}
@@ -188,8 +188,13 @@ export function MobileMenu({ path, badge, footer }: { path: string; badge: (href
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
   // Every page, flat: the one-job pages first, then More's groups, then yours (spec 2026-12-18).
-  const groups: { label: string; pages: NavPage[] }[] = [{ label: "", pages: PRIMARY }, ...MORE, { label: "You", pages: PROFILE_PAGES }, { label: "Email settings", pages: EMAIL_PAGES }];
-  const main = primaryOf(path);
+  // Every page: Today, each stage's tools, More's groups, then yours (owner, 2026-12-19: the 7 stages).
+  const groups: { label: string; pages: NavPage[] }[] = [
+    ...NAV.map((c) => ({ label: c.stage ? `${c.stage} · ${c.label}` : "", pages: c.pages })),
+    ...MORE.map((c) => ({ label: `More · ${c.label}`, pages: c.pages })),
+    { label: "You", pages: PROFILE_PAGES },
+    { label: "Email settings", pages: EMAIL_PAGES },
+  ];
   return (
     <>
       <button type="button" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(true)} className="grid size-11 shrink-0 place-items-center text-top-ink md:hidden">
@@ -209,7 +214,7 @@ export function MobileMenu({ path, badge, footer }: { path: string; badge: (href
               <div key={g.label} className="border-b border-line py-1">
                 {g.label && <div className="px-4 pt-2 pb-1 text-[12px] text-muted">{g.label}</div>}
                 {g.pages.map((p) => {
-                  const on = g.pages === PRIMARY ? p === main : isActive(p.href, path);
+                  const on = !p.shortcut && isActive(p.href, path);
                   return (
                     <Link
                       key={p.href}

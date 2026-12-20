@@ -224,7 +224,7 @@ function DraftsInner() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <ObjectHeader
         icon={<Mail className="size-[18px]" />}
-        title="Drafts"
+        title="First-email drafts"
         actions={
           <>
             <span className="hidden text-[12.5px] text-ink-2 md:inline" title="Settings → Email → Sending">

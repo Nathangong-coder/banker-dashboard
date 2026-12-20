@@ -105,7 +105,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
         sub="Where you stand with every firm, by office."
         title={
           <span className="flex min-w-0 items-center gap-2">
-            Banks
+            Coverage map
             <span className="font-normal text-muted" aria-hidden="true">
               ·
             </span>

@@ -14,74 +14,137 @@ export function IceCube({ className }: { className?: string }) {
 }
 
 /**
- * Navigation (owner + council of test users, 2026-12-18: "each page should only have 1 real job";
- * docs/superpowers/specs/2026-12-18-one-job-per-page.md). The bar lists the one-job pages, each named by its job;
- * every other page is a tool for one of those jobs and sits in ONE "More" menu, grouped with small headings. No route
- * was removed: global search (ALL_PAGES) and the phone menu still list every page. Settings, Corrections, Admin and
- * the email settings stay in the profile menu.
+ * Navigation = the 7 stages (owner, 2026-12-19: "each function separated (in each of the 7 big stages - so like emails
+ * which has subsections depending on the big stage it belongs to) shown on the navbar, with more just having potpourri
+ * like overview, banks, and tracking"; the stages: docs/product/seven-stages.md). The bar: Today (a dashboard of every
+ * stage), then each stage as a category whose menu lists its tools with a line each (the 2026-11-23 two-row header
+ * the owner liked), then More. Inside a stage the left sidebar lists its tools. No route was removed: global search
+ * (ALL_PAGES) and the phone menu list every page.
  */
 export type NavPage = {
   href: string;
   label: string;
   icon: ComponentType<{ className?: string }>;
-  /** One line: the page's one job (the More menu, search). */
+  /** One line under it in the menu (and global search). */
   hint?: string;
-  /** Other paths that count as this page in the bar (record pages: /bank → Banks, /person → Rolodex). */
-  also?: string[];
+  /** A shortcut into a page another stage owns (a tab of it): listed in this menu, never marks this stage active. */
+  shortcut?: boolean;
 };
-export type NavCategory = { label: string; icon: NavPage["icon"]; pages: NavPage[]; /** Other paths that belong here (record pages). */ also?: string[] };
+export type NavCategory = {
+  label: string;
+  icon: NavPage["icon"];
+  pages: NavPage[];
+  /** Other paths that belong here (record pages). */
+  also?: string[];
+  /** 1–7 for the stages; none for Today / More. */
+  stage?: number;
+  /** The stage's job in one line (menu header, Today's card). */
+  job?: string;
+};
 
-/** The bar, in this order: each page has one job (R1). */
-export const PRIMARY: NavPage[] = [
-  { href: "/todo", label: "Today", icon: ListTodo, hint: "What you owe people already talking to you" },
-  { href: "/outreach", label: "Send emails", icon: Send, hint: "Get cold emails out: first emails and follow-ups due" },
-  { href: "/outgoing", label: "Scheduled", icon: Inbox, hint: "What's going out and when; change or cancel it" },
-  { href: "/coverage", label: "Banks", icon: Building2, hint: "Where you stand with every firm", also: ["/bank"] },
-  { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Find anyone you know and how you know them", also: ["/person"] },
-  { href: "/prep", label: "Prep", icon: Coffee, hint: "Get ready for your next call or interview" },
-  // On the bar since 2026-12-01 (owner: hidden pages were hard to find; it was only in the profile menu).
-  { href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Apply to roles and track each application" },
+export const TODAY: NavCategory = {
+  label: "Today",
+  icon: LayoutGrid,
+  pages: [{ href: "/todo", label: "Today", icon: LayoutGrid, hint: "Every stage at a glance: what needs you and how it's going" }],
+};
+
+/** The 7 stages, in order (docs/product/seven-stages.md). Emails are split by the stage they serve. */
+export const STAGES: NavCategory[] = [
+  {
+    stage: 1,
+    label: "Openings",
+    icon: Workflow,
+    job: "When each firm opens and where to focus",
+    pages: [
+      { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and what opens next" },
+      { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Where each application stands, from your emails and portals", shortcut: true },
+    ],
+  },
+  {
+    stage: 2,
+    label: "Outreach",
+    icon: IceCube,
+    job: "Find bankers and send first emails",
+    pages: [
+      { href: "/outreach", label: "Outreach home", icon: Send, hint: "Firms missing people: find, draft and schedule first emails" },
+      { href: "/find", label: "Find people", icon: Search, hint: "Pick firms and who qualifies; Coverage searches LinkedIn in your browser" },
+      { href: "/drafts", label: "First-email drafts", icon: Mail, hint: "Write, check and put first emails in Gmail" },
+      { href: "/templates", label: "Templates", icon: FileText, hint: "Your email templates, hooks and resume" },
+    ],
+  },
+  {
+    stage: 3,
+    label: "Inbox",
+    icon: MessagesSquare,
+    job: "Answer everyone who's talking to you",
+    pages: [
+      { href: "/owed", label: "What you owe", icon: ListTodo, hint: "Replies, thank-yous, check-ins and reminders, by when they're due" },
+      { href: "/think", label: "Replies & thank-yous", icon: Flame, hint: "Everyone who wrote back or met you, and why they're on the list" },
+      { href: "/ongoing", label: "Conversations", icon: MessagesSquare, hint: "Every email thread with a banker, by who owes the next email" },
+      { href: "/info-sessions", label: "Info sessions", icon: Presentation, hint: "Sessions, who you met, thank-yous" },
+    ],
+  },
+  {
+    stage: 4,
+    label: "Follow-ups",
+    icon: Mail,
+    job: "Follow up with people who haven't replied",
+    pages: [
+      { href: "/followups", label: "Follow-ups due", icon: Mail, hint: "Follow-ups to draft and schedule, and who's waiting on a reply" },
+      { href: "/outgoing", label: "Scheduled emails", icon: Inbox, hint: "Every email on its way: drafts, scheduled in Gmail, sent" },
+    ],
+  },
+  {
+    stage: 5,
+    label: "Updates",
+    icon: Wrench,
+    job: "Keep every firm's status right",
+    pages: [
+      { href: "/corrections", label: "Corrections", icon: Wrench, hint: "Fix anything Coverage guessed: firms, offices, people, chats" },
+      { href: "/applications?tab=status", label: "Rejections & rounds", icon: BriefcaseBusiness, hint: "Set an application's step; Coverage reads your emails for it", shortcut: true },
+    ],
+  },
+  {
+    stage: 6,
+    label: "Apply",
+    icon: BriefcaseBusiness,
+    job: "Find roles and apply",
+    pages: [
+      { href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to, autofill and resumes" },
+      { href: "/applications?find=1", label: "Find jobs", icon: Search, hint: "New postings at your firms, reviewed for you", shortcut: true },
+    ],
+  },
+  {
+    stage: 7,
+    label: "Prep",
+    icon: Coffee,
+    job: "Get ready for calls and interviews",
+    pages: [
+      { href: "/prep", label: "Coffee chat prep", icon: Coffee, hint: "Brief, questions and grading for a chat" },
+      { href: "/calendar", label: "Calendar", icon: CalendarDays, hint: "Coffee chats and info sessions on your calendar" },
+      { href: "/log", label: "Activity log", icon: NotebookPen, hint: "Every conversation you've logged" },
+    ],
+  },
 ];
 
-/**
- * "More": tools for one of the jobs above, one plain list under small headings. On these pages the left sidebar lists
- * the page's group, so related tools are one click apart.
- */
+/** More: everything that isn't one stage's work. */
 export const MORE: NavCategory[] = [
   {
     label: "Overview",
     icon: Home,
     pages: [
-      { href: "/", label: "Dashboard", icon: LayoutGrid, hint: "Tonight's list, this week's numbers" },
+      { href: "/", label: "Home", icon: Home, hint: "Your recruiting cycles and setup checklist" },
       { href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" },
-    ],
-  },
-  {
-    label: "Emails",
-    icon: Mail,
-    pages: [
-      { href: "/find", label: "Find people", icon: Search, hint: "Pick banks and who qualifies; Coverage searches LinkedIn in your browser" },
-      { href: "/drafts", label: "Drafts", icon: Mail, hint: "Write, check and put first emails in Gmail in bulk" },
-      { href: "/followups", label: "Follow-ups", icon: IceCube, hint: "Every follow-up: history, calendar, and who's waiting on a reply" },
-      { href: "/think", label: "People who wrote back", icon: Flame, hint: "Who's on Today's list and why" },
-      { href: "/ongoing", label: "Conversations", icon: MessagesSquare, hint: "Every email thread with a banker, by who owes the next email" },
     ],
   },
   {
     label: "Banks",
     icon: Building2,
+    also: ["/bank", "/person"],
     pages: [
-      { href: "/process", label: "Process", icon: Workflow, hint: "Each bank's recruiting step, Watching to Offer" },
+      { href: "/coverage", label: "Coverage map", icon: Building2, hint: "Every firm by office: who you know there and what's next" },
+      { href: "/rolodex", label: "Rolodex", icon: BookUser, hint: "Everyone who wrote back, met you or referred you" },
       { href: "/sheet", label: "Spreadsheet", icon: Sheet, hint: "Your workbook, grid or contact list" },
-    ],
-  },
-  {
-    label: "Calls & events",
-    icon: CalendarDays,
-    pages: [
-      { href: "/calendar", label: "Calendar", icon: CalendarDays, hint: "Coffee chats and info sessions on your calendar" },
-      { href: "/log", label: "Activity log", icon: NotebookPen, hint: "Every conversation you've logged" },
-      { href: "/info-sessions", label: "Info sessions", icon: Presentation, hint: "Sessions, who you met, thank-yous" },
     ],
   },
   {
@@ -96,50 +159,44 @@ export const MORE: NavCategory[] = [
   // No Agent tab (owner, 2026-12-03: "don't make an agent tab, make things use agents as a default"): the browser
   // agent backs up the fixed steps where they run; its settings are Settings → Data → AI backup.
 ];
+export const MORE_CATEGORY: NavCategory = { label: "More", icon: LayoutGrid, pages: MORE.flatMap((c) => c.pages) };
 
-/** Every page in the bar and in More (the phone menu lists them flat). */
-export const NAV_PAGES: NavPage[] = [...PRIMARY, ...MORE.flatMap((c) => c.pages)];
-
-/** The bar link a path belongs to (a record page counts as its list: /bank → Banks). */
-export const primaryOf = (path: string) => PRIMARY.find((p) => isActive(p.href, path) || p.also?.some((a) => isActive(a, path)));
+/** The bar's categories in order. */
+export const NAV: NavCategory[] = [TODAY, ...STAGES];
 
 /** In the profile menu, not the bar. */
 export const PROFILE_PAGES: NavPage[] = [
   { href: "/settings", label: "Settings", icon: Settings2, hint: "Profile, email, keys, reminders, outreach rules, VP rule" },
-  { href: "/corrections", label: "Corrections", icon: Wrench, hint: "Fix anything Coverage guessed" },
   { href: "/extension", label: "Chrome extension", icon: Puzzle, hint: "Install or update the Coverage extension" },
 ];
 
 /**
- * Email settings (owner, 2026-11-27): templates, Gmail labels and the Email lab moved off the Outreach bar into the
- * profile menu, next to Settings → Email. On these pages the sidebar lists them, so they're one click apart.
+ * Email settings (owner, 2026-11-27): Gmail labels and the Email lab live in the profile menu, next to Settings →
+ * Email. On these pages the sidebar lists them, so they're one click apart. (Templates moved to Outreach, 2026-12-19.)
  */
 export const EMAIL_PAGES: NavPage[] = [
   { href: "/settings?tab=email", label: "Writing & sending", icon: Settings2, hint: "Hooks, signature, send window, search hooks" },
-  { href: "/templates", label: "Templates", icon: FileText, hint: "Your email templates, hooks and resume" },
   { href: "/labels", label: "Gmail labels", icon: Tags, hint: "Label banker threads in Gmail to match your tracker" },
   { href: "/lab", label: "Email lab", icon: FlaskConical, hint: "What wording gets replies" },
 ];
 export const EMAIL_SETTINGS: NavCategory = { label: "Email settings", icon: Mail, pages: EMAIL_PAGES };
 
-/**
- * Tracking (owner, 2026-12-16: "clean inbox, rolodex and reminders should all be moved under the profile… along with
- * email tracking [and] outgoing… categorized under a section like analytics or tracking"): look-up and upkeep pages,
- * not daily work. In the profile menu; on these pages the sidebar lists them.
- */
-// Since 2026-12-18 Outgoing (= Scheduled) and Rolodex are on the bar, and the rest of Tracking is a group in More.
 export const TRACKING: NavCategory = MORE.find((c) => c.label === "Tracking")!;
 export const TRACKING_PAGES: NavPage[] = TRACKING.pages;
 
-/** Every page once, for search and the phone menu. */
+/** Every page once (shortcuts left out), for search and the phone menu. */
+export const NAV_PAGES: NavPage[] = [...NAV, ...MORE].flatMap((c) => c.pages).filter((p) => !p.shortcut);
 export const ALL_PAGES: NavPage[] = [...NAV_PAGES, ...PROFILE_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
 
 export function isActive(href: string, path: string) {
+  if (href.includes("?")) return false;
   return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
 }
-/** The More group (or email settings) a page is in: the left sidebar lists it. Bar pages have no sidebar. */
-export const categoryOf = (path: string) => [...MORE, EMAIL_SETTINGS].find((c) => c.pages.some((p) => isActive(p.href, path)) || c.also?.some((a) => isActive(a, path)));
-
+const owns = (c: NavCategory, path: string) => c.pages.some((p) => !p.shortcut && isActive(p.href, path)) || !!c.also?.some((a) => isActive(a, path));
+/** The bar category a page is in (a stage, Today, or one of More's groups); its sidebar lists that category. */
+export const categoryOf = (path: string) => [...NAV, ...MORE, EMAIL_SETTINGS].find((c) => owns(c, path));
+/** Whether a path is one of More's pages (the More tab is marked). */
+export const inMore = (path: string) => MORE.some((c) => owns(c, path));
 
 /**
  * Every settings section by what people call it (owner, 2026-12-01: "hard to edit settings… I can't navigate nor find

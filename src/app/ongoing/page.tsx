@@ -21,7 +21,7 @@ type View = ThreadGroup | "all";
 const VIEWS: { id: View; label: string; hint: string }[] = [
   { id: "yours", label: "Your move", hint: "They wrote last and you haven't answered. Oldest first: the longest waiting on you is on top." },
   { id: "waiting", label: "Waiting on them", hint: "A two-way conversation where you wrote last. Newest first." },
-  { id: "cold", label: "No reply yet", hint: "Only you have written. Their follow-ups are on Send emails." },
+  { id: "cold", label: "No reply yet", hint: "Only you have written. Their follow-ups are under Follow-ups." },
   { id: "all", label: "All", hint: "Every thread with a banker in the last year, newest first." },
 ];
 const GROUP_TEXT: Record<ThreadGroup, { label: string; dot: string }> = {

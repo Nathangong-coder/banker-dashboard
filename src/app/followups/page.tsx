@@ -25,6 +25,7 @@ import { gmailSearchUrl } from "@/lib/gmailLinks";
 const whenLabel = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
 import { ObjectHeader } from "@/components/crm";
 import { IceCube } from "@/components/AppNav";
+import { TemplateFollowUps } from "@/components/TemplateFollowUps";
 import { ContactModal } from "@/components/ContactModal";
 import { googleClientId } from "@/lib/keys";
 import { FOLLOW_UP_SPREAD } from "@/lib/sendWindow";
@@ -82,7 +83,7 @@ export default function FollowupsPage() {
     <>
       <ObjectHeader
         icon={<IceCube className="size-5" />}
-        title="Follow-ups"
+        title="Follow-ups due"
         sub="Every follow-up to people who haven't replied: history, calendar, and who's waiting on a reply."
         actions={
           <>
@@ -111,6 +112,17 @@ export default function FollowupsPage() {
         <div id="queue" className="scroll-mt-28">
           <DueList key={queue.n} initialView={queue.view} bank={queue.bank} onClearBank={() => setQueue({ view: queue.view, n: queue.n + 1 })} onOpen={setOpen} onSync={runSync} syncing={!!sync} />
         </div>
+        {/* Your template, word for word, in two clicks (owner, 2026-11-27); was Outreach home's second tab until 2026-12-19. */}
+        <details className="group rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[14px] font-semibold text-ink hover:bg-subtle">
+            <ChevronDown className="size-4 -rotate-90 text-muted transition-transform group-open:rotate-0" aria-hidden="true" />
+            Send them word for word
+            <span className="text-[12px] font-normal text-muted">Your follow-up template exactly as written, no AI</span>
+          </summary>
+          <div className="border-t border-line">
+            <TemplateFollowUps />
+          </div>
+        </details>
         <details className="group rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
           <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[14px] font-semibold text-ink hover:bg-subtle">
             <ChevronDown className="size-4 -rotate-90 text-muted transition-transform group-open:rotate-0" aria-hidden="true" />

@@ -123,7 +123,7 @@ function useFollowUpAlerts(ready: boolean) {
           {
             channel,
             title,
-            message: `${message}\n${window.location.origin}/todo`,
+            message: `${message}\n${window.location.origin}/followups`,
             ntfy: channel === "ntfy" ? { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } : undefined,
             whatsapp: channel === "whatsapp" ? { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } : undefined,
           },
@@ -410,8 +410,9 @@ export function Shell({ children }: { children: ReactNode }) {
   // One job per page (spec 2026-12-18): Today counts only its own queue (what you owe people talking to you), Send
   // emails the follow-ups due, Scheduled what's on its way: every to-do in exactly one queue (lib/queues.ts).
   const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock), contacts, clock, settings), [contacts, banks, fu, reminders, clock, settings]);
-  // /followups (Follow-ups, under More) has no count of its own: its due list is Send emails' number.
-  const badge = (href: string) => (href === "/todo" ? counts.today : href === "/outreach" ? counts.followUpsDue : href === "/outgoing" ? counts.scheduled : href === "/info-sessions" ? toReview : 0);
+  // Counts sit on the tool that clears them (owner, 2026-12-19: the 7 stages): Inbox → What you owe, Follow-ups →
+  // Follow-ups due. Today is a dashboard and has no count of its own.
+  const badge = (href: string) => (href === "/owed" ? counts.today : href === "/followups" ? counts.followUpsDue : href === "/info-sessions" ? toReview : 0);
 
   if (BARE_PATHS.includes(path) || path.startsWith("/welcome/"))
     return (

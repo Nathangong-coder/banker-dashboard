@@ -293,7 +293,7 @@ function layoutMessages(o: Parameters<typeof nightMessages>[0], layout: TextLayo
       const list = o.items.filter((it) => isTodoLabel(it.label) && (b.preset !== "must_do" || MUST_DO.has(it.label)));
       const extra = o.todoExtra ?? [];
       if (!list.length && !extra.length) return "";
-      return ["✅ *To-do*", ...sections(list, b.perKind ?? 8, b.preset !== "names_only", () => `${o.app}/todo`), ...extra].join("\n\n");
+      return ["✅ *To-do*", ...sections(list, b.perKind ?? 8, b.preset !== "names_only", () => `${o.app}/owed`), ...extra].join("\n\n");
     }
     if (b.type === "cold") {
       const list = o.items.filter((it) => !isTodoLabel(it.label) && (b.preset === "followups_offices" || it.label !== LABELS.fillOffices));
@@ -314,7 +314,7 @@ function layoutMessages(o: Parameters<typeof nightMessages>[0], layout: TextLayo
       const title = b.preset === "check_in" ? "Check in" : b.preset === "not_heard" ? `Not heard from in ${b.days ?? 21}+ days` : "Everyone you're in touch with";
       return [`🤝 *${title}* (${people.length})`, ...[...byBank.entries()].map(([bank, names]) => `• *${bank}*: ${names.join(", ")}`), people.length > max ? `  +${people.length - max} more: ${o.app}/think` : ""].filter(Boolean).join("\n");
     }
-    if (b.type === "links") return `Process tracker: ${o.app}/process\nTo-do: ${o.app}/todo`;
+    if (b.type === "links") return `Process tracker: ${o.app}/process\nWhat you owe: ${o.app}/owed`;
     return "";
   };
   const out: string[] = [];

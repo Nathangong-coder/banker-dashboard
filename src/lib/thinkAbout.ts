@@ -444,7 +444,7 @@ export function standing(c: Contact, now: number, isReferrer: (c: Contact) => bo
   if (c.outcome) return { engaged, listed: false, text: `Closed: ${c.outcome.kind.replace("_", " ")}.` };
   if (c.resolved) return { engaged, listed: false, text: `Resolved by you ${md(c.resolved.at)}: ${c.resolved.note}. Back on the list when they write again.` };
   if (c.call && Date.parse(c.call.at) > now) return { engaged, listed: false, text: `Call on ${md(c.call.at)}: nothing to chase before it.` };
-  if (!engaged) return { engaged, listed: false, text: "No reply or chat yet: their follow-ups are on Send emails." };
+  if (!engaged) return { engaged, listed: false, text: "No reply or chat yet: their follow-ups are under Follow-ups." };
   const ex = lastExchange(c);
   if (!ex.you) return { engaged, listed: false, text: "You haven't emailed them since you talked: send a thank-you or note (it shows here once a chat or reply is on record)." };
   return { engaged, listed: false, text: `You wrote last (${md(ex.you)}); nothing to follow up on yet.` };

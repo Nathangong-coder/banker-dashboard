@@ -881,14 +881,21 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   added: one place per job, queues (finishable) vs references (kept records) never mixed, and one next step per person
   computed in ONE place: `lib/queues.ts` (`splitQueues` → today / send / scheduled, `queueCounts`; `check:queues`).
   A person with an email on its way is only on Scheduled.
-- **Nav:** bar = Today (/todo), Send emails (/outreach), Scheduled (/outgoing), Banks (/coverage), Rolodex, Prep,
-  Applications + one "More" menu (every other page, grouped); counts in link names, `aria-current`. Phones: one flat
-  menu. Redirects /today /send /scheduled /banks (307). No route was removed.
-- **Today** = only the `today` queue (replies, thank-yous, check-ins, chats to confirm, referral steps, reminders) +
-  one line per other queue. **Send emails** = First emails / Follow-ups due (the send queue); its Scheduled tab is a
-  link to /outgoing. **Bank page:** a plain sentence ("You know 4 people here · 1 replied. Next: thank Maya.") and,
-  at First round / Superday / Offer, "Outreach paused here: you're interviewing". Plain words: desk → "team &
-  office", live/awaiting → "waiting on a reply", Held → "Too senior to email first"; grid cells have screen-reader text.
+- **Nav = the 7 stages (owner, 2026-12-19: "nah you did not cook - revert the navigation"; the planning doc is
+  `docs/product/seven-stages.md`, the source of truth `navData.tsx#STAGES`):** the restored two-row category bar
+  (hover menus with a line per page) = Today, Openings, Outreach, Inbox, Follow-ups, Updates, Apply, Prep + More
+  (Overview: Home, Analytics · Banks: Coverage map (/coverage, was "Banks"), Rolodex, Spreadsheet · Tracking). Email
+  tools are split by stage (first-email drafts + templates = Outreach, replies = Inbox, follow-ups + scheduled =
+  Follow-ups). `shortcut: true` pages link into another stage's page (a tab) and never mark the stage active.
+  Corrections moved from the profile menu to Updates; Templates from email settings to Outreach.
+- **Today** (/todo) = a dashboard: one card per stage (`lib/stageDashboard.ts#stageCards`, numbers from
+  `queues.ts` / todoList / the Process board; `check:queues`) + "Last 7 days". The old Today list is **What you owe**
+  (/owed, Inbox; + New → Reminder, the 9 PM text's To-do link). Outreach home is first emails only; its word-for-word
+  follow-ups moved to Follow-ups as "Send them word for word" (`components/TemplateFollowUps.tsx`); `?tab=followups`
+  redirects to /followups. Bar counts: Inbox (What you owe), Follow-ups (due), Info sessions.
+- **Bank page:** a plain sentence ("You know 4 people here · 1 replied. Next: thank Maya.") and, at First round /
+  Superday / Offer, "Outreach paused here: you're interviewing". Plain words: desk → "team & office", live/awaiting →
+  "waiting on a reply", Held → "Too senior to email first"; grid cells have screen-reader text.
 - **Phone width gotcha:** an `sr-only` span (position absolute) inside an `overflow-x-auto` box escapes it unless the
   box is `relative` (the Banks grid was 723 px wide at 390); a `w-px` shrink cell must be `lg:w-px` (FollowupsUi Cell).
 - **ntfy for the 9 PM text** (CallMeBot ran out: "0 messages left… subscribe"): `account.ntfy {server, topic sealed}`

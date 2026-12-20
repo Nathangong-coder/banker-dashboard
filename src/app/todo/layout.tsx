@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
   title: "Today",
-  description: "What you owe people already talking to you: replies, thank-yous, check-ins, chats to confirm, referral steps and reminders.",
+  description: "Every recruiting stage at a glance: what needs you and how it is going.",
   alternates: { canonical: "/todo" },
 };
 
