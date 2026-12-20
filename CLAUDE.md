@@ -2473,3 +2473,14 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - ExcelJS can drop some exotic formatting (charts/pivots) on save. Check a saved copy before trusting in-place save on a new workbook.
 - Legacy `(NY)` tabs in the owner's workbook (EVR (NY), LAZ (NY), MC (NY)) are still read. New people always go to the main tab.
   They could be merged into the main tab manually.
+
+## Home = a data dashboard (owner, 2026-12-20: "look more like Process and have pie charts and more graphs")
+
+- `/` (`app/page.tsx` + `components/HomeDashboard.tsx`, numbers in `lib/homeStats.ts`, pure): stat cards with
+  12-week sparklines (emails this week, reply rate, people talked to, banks started) → "Your process" (the Process
+  tracker's steps with bank counts, a health-color bar and the top 3 banks per step as health-colored chips) → three
+  pies (banks by how it's going in Process colors, people by stage, banks by type; each with a count / % table) →
+  weekly stacked bars (first emails vs follow-ups; replies vs chats; `weeklyActivity` = one per person per day from the
+  ledger, sentAt, followUpLog, repliedAt, counted chats) → top 10 / most urgent banks table + Tonight + funnel. Setup /
+  tour cards moved to the bottom. Banks = `useBankViews(false)` filtered like /process (this cycle, no "Other firms").
+- Checked 2026-12-20 on the 127.0.0.1 demo in headless Chromium at 1400 and 390 px: no horizontal scroll, console clean.
