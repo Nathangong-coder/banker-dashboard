@@ -42,6 +42,13 @@ export type NavCategory = {
   job?: string;
 };
 
+/** Home = the data dashboard (owner, 2026-12-21: "move this home out onto the actual navbar"): first on the bar. */
+export const HOME: NavCategory = {
+  label: "Home",
+  icon: Home,
+  pages: [{ href: "/", label: "Home", icon: Home, hint: "Your recruiting in charts: process, pies, weekly activity, top banks" }],
+};
+
 export const TODAY: NavCategory = {
   label: "Today",
   icon: LayoutGrid,
@@ -132,10 +139,7 @@ export const MORE: NavCategory[] = [
   {
     label: "Overview",
     icon: Home,
-    pages: [
-      { href: "/", label: "Home", icon: Home, hint: "Your recruiting cycles and setup checklist" },
-      { href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" },
-    ],
+    pages: [{ href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" }],
   },
   {
     label: "Banks",
@@ -162,7 +166,7 @@ export const MORE: NavCategory[] = [
 export const MORE_CATEGORY: NavCategory = { label: "More", icon: LayoutGrid, pages: MORE.flatMap((c) => c.pages) };
 
 /** The bar's categories in order. */
-export const NAV: NavCategory[] = [TODAY, ...STAGES];
+export const NAV: NavCategory[] = [HOME, TODAY, ...STAGES];
 
 /** In the profile menu, not the bar. */
 export const PROFILE_PAGES: NavPage[] = [
@@ -206,7 +210,11 @@ export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = 
   { label: "Offices & groups per bank", href: "/settings?tab=outreach#bank-desks", words: "office location group team desk per bank one office pick which office groups" },
   { label: "Your profile", href: "/settings?tab=profile", words: "name school year major phone linkedin pitch club hometown resume graduation" },
   { label: "Signature, font & hooks", href: "/settings?tab=email&sub=writing", words: "signature font logo hook pitch writing smart mentions" },
-  { label: "Send window & follow-up rules", href: "/settings?tab=email&sub=sending", words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens follow-up timing draft warn notify alerts notifications day 5 day 6 day 7" },
+  {
+    label: "Send window & follow-up rules",
+    href: "/settings?tab=email&sub=sending",
+    words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens follow-up timing draft warn notify alerts notifications day 5 day 6 day 7",
+  },
   { label: "Call availability & invites", href: "/settings?tab=email&sub=scheduling", words: "availability calendar invite call length scheduling reply times" },
   { label: "Experiments", href: "/settings?tab=email&sub=experiments", words: "experiments a/b test shared wording base generator" },
   { label: "Search hooks", href: "/settings?tab=email&sub=search", words: "search hooks find people linkedin tailored examples" },

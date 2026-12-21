@@ -18,9 +18,16 @@ of truth is `src/components/navData.tsx#STAGES`; keep this file and that list in
 | 6 | Applications this year (**Apply**) | Find roles and mass-apply (experimental) | Applications (`/applications`), Find jobs (`/applications?find=1`) | to apply to · due this week · submitted |
 | 7 | Interview / coffee-chat prep (**Prep**) | Get ready for calls and interviews; log how they went | Coffee chat prep (`/prep`), Calendar (`/calendar`), Activity log (`/log`) | calls this week · chats to log · info sessions |
 
-**More** (not a stage's work): Overview (Home `/`, Analytics), Banks (Coverage map `/coverage`, Rolodex, Spreadsheet;
+**Home** (`/`, the charts dashboard) is the first tab on the bar (owner, 2026-12-21), then Today.
+**More** (not a stage's work): Overview (Analytics), Banks (Coverage map `/coverage`, Rolodex, Spreadsheet;
 bank and person pages count here), Tracking (Email tracking, Reminders / 9 PM text, Clean inbox). The profile menu
 keeps Settings, the Chrome extension, Admin and email settings (Gmail labels, Email lab).
+
+**The stages on the Process tracker (owner, 2026-12-21, "try 2 versions the user can toggle"):** `/process` has three
+tabs (remembered per browser, `?view=`): Board (banks dragged Watching → Offer), **By bank · 7 steps** (each bank's 7
+stages as a stepper, opening to a record with that step's checklist, next action and activity; steps adjust to the
+kind of firm: VC's step 1 is "Fund watch" and Apply is unused until a role is posted; `src/lib/bankStages.ts`) and
+**By step · 7 columns** (the stages as columns in the More menu's style: numbers, next thing, tools, who's waiting).
 
 Rules the pages follow (owner + council of test users, 2026-12-18; `docs/superpowers/specs/2026-12-18-one-job-per-page.md`):
 one real job per page, one place per job, lists you finish kept apart from records you keep (the Rolodex stays), one

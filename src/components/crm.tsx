@@ -199,9 +199,9 @@ export function RecordHeader({
   );
 }
 
-const PATH_MID = "[clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%,10px_50%)]";
-const PATH_FIRST = "rounded-l-full [clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%)]";
-const PATH_LAST = "rounded-r-full [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,10px_50%)]";
+export const PATH_MID = "[clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%,10px_50%)]";
+export const PATH_FIRST = "rounded-l-full [clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%)]";
+export const PATH_LAST = "rounded-r-full [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,10px_50%)]";
 
 /** P-1 Path (Salesforce): chevron steps; done = accent-soft, current = accent with white text, the rest neutral. */
 export function Path<T extends string>({ steps, current, onPick, label = "Stage" }: { steps: { id: T; label: string }[]; current: T; onPick?: (id: T) => void; label?: string }) {

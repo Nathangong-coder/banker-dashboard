@@ -26,6 +26,7 @@
     "check:selectors": "tsx scripts/check-selectors.mts",
     "check:night": "tsx scripts/check-night.mts",
     "check:queues": "tsx scripts/check-queues.mts",
+    "check:bankstages": "tsx scripts/check-bankstages.mts",
     "check:sectors": "tsx scripts/check-sectors.mts",
     "check:accuracy": "tsx scripts/check-accuracy.mts",
     "check:followups": "tsx scripts/check-followups.mts",

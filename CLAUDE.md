@@ -2484,3 +2484,20 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   ledger, sentAt, followUpLog, repliedAt, counted chats) → top 10 / most urgent banks table + Tonight + funnel. Setup /
   tour cards moved to the bottom. Banks = `useBankViews(false)` filtered like /process (this cycle, no "Other firms").
 - Checked 2026-12-20 on the 127.0.0.1 demo in headless Chromium at 1400 and 390 px: no horizontal scroll, console clean.
+
+## Home on the bar + the 7 stages on Process, two ways (owner, 2026-12-21; `check:bankstages`)
+
+- **Home** (`navData.tsx#HOME`) is the bar's first tab (`NAV = [HOME, TODAY, ...STAGES]`); More's Overview keeps Analytics.
+- **/process tabs** (`View` board | bank | steps, localStorage `process:view`, `?view=`): Board = the old tracker;
+  **By bank** = `components/ProcessByBank.tsx`: a row per bank (the page's filters apply) with a compact 7-segment
+  stepper (done = accent-soft ✓, needs you = amber with a count, in progress = blue, not started = neutral, not used =
+  dashed), opening to the reference mockup's record (chevron stepper, Step N checklist with Back / Next step / Open
+  <tool>, right rail Next action + Activity). Rules in `lib/bankStages.ts` (pure): per stage from todoList items at
+  that bank (canonBank of the person's bank), pendingSend, the desk tally, the Process column, `coverage.opened`, `v.app`;
+  `VERTICALS` tweaks labels / notes per bank type (VC: "Fund watch", Apply `na` unless there's work); `focusStep`,
+  `nextAction`, `bankActivity`. **By step** = `components/ProcessBySteps.tsx`: 7 columns (212 px, scroll sideways)
+  in the More menu's style: Today's numbers (`components/useStageData.ts`, shared with /todo), the next thing, the
+  stage's tools, "Waiting here" (top firms / ready first emails / to-dos by kind / jobs to apply / upcoming calls).
+- Checked 2026-12-21 on the 127.0.0.1 demo in headless Chromium at 1400 and 390 px: no horizontal page scroll, console
+  clean. Not done: the same per-bank stepper on the bank page itself.
+
