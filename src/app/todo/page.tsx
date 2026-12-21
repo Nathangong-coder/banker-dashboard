@@ -1,18 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ArrowRight, LayoutGrid } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
-import { STAGES } from "@/components/navData";
-import { useBankViews } from "@/components/useBankViews";
+import { OVERVIEW, STAGES } from "@/components/navData";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
-import { todoItems } from "@/lib/todoList";
-import { useTaste } from "@/lib/tasteActions";
-import { freshJobs } from "@/lib/jobFinder";
-import { judge, rulesOf } from "@/lib/jobReview";
-import { stageCards, type StageCard } from "@/lib/stageDashboard";
+import { type StageCard } from "@/lib/stageDashboard";
+import { useStageData } from "@/components/useStageData";
 
 /**
  * Today = a dashboard of the 7 stages (owner, 2026-12-19: "it should be a dashboard of the most relevant metrics (of
@@ -23,37 +19,8 @@ const DAY = 86_400_000;
 
 export default function TodayPage() {
   const contacts = useStore((s) => s.contacts);
-  const banks = useStore((s) => s.banks);
-  const fu = useStore((s) => s.settings.followUp);
-  const reminders = useStore((s) => s.coverage.reminders);
-  const opened = useStore((s) => s.coverage.opened);
-  const jobs = useStore((s) => s.apply.jobs);
-  const finder = useStore((s) => s.apply.finder);
-  const infoSessions = useStore((s) => s.infoSessions);
-  const outreach = useStore((s) => s.settings.outreach);
-  const gradDate = useStore((s) => s.apply.profile.gradDate);
-  const sectors = useStore((s) => s.settings.recruiting?.sectors);
   const setupDone = useStore((s) => !!s.settings.onboarding?.doneAt);
-  const taste = useTaste();
-  const { views } = useBankViews(false);
-  const [now] = useState(() => Date.now());
-
-  const cards = useMemo(() => {
-    const items = todoItems(contacts, banks, fu, reminders, now, taste);
-    const fresh = finder ? freshJobs(finder.found, jobs, finder.dismissed) : [];
-    const rules = rulesOf(finder?.rules, gradDate, sectors);
-    return stageCards({
-      items,
-      contacts,
-      jobs,
-      jobsToReview: fresh.filter((f) => f.review && judge(f.review, rules, f.location).verdict === "apply").length,
-      steps: views.map((v) => v.column.id),
-      top: (taste?.firms ?? []).map((f) => ({ key: f.key, name: f.name, open: !!opened?.[f.key] })),
-      infoSessions,
-      now,
-      settings: { outreach },
-    });
-  }, [contacts, banks, fu, reminders, now, taste, finder, jobs, views, opened, infoSessions, outreach, gradDate, sectors]);
+  const { cards, now } = useStageData();
 
   const week = useMemo(() => {
     const within = (iso?: string) => !!iso && now - Date.parse(iso) < 7 * DAY && Date.parse(iso) <= now;
@@ -113,13 +80,14 @@ export default function TodayPage() {
 }
 
 function StageTile({ card }: { card: StageCard }) {
-  const stage = STAGES[card.stage - 1];
+  // 0 = Overview (where every firm stands), 1–6 = the steps on the bar's Process menu.
+  const stage = card.stage ? STAGES[card.stage - 1] : OVERVIEW;
   const [head, ...rest] = card.stats;
   return (
     <section aria-labelledby={`stage-${card.stage}`} className="flex flex-col rounded-lg border border-line bg-panel p-4 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
       <div className="flex items-start gap-2.5">
         <span className="num grid size-6 shrink-0 place-items-center rounded-full bg-brass-soft text-[12px] font-semibold text-brass-ink" aria-hidden="true">
-          {card.stage}
+          {card.stage || <stage.icon className="size-3.5" />}
         </span>
         <div className="min-w-0">
           <h2 id={`stage-${card.stage}`} className="text-[14px] leading-tight font-semibold">

@@ -2484,3 +2484,25 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   ledger, sentAt, followUpLog, repliedAt, counted chats) → top 10 / most urgent banks table + Tonight + funnel. Setup /
   tour cards moved to the bottom. Banks = `useBankViews(false)` filtered like /process (this cycle, no "Other firms").
 - Checked 2026-12-20 on the 127.0.0.1 demo in headless Chromium at 1400 and 390 px: no horizontal scroll, console clean.
+
+## Navbar = Process menu + Overview; 6 steps; Steps by bank (owner, 2026-12-21; `check:bankstages`, `check:queues`)
+
+- **Bar** (`NavBar.tsx#CategoryBar`): Home, Today (links), **Process** (one wide panel, a column per step: "Step N"
+  + title + job + the step's tools with a line each; 6 columns ≥ 1280 px, 3 / 2 below; footer links to Steps by bank and
+  Today), **Overview** (`navData.tsx#OVERVIEW`: Process tracker, Application status, Analytics; the old stage 1
+  "Openings"), More (Banks, Tracking). Menus open on hover and close on leave; **a click on a title pins it**
+  (`pinned`, grey tab) until that title is clicked again, a link is picked (MenuLink `onPick`), the page changes or
+  Escape. Hovering other titles while one is pinned does nothing.
+- **Steps** (`navData.tsx#STAGES`, 1–6): Cold outreach, Follow-ups, Replies (was Inbox), Status updates, Applications,
+  Interview prep. `NAV` = Home, Today, Overview, the steps (search, phone menu, sidebar "Step N · …"). Today's cards
+  (`stageDashboard.ts`): `stage` 0 = Overview, then 1–6 in the bar's order. The basics tour points at cat-Home / Today /
+  Process / Overview / More.
+- **/process tabs**: Board | **Steps by bank** (`components/ProcessByBank.tsx`, `?view=bank`, localStorage
+  `process:view`): a row per bank with a compact 6-segment stepper (`BankStep.short`), opening to the record (chevron
+  stepper with full titles, Step N checklist + Back / Next step / Open <tool>, Next action + Activity). Rules in
+  `lib/bankStages.ts` (pure): 6 steps, Openings folded into Applications' headline ("Opened 12/1: not applied yet");
+  `VERTICALS` per bank type (VC: step 5 "Roles (if posted)", unused until there's work; PE / HF / AM / quant notes).
+  The 7-column "By step" view was dropped ("not what I meant"); `components/useStageData.ts` stays (Today uses it).
+- Checked 2026-12-21 on the 127.0.0.1 demo in headless Chromium: hover opens / leave closes, click pins (stays after
+  leaving and while hovering Overview), click again closes, picking a link navigates and closes; 6 columns at 1400 px;
+  Steps by bank, Today, the phone menu; 390 px no horizontal scroll; console clean.

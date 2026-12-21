@@ -27,6 +27,8 @@ import { moveToColumn, setBoard, setColor, setFirmKind, toggleStar, useBankViews
 import type { Cycle } from "@/lib/processTracker";
 import { cycleName, sponsorWarning } from "@/lib/onboarding";
 import { DeskFocusPicker } from "@/components/DeskFocus";
+import { Tabs } from "@/components/crm";
+import { ProcessByBank } from "@/components/ProcessByBank";
 import { deskId, deskLabel, focusOn } from "@/lib/bankDesks";
 
 /**
@@ -45,6 +47,22 @@ function loadShow(): Show {
     return v === "starred" || v === "all" ? v : "active";
   } catch {
     return "active";
+  }
+}
+
+/**
+ * Two ways to see the process (owner, 2026-12-21: "have it toggle between 7-steps and with the board"): the Board
+ * (banks dragged through Watching → Offer) and Steps by bank (each bank's steps in a row, opening to a record with that
+ * step's checklist: components/ProcessByBank.tsx). The last one picked is remembered in this browser; ?view=bank opens it.
+ */
+type View = "board" | "bank";
+const VIEW_KEY = "process:view";
+function loadView(): View {
+  try {
+    const v = new URLSearchParams(window.location.search).get("view") ?? localStorage.getItem(VIEW_KEY);
+    return v === "bank" ? v : "board";
+  } catch {
+    return "board";
   }
 }
 
@@ -86,6 +104,13 @@ export default function ProcessPage() {
     setClosedState(next);
     try {
       localStorage.setItem(LANES_KEY, JSON.stringify([...next]));
+    } catch {}
+  };
+  const [view, setViewState] = useState<View>(loadView);
+  const setView = (v: View) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
     } catch {}
   };
   const [kind, setKind] = useState<"ib" | "pe" | "">("");
@@ -162,7 +187,16 @@ export default function ProcessPage() {
         }
       />
 
-      <Legend />
+      <Tabs
+        value={view}
+        onChange={setView}
+        tabs={[
+          { id: "board", label: "Board" },
+          { id: "bank", label: "Steps by bank" },
+        ]}
+      />
+
+      {view === "board" && <Legend />}
 
       <Card data-tour="process-cycles" className="flex flex-wrap items-center gap-2 p-3">
         <Segmented
@@ -205,7 +239,9 @@ export default function ProcessPage() {
         </div>
       </Card>
 
-      {ql && !shown.length && (
+      {view === "bank" && <ProcessByBank views={shown} />}
+
+      {view === "board" && ql && !shown.length && (
         <Card className="px-4 py-3 text-[13px] text-ink-2">
           {hiddenMatch.length ? (
             <span>
@@ -232,7 +268,7 @@ export default function ProcessPage() {
       )}
 
       {/* One lane per bank type; inside it the process, left to right: each step a column, an arrow to the next. */}
-      {lanes.map((lane) => {
+      {view === "board" && lanes.map((lane) => {
         const isOpen = !!ql || !closed.has(lane.type);
         const sum = laneSummary(lane.items.map((v) => ({ color: healthColor(v.color).bg, step: v.column.id })));
         const steps = cols.map((c) => ({ label: c.label, n: sum.byStep.find((x) => x.step === c.id)?.n ?? 0 })).filter((x) => x.n);
@@ -325,7 +361,7 @@ export default function ProcessPage() {
           </section>
         );
       })}
-      <p className="-mt-1 text-[12px] text-muted">
+      <p hidden={view !== "board"} className="-mt-1 text-[12px] text-muted">
         A bank sits where you dragged it; until then it goes by what&apos;s known: an interview → First round, an application in → Applied, anyone emailed → Networking.
         Relationship = 30 once you&apos;ve emailed, more for replies and chats (your ratings count), 88+ with a referral, 100 from a VP or above.
       </p>

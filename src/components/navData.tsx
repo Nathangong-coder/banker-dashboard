@@ -14,12 +14,12 @@ export function IceCube({ className }: { className?: string }) {
 }
 
 /**
- * Navigation = the 7 stages (owner, 2026-12-19: "each function separated (in each of the 7 big stages - so like emails
- * which has subsections depending on the big stage it belongs to) shown on the navbar, with more just having potpourri
- * like overview, banks, and tracking"; the stages: docs/product/seven-stages.md). The bar: Today (a dashboard of every
- * stage), then each stage as a category whose menu lists its tools with a line each (the 2026-11-23 two-row header
- * the owner liked), then More. Inside a stage the left sidebar lists its tools. No route was removed: global search
- * (ALL_PAGES) and the phone menu list every page.
+ * Navigation (owner, 2026-12-21: "the navbar gets overhauled … natively add each step into a section like 'more' …
+ * an expandable title something like 'process' and label each step with a column title"): the bar is Home, Today,
+ * Process (one wide menu, a column per step: Step 1 · Cold outreach … Step 6 · Interview prep), Overview (the tracking
+ * hub that was stage 1 "Openings") and More. Menus open on hover; a click pins one open (NavBar.tsx#CategoryBar). Inside
+ * a step the left sidebar lists its tools. No route was removed: global search (ALL_PAGES) and the phone menu list
+ * every page. The steps: docs/product/seven-stages.md.
  */
 export type NavPage = {
   href: string;
@@ -42,27 +42,42 @@ export type NavCategory = {
   job?: string;
 };
 
+/** Home = the data dashboard (owner, 2026-12-21: "move this home out onto the actual navbar"): first on the bar. */
+export const HOME: NavCategory = {
+  label: "Home",
+  icon: Home,
+  pages: [{ href: "/", label: "Home", icon: Home, hint: "Your recruiting in charts: process, pies, weekly activity, top banks" }],
+};
+
 export const TODAY: NavCategory = {
   label: "Today",
   icon: LayoutGrid,
   pages: [{ href: "/todo", label: "Today", icon: LayoutGrid, hint: "Every stage at a glance: what needs you and how it's going" }],
 };
 
-/** The 7 stages, in order (docs/product/seven-stages.md). Emails are split by the stage they serve. */
+/**
+ * Overview (owner, 2026-12-21: "title 1 is more of a tracking/overview hub … should be its own, separate thing in the
+ * navbar"): where every firm and application stands. Was stage 1 "Openings"; now its own menu next to Process.
+ */
+export const OVERVIEW: NavCategory = {
+  label: "Overview",
+  icon: Workflow,
+  job: "Where every firm and application stands",
+  pages: [
+    { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and each bank's steps" },
+    { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Where each application stands, from your emails and portals", shortcut: true },
+    { href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" },
+  ],
+};
+
+/**
+ * The 6 steps, in order (owner, 2026-12-21: Follow-ups before Replies, clearer titles; docs/product/seven-stages.md).
+ * On the bar they're one "Process" menu with a column per step (PROCESS_MENU). Emails are split by the step they serve.
+ */
 export const STAGES: NavCategory[] = [
   {
     stage: 1,
-    label: "Openings",
-    icon: Workflow,
-    job: "When each firm opens and where to focus",
-    pages: [
-      { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and what opens next" },
-      { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Where each application stands, from your emails and portals", shortcut: true },
-    ],
-  },
-  {
-    stage: 2,
-    label: "Outreach",
+    label: "Cold outreach",
     icon: IceCube,
     job: "Find bankers and send first emails",
     pages: [
@@ -73,8 +88,18 @@ export const STAGES: NavCategory[] = [
     ],
   },
   {
+    stage: 2,
+    label: "Follow-ups",
+    icon: Mail,
+    job: "Nudge people who haven't replied",
+    pages: [
+      { href: "/followups", label: "Follow-ups due", icon: Mail, hint: "Follow-ups to draft and schedule, and who's waiting on a reply" },
+      { href: "/outgoing", label: "Scheduled emails", icon: Inbox, hint: "Every email on its way: drafts, scheduled in Gmail, sent" },
+    ],
+  },
+  {
     stage: 3,
-    label: "Inbox",
+    label: "Replies",
     icon: MessagesSquare,
     job: "Answer everyone who's talking to you",
     pages: [
@@ -86,17 +111,7 @@ export const STAGES: NavCategory[] = [
   },
   {
     stage: 4,
-    label: "Follow-ups",
-    icon: Mail,
-    job: "Follow up with people who haven't replied",
-    pages: [
-      { href: "/followups", label: "Follow-ups due", icon: Mail, hint: "Follow-ups to draft and schedule, and who's waiting on a reply" },
-      { href: "/outgoing", label: "Scheduled emails", icon: Inbox, hint: "Every email on its way: drafts, scheduled in Gmail, sent" },
-    ],
-  },
-  {
-    stage: 5,
-    label: "Updates",
+    label: "Status updates",
     icon: Wrench,
     job: "Keep every firm's status right",
     pages: [
@@ -105,8 +120,8 @@ export const STAGES: NavCategory[] = [
     ],
   },
   {
-    stage: 6,
-    label: "Apply",
+    stage: 5,
+    label: "Applications",
     icon: BriefcaseBusiness,
     job: "Find roles and apply",
     pages: [
@@ -115,8 +130,8 @@ export const STAGES: NavCategory[] = [
     ],
   },
   {
-    stage: 7,
-    label: "Prep",
+    stage: 6,
+    label: "Interview prep",
     icon: Coffee,
     job: "Get ready for calls and interviews",
     pages: [
@@ -127,16 +142,11 @@ export const STAGES: NavCategory[] = [
   },
 ];
 
+/** The bar's Process menu: every step's tools, a column per step. */
+export const PROCESS_MENU: NavCategory = { label: "Process", icon: Workflow, pages: STAGES.flatMap((c) => c.pages) };
+
 /** More: everything that isn't one stage's work. */
 export const MORE: NavCategory[] = [
-  {
-    label: "Overview",
-    icon: Home,
-    pages: [
-      { href: "/", label: "Home", icon: Home, hint: "Your recruiting cycles and setup checklist" },
-      { href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" },
-    ],
-  },
   {
     label: "Banks",
     icon: Building2,
@@ -161,8 +171,8 @@ export const MORE: NavCategory[] = [
 ];
 export const MORE_CATEGORY: NavCategory = { label: "More", icon: LayoutGrid, pages: MORE.flatMap((c) => c.pages) };
 
-/** The bar's categories in order. */
-export const NAV: NavCategory[] = [TODAY, ...STAGES];
+/** Every category with its own pages (search, the phone menu, the left sidebar): Home, Today, Overview, the 6 steps. */
+export const NAV: NavCategory[] = [HOME, TODAY, OVERVIEW, ...STAGES];
 
 /** In the profile menu, not the bar. */
 export const PROFILE_PAGES: NavPage[] = [
@@ -206,7 +216,11 @@ export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = 
   { label: "Offices & groups per bank", href: "/settings?tab=outreach#bank-desks", words: "office location group team desk per bank one office pick which office groups" },
   { label: "Your profile", href: "/settings?tab=profile", words: "name school year major phone linkedin pitch club hometown resume graduation" },
   { label: "Signature, font & hooks", href: "/settings?tab=email&sub=writing", words: "signature font logo hook pitch writing smart mentions" },
-  { label: "Send window & follow-up rules", href: "/settings?tab=email&sub=sending", words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens follow-up timing draft warn notify alerts notifications day 5 day 6 day 7" },
+  {
+    label: "Send window & follow-up rules",
+    href: "/settings?tab=email&sub=sending",
+    words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens follow-up timing draft warn notify alerts notifications day 5 day 6 day 7",
+  },
   { label: "Call availability & invites", href: "/settings?tab=email&sub=scheduling", words: "availability calendar invite call length scheduling reply times" },
   { label: "Experiments", href: "/settings?tab=email&sub=experiments", words: "experiments a/b test shared wording base generator" },
   { label: "Search hooks", href: "/settings?tab=email&sub=search", words: "search hooks find people linkedin tailored examples" },
