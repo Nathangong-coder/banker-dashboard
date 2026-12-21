@@ -20,6 +20,7 @@ export interface StageStat {
   urgent?: boolean;
 }
 export interface StageCard {
+  /** 0 = Overview (where every firm stands), 1–6 = the steps on the bar's Process menu (navData.tsx#STAGES). */
   stage: number;
   /** The headline number, then up to two more. */
   stats: StageStat[];
@@ -61,7 +62,7 @@ export function stageCards(x: DashboardInput): StageCard[] {
   const opened = x.top.filter((t) => t.open);
   const notOpen = x.top.filter((t) => !t.open);
   const s1: StageCard = {
-    stage: 1,
+    stage: 0,
     stats: [
       { n: inProcess, label: inProcess === 1 ? "firm in interviews" : "firms in interviews" },
       { n: applied, label: "applied" },
@@ -76,7 +77,7 @@ export function stageCards(x: DashboardInput): StageCard[] {
   const needEmail = contacts.filter((c) => c.status === "new" && !c.email).length;
   const sentWeek = contacts.filter((c) => c.sentAt && now - Date.parse(c.sentAt) < 7 * DAY).length;
   const s2: StageCard = {
-    stage: 2,
+    stage: 1,
     stats: [
       { n: counts.firstEmailsReady, label: "first emails ready" },
       { n: needEmail, label: "need an email address" },
@@ -108,7 +109,7 @@ export function stageCards(x: DashboardInput): StageCard[] {
   // 4. Follow-ups
   const waiting = contacts.filter((c) => (c.status === "sent" || c.status === "followed_up") && !c.repliedAt && !pendingSend(c, now)).length;
   const s4: StageCard = {
-    stage: 4,
+    stage: 2,
     stats: [
       { n: counts.followUpsDue, label: counts.followUpsDue === 1 ? "follow-up due" : "follow-ups due", urgent: counts.followUpsDue > 0 },
       { n: counts.scheduled, label: "scheduled to send" },
@@ -126,7 +127,7 @@ export function stageCards(x: DashboardInput): StageCard[] {
   const reminders = kind("reminder");
   const referral = kind("referral");
   const s5: StageCard = {
-    stage: 5,
+    stage: 4,
     stats: [
       { n: chats.length, label: chats.length === 1 ? "chat to confirm" : "chats to confirm" },
       { n: reminders.length, label: reminders.length === 1 ? "reminder due" : "reminders due", urgent: reminders.length > 0 },
@@ -140,7 +141,7 @@ export function stageCards(x: DashboardInput): StageCard[] {
   const soon = open.filter((j) => j.deadline && Date.parse(j.deadline) - now < 7 * DAY && Date.parse(j.deadline) >= now - DAY);
   const submitted = jobs.filter((j) => ["submitted", "confirmed", "interview", "offer"].includes(j.status)).length;
   const s6: StageCard = {
-    stage: 6,
+    stage: 5,
     stats: [
       { n: open.length, label: "to apply to", urgent: soon.length > 0 },
       { n: soon.length, label: "due this week", urgent: soon.length > 0 },
@@ -163,7 +164,7 @@ export function stageCards(x: DashboardInput): StageCard[] {
   const sessions = x.infoSessions.filter((s) => Date.parse(s.start) >= now && Date.parse(s.start) - now < 7 * DAY).length;
   const nextCall = calls[0];
   const s7: StageCard = {
-    stage: 7,
+    stage: 6,
     stats: [
       { n: calls.length, label: calls.length === 1 ? "call this week" : "calls this week" },
       { n: toLog.length, label: toLog.length === 1 ? "chat to log" : "chats to log", urgent: toLog.length > 0 },
@@ -176,5 +177,6 @@ export function stageCards(x: DashboardInput): StageCard[] {
         : undefined,
   };
 
-  return [s1, s2, s3, s4, s5, s6, s7];
+  // Order = the bar (owner, 2026-12-21): Overview (was Openings) first, then the 6 steps with Follow-ups before Inbox.
+  return [s1, s2, s4, s3, s5, s6, s7];
 }

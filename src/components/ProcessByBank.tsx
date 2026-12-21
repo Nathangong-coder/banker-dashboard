@@ -17,9 +17,9 @@ import type { BankView } from "./useBankViews";
 import { useStageData } from "./useStageData";
 
 /**
- * Process → By bank (owner, 2026-12-21: "all the 7-step process is integrated together, per bank. that's what
+ * Process → By bank (owner, 2026-12-21; 6 steps in the bar's order since the same day: "all the 7-step process is integrated together, per bank. that's what
  * salesforce/hubspot do in their classic view"; reference: a deal record with a 7-step stepper, the current step's
- * checklist in the middle and next action + activity on the right). One row per bank with its 7 stages as a compact
+ * checklist in the middle and next action + activity on the right). One row per bank with its steps as a compact
  * stepper; opening a bank shows the record layout. The steps adjust to the kind of firm (lib/bankStages.ts).
  */
 
@@ -118,18 +118,18 @@ export function ProcessByBank({ views }: { views: BankView[] }) {
   );
 }
 
-/** The 7 stages in a row, one small segment each: number (label on wide screens) and how many things need you. */
+/** The steps in a row, one small segment each: number (label on wide screens) and how many things need you. */
 function MiniSteps({ steps }: { steps: BankStep[] }) {
   return (
-    <ol className="flex min-w-0 gap-[2px]" aria-label="Stages">
+    <ol className="flex min-w-0 gap-[2px]" aria-label="Steps">
       {steps.map((s) => (
         <li
           key={s.stage}
-          title={`${s.stage}. ${s.label}: ${STATE_WORD[s.state]} · ${s.headline}`}
+          title={`Step ${s.stage} · ${s.label}: ${STATE_WORD[s.state]} · ${s.headline}`}
           className={cn("flex h-6 min-w-0 flex-1 items-center justify-center gap-1 rounded-[3px] px-1 text-[11px]", tone(s.state), s.state === "na" && "border border-dashed border-line-2")}
         >
           {s.state === "done" ? <Check className="size-3 shrink-0" aria-hidden="true" /> : <span className="num">{s.stage}</span>}
-          <span className="hidden truncate xl:inline">{s.label}</span>
+          <span className="hidden truncate xl:inline">{s.short}</span>
           {s.state === "now" && s.items.length > 0 && <span className="num rounded bg-amber px-1 text-[10px] leading-4 text-white">{s.items.length}</span>}
           <span className="sr-only">{STATE_WORD[s.state]}</span>
         </li>
@@ -157,7 +157,7 @@ function BankRecord({ v, steps, typeLabel, now }: { v: BankView; steps: BankStep
         </span>
       </div>
       <div className="relative overflow-x-auto">
-        <ol className="flex min-w-[640px]" aria-label="Stages at this bank">
+        <ol className="flex min-w-[600px]" aria-label="Steps at this bank">
           {steps.map((s, i) => (
             <li key={s.stage} className={cn("flex min-w-0 flex-1", i > 0 && "-ml-1")}>
               <button
@@ -208,7 +208,7 @@ function BankRecord({ v, steps, typeLabel, now }: { v: BankView; steps: BankStep
             <Button size="sm" variant="ghost" icon={<ArrowLeft />} disabled={picked === 1} onClick={() => setPicked(picked - 1)}>
               Back
             </Button>
-            <Button size="sm" variant="ghost" disabled={picked === 7} onClick={() => setPicked(picked + 1)}>
+            <Button size="sm" variant="ghost" disabled={picked === steps.length} onClick={() => setPicked(picked + 1)}>
               Next step <ArrowRight className="size-3.5" />
             </Button>
             <Link href={step.href} className="ml-auto inline-flex items-center gap-1 text-[12.5px] font-medium text-brass-ink hover:underline">

@@ -29,7 +29,6 @@ import { cycleName, sponsorWarning } from "@/lib/onboarding";
 import { DeskFocusPicker } from "@/components/DeskFocus";
 import { Tabs } from "@/components/crm";
 import { ProcessByBank } from "@/components/ProcessByBank";
-import { ProcessBySteps } from "@/components/ProcessBySteps";
 import { deskId, deskLabel, focusOn } from "@/lib/bankDesks";
 
 /**
@@ -52,17 +51,16 @@ function loadShow(): Show {
 }
 
 /**
- * Three ways to see the process (owner, 2026-12-21: "try 2 versions that the user can choose/toggle from"): the Board
- * (banks dragged through Watching → Offer), By bank (each bank's 7 stages in a row, opening to a record with that
- * step's checklist: components/ProcessByBank.tsx) and By step (the 7 stages as columns: components/ProcessBySteps.tsx).
- * The last one picked is remembered in this browser; ?view=bank / steps opens one.
+ * Two ways to see the process (owner, 2026-12-21: "have it toggle between 7-steps and with the board"): the Board
+ * (banks dragged through Watching → Offer) and Steps by bank (each bank's steps in a row, opening to a record with that
+ * step's checklist: components/ProcessByBank.tsx). The last one picked is remembered in this browser; ?view=bank opens it.
  */
-type View = "board" | "bank" | "steps";
+type View = "board" | "bank";
 const VIEW_KEY = "process:view";
 function loadView(): View {
   try {
     const v = new URLSearchParams(window.location.search).get("view") ?? localStorage.getItem(VIEW_KEY);
-    return v === "bank" || v === "steps" ? v : "board";
+    return v === "bank" ? v : "board";
   } catch {
     return "board";
   }
@@ -194,16 +192,13 @@ export default function ProcessPage() {
         onChange={setView}
         tabs={[
           { id: "board", label: "Board" },
-          { id: "bank", label: "By bank · 7 steps" },
-          { id: "steps", label: "By step · 7 columns" },
+          { id: "bank", label: "Steps by bank" },
         ]}
       />
 
-      {view === "steps" && <ProcessBySteps />}
-
       {view === "board" && <Legend />}
 
-      <Card hidden={view === "steps"} data-tour="process-cycles" className="flex flex-wrap items-center gap-2 p-3">
+      <Card data-tour="process-cycles" className="flex flex-wrap items-center gap-2 p-3">
         <Segmented
           value={String(cycle.cycle)}
           onChange={(v) => setCycleYear(Number(v) === cycle.target && !recruiting?.cycles.length ? undefined : Number(v))}

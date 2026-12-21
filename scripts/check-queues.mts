@@ -91,11 +91,11 @@ check("reply owed + an email on its way → only on Scheduled", q2.today.length 
 
 // Today's dashboard (2026-12-19): one card per stage, and its numbers are the queues' numbers (never its own rules).
 const cards = stageCards({ items, contacts, jobs: [], jobsToReview: 0, steps: ["first", "applied", "applied", "networking", "watching"], top: [{ key: "gs", name: "Goldman Sachs", open: true }, { key: "ms", name: "Morgan Stanley", open: false }], infoSessions: [], now, settings: DEFAULT_SETTINGS });
-check("dashboard: 7 cards in stage order", cards.map((c) => c.stage).join() === "1,2,3,4,5,6,7", cards.map((c) => c.stage));
-check("dashboard: Openings counts the board's steps", cards[0].stats.map((x) => x.n).join() === "1,2,1" && !!cards[0].next?.text.startsWith("1 of your top 2 have opened"), cards[0]);
+check("dashboard: Overview + 6 steps in order", cards.map((c) => c.stage).join() === "0,1,2,3,4,5,6", cards.map((c) => c.stage));
+check("dashboard: Overview counts the board's steps", cards[0].stats.map((x) => x.n).join() === "1,2,1" && !!cards[0].next?.text.startsWith("1 of your top 2 have opened"), cards[0]);
 check("dashboard: Outreach headline = first emails ready", cards[1].stats[0].n === counts.firstEmailsReady, cards[1].stats[0]);
-check("dashboard: Inbox counts the reply owed", cards[2].stats[0].n === 1 && !!cards[2].next?.text.startsWith("Reply to"), cards[2]);
-check("dashboard: Follow-ups headline = follow-ups due (scheduled ones left out)", cards[3].stats[0].n === counts.followUpsDue && cards[3].stats[1].n === counts.scheduled, cards[3].stats);
+check("dashboard: Inbox counts the reply owed", cards[3].stats[0].n === 1 && !!cards[3].next?.text.startsWith("Reply to"), cards[3]);
+check("dashboard: Follow-ups headline = follow-ups due (scheduled ones left out)", cards[2].stats[0].n === counts.followUpsDue && cards[2].stats[1].n === counts.scheduled, cards[2].stats);
 
 console.log(failed ? `\n${failed} failed` : "\nall queue checks passed");
 process.exit(failed ? 1 : 0);

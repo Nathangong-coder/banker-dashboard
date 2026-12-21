@@ -26,7 +26,7 @@ export function SideNav({ path, badge }: { path: string; badge: (href: string) =
   if (!c || c.pages.length < 2) return null;
   return (
     <aside className="sticky top-[92px] hidden h-[calc(100vh-92px)] w-[208px] shrink-0 overflow-y-auto border-r border-top-line bg-side px-2 py-3 text-side-ink md:block">
-      <div className="px-2.5 pb-2 text-[12px] text-side-muted">{c.stage ? `Stage ${c.stage} · ${c.label}` : c.label}</div>
+      <div className="px-2.5 pb-2 text-[12px] text-side-muted">{c.stage ? `Step ${c.stage} · ${c.label}` : c.label}</div>
       <nav aria-label={c.label} className="grid gap-0.5">
         {c.pages.map((p) => {
           const on = !p.shortcut && isActive(p.href, path);
@@ -188,9 +188,9 @@ export function MobileMenu({ path, badge, footer }: { path: string; badge: (href
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
   // Every page, flat: the one-job pages first, then More's groups, then yours (spec 2026-12-18).
-  // Every page: Today, each stage's tools, More's groups, then yours (owner, 2026-12-19: the 7 stages).
+  // Every page: Home, Today, Overview, each step's tools, More's groups, then yours (owner, 2026-12-21: 6 steps).
   const groups: { label: string; pages: NavPage[] }[] = [
-    ...NAV.map((c) => ({ label: c.stage ? `${c.stage} · ${c.label}` : "", pages: c.pages })),
+    ...NAV.map((c) => ({ label: c.stage ? `Step ${c.stage} · ${c.label}` : c.pages.length > 1 ? c.label : "", pages: c.pages })),
     ...MORE.map((c) => ({ label: `More · ${c.label}`, pages: c.pages })),
     { label: "You", pages: PROFILE_PAGES },
     { label: "Email settings", pages: EMAIL_PAGES },

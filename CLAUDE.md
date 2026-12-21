@@ -2485,19 +2485,24 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   tour cards moved to the bottom. Banks = `useBankViews(false)` filtered like /process (this cycle, no "Other firms").
 - Checked 2026-12-20 on the 127.0.0.1 demo in headless Chromium at 1400 and 390 px: no horizontal scroll, console clean.
 
-## Home on the bar + the 7 stages on Process, two ways (owner, 2026-12-21; `check:bankstages`)
+## Navbar = Process menu + Overview; 6 steps; Steps by bank (owner, 2026-12-21; `check:bankstages`, `check:queues`)
 
-- **Home** (`navData.tsx#HOME`) is the bar's first tab (`NAV = [HOME, TODAY, ...STAGES]`); More's Overview keeps Analytics.
-- **/process tabs** (`View` board | bank | steps, localStorage `process:view`, `?view=`): Board = the old tracker;
-  **By bank** = `components/ProcessByBank.tsx`: a row per bank (the page's filters apply) with a compact 7-segment
-  stepper (done = accent-soft ✓, needs you = amber with a count, in progress = blue, not started = neutral, not used =
-  dashed), opening to the reference mockup's record (chevron stepper, Step N checklist with Back / Next step / Open
-  <tool>, right rail Next action + Activity). Rules in `lib/bankStages.ts` (pure): per stage from todoList items at
-  that bank (canonBank of the person's bank), pendingSend, the desk tally, the Process column, `coverage.opened`, `v.app`;
-  `VERTICALS` tweaks labels / notes per bank type (VC: "Fund watch", Apply `na` unless there's work); `focusStep`,
-  `nextAction`, `bankActivity`. **By step** = `components/ProcessBySteps.tsx`: 7 columns (212 px, scroll sideways)
-  in the More menu's style: Today's numbers (`components/useStageData.ts`, shared with /todo), the next thing, the
-  stage's tools, "Waiting here" (top firms / ready first emails / to-dos by kind / jobs to apply / upcoming calls).
-- Checked 2026-12-21 on the 127.0.0.1 demo in headless Chromium at 1400 and 390 px: no horizontal page scroll, console
-  clean. Not done: the same per-bank stepper on the bank page itself.
-
+- **Bar** (`NavBar.tsx#CategoryBar`): Home, Today (links), **Process** (one wide panel, a column per step: "Step N"
+  + title + job + the step's tools with a line each; 6 columns ≥ 1280 px, 3 / 2 below; footer links to Steps by bank and
+  Today), **Overview** (`navData.tsx#OVERVIEW`: Process tracker, Application status, Analytics; the old stage 1
+  "Openings"), More (Banks, Tracking). Menus open on hover and close on leave; **a click on a title pins it**
+  (`pinned`, grey tab) until that title is clicked again, a link is picked (MenuLink `onPick`), the page changes or
+  Escape. Hovering other titles while one is pinned does nothing.
+- **Steps** (`navData.tsx#STAGES`, 1–6): Cold outreach, Follow-ups, Replies (was Inbox), Status updates, Applications,
+  Interview prep. `NAV` = Home, Today, Overview, the steps (search, phone menu, sidebar "Step N · …"). Today's cards
+  (`stageDashboard.ts`): `stage` 0 = Overview, then 1–6 in the bar's order. The basics tour points at cat-Home / Today /
+  Process / Overview / More.
+- **/process tabs**: Board | **Steps by bank** (`components/ProcessByBank.tsx`, `?view=bank`, localStorage
+  `process:view`): a row per bank with a compact 6-segment stepper (`BankStep.short`), opening to the record (chevron
+  stepper with full titles, Step N checklist + Back / Next step / Open <tool>, Next action + Activity). Rules in
+  `lib/bankStages.ts` (pure): 6 steps, Openings folded into Applications' headline ("Opened 12/1: not applied yet");
+  `VERTICALS` per bank type (VC: step 5 "Roles (if posted)", unused until there's work; PE / HF / AM / quant notes).
+  The 7-column "By step" view was dropped ("not what I meant"); `components/useStageData.ts` stays (Today uses it).
+- Checked 2026-12-21 on the 127.0.0.1 demo in headless Chromium: hover opens / leave closes, click pins (stays after
+  leaving and while hovering Overview), click again closes, picking a link navigates and closes; 6 columns at 1400 px;
+  Steps by bank, Today, the phone menu; 390 px no horizontal scroll; console clean.
