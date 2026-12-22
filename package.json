@@ -57,6 +57,7 @@
     "check:apprecords": "tsx scripts/check-apprecords.mts",
     "check:bulkcontacts": "tsx scripts/check-bulkcontacts.mts",
     "check:emailfind": "tsx scripts/check-emailfind.mts",
+    "check:applied": "tsx scripts/check-applied.mts",
     "check:openings": "tsx scripts/check-openings.mts"
   },
   "dependencies": {

@@ -4,6 +4,7 @@ import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, c
 import { accessToken, infoSessionsBetween, listEvents } from "@/lib/server/google";
 import { verifyQstash } from "@/lib/server/jobs";
 import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
+import { runApplied } from "@/lib/server/applied";
 import { runOpenings } from "@/lib/server/openings";
 import { ensureWatch } from "@/lib/server/gmailPush";
 import { sweepDrafts } from "@/lib/server/draftSweep";
@@ -237,7 +238,7 @@ async function infoSessionReminders(a: Account, req: Request) {
 }
 
 /**
- * Hourly (QStash schedule): banks that opened (lib/server/openings.ts), and for every account with ntfy or WhatsApp: info-session reminders (any day, needs Calendar
+ * Hourly (QStash schedule): applications confirmed by email (lib/server/applied.ts), banks that opened (lib/server/openings.ts), and for every account with ntfy or WhatsApp: info-session reminders (any day, needs Calendar
  * access) and, every night from 9 PM local, the night's messages (ntfy push and / or CallMeBot).
  */
 export async function POST(req: Request) {
@@ -247,6 +248,7 @@ export async function POST(req: Request) {
     let sessionTexts = 0;
     let tracked = 0;
     let openings = 0;
+    let applied = 0;
     for (const id of await accountIds()) {
       const a = await loadAccount(id);
       if (!a) continue;
@@ -256,11 +258,14 @@ export async function POST(req: Request) {
       if (a.google?.read) await ensureWatch(a).catch((e: Error) => console.warn(`[gmail-push] watch ${a.id}: ${e.message.slice(0, 200)}`));
       // Open tracking: the image on drafts written in Gmail that have sat 10 minutes.
       if (a.tracking?.on) await sweepDrafts(a, req, { minGapMs: 5 * 60_000, budgetMs: 20_000 }).catch((e: Error) => console.warn(`[sweep] ${a.id}: ${e.message.slice(0, 200)}`));
-      // Banks that opened (Adventis emails, career boards): kept for the dashboard, texted when a channel is on.
-      if (a.openings) {
+      if (a.applied || a.openings) {
         const channels = channelsOf(a);
         const send = channels.length ? (title: string, text: string) => sendEverywhere(channels, (ch) => sendOn(a, ch, title, text), new Map(), textSecrets(a)) : null;
-        openings += await runOpenings(a, appUrl(req), send).catch((e: Error) => (console.warn(`[openings] ${a.id}: ${e.message.slice(0, 200)}`), 0));
+        // Applications confirmed by email: who to tell. First, so the opening alert knows you applied.
+        const done = await runApplied(a, appUrl(req), send).catch((e: Error) => (console.warn(`[applied] ${a.id}: ${e.message.slice(0, 200)}`), { sent: 0, apps: [] }));
+        applied += done.sent;
+        // Banks that opened (Adventis emails, career boards): kept for the dashboard, texted when a channel is on.
+        openings += await runOpenings(a, appUrl(req), send, done.apps).catch((e: Error) => (console.warn(`[openings] ${a.id}: ${e.message.slice(0, 200)}`), 0));
       }
       if (!a.whatsapp && !a.ntfy) continue;
       try {
@@ -273,7 +278,7 @@ export async function POST(req: Request) {
     // Postgres keeps expired rows until they are deleted (Redis drops them by itself).
     const store = db();
     if (store instanceof PgStore) await store.sweepExpired().catch((e: Error) => console.warn(`[store] sweep: ${e.message}`));
-    return Response.json({ sent, sessionTexts, tracked, openings });
+    return Response.json({ sent, sessionTexts, tracked, openings, applied });
   } catch (e) {
     return errorResponse(e);
   }

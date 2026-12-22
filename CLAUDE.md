@@ -46,6 +46,7 @@ npm run check:rolodex                         # Rolodex: who replied / talked / 
 npm run check:pageviews                       # bank page desk sections (everyone once), Cold outreach + Outreach home sections
 npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
 npm run check:emailfind                       # email lookup: Apollo / Hunter answers (mocked) → steps, candidates, actions, the Find emails box's lines
+npm run check:applied                         # "you applied" texts from the server: which emails count, firm, role, the text, what the dashboard pushes
 npm run check:openings                        # opening alerts: Adventis layouts, career boards, roles / offices, the text, what the dashboard pushes
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
@@ -2526,3 +2527,21 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - `programKind`: "… Summer Internship – Early Careers" (Wells Fargo) is an SA, not an insight program. Greenhouse dates = `first_published`.
 - Tested 2026-12-22 with a scratch harness (fake store + Gmail serving five real Adventis emails, live Workday boards). **Not run:** a deployed
   tick, a real text. Most boutiques / Oleeo / Oracle banks (Evercore, GS, JPM…) have no readable board: Adventis only.
+
+## Applied texts from the server (owner, 2026-12-22; `check:applied`)
+
+- **What:** the "Applied: Citi, tell them you applied" text (`lib/applied.ts`) used to need an open tab. The hourly tick now reads new application
+  confirmations in Gmail and sends it with Coverage closed: within the hour, 8 AM – 10 PM (`quietHour`; later ones go in the morning). Needs
+  `gmail.readonly` + ntfy or WhatsApp. Switch: Reminders → Applied texts (`alerts.applied`, undefined = on; governs the browser's text too).
+- **Rules** (`lib/appliedWatch.ts`, pure; no AI on the server, keys are never there): `readConfirmation` = received-wording AND nothing that reads like a no,
+  a next step, a survey, an unfinished application or an event (rejections open with the same "Thank you for applying", same subject) AND exactly one
+  firm on your list (`firmOnList`: sender name → known domain → Workday / Oleeo / iCIMS address → subject → body) AND not an insight program. Doubt =
+  no text; the dashboard's own scan still files the email. Tuned on 41 real emails (kept out of the repo; the check has made-up ones in the same wording).
+- **Dashboard** pushes `applied {text, banks: [{key, name, applied?, people ≤ 8}]}` with every sync (`serverSync.ts#watchesFor`) → `account.applied`. It also goes
+  along when only opening alerts are on, so an opening alert in the same run doesn't call a firm you just applied to "not applied" (`appliedKeys`).
+- **Never two texts:** `appliedclaim:<id>:<bookKey>` (NX, 7 days, "server" / "app"). The server takes it before texting and frees it when no channel took the
+  text; the browser takes it through `POST /api/server/applied` before texting and skips firms the server has. So one text per firm per week.
+- **Server** (`lib/server/applied.ts`, state `applied:<id>`: email ids read, firm / role / date for 30 days, no email text), run before `runOpenings`. A quiet hour
+  = 1 store read. `bookKey` moved to `banks.ts`. `gmailTrack.ts#plainText` now drops CSS and decodes entities (Workday mail is HTML-only).
+- To-do reminders, the Process board and the job itself are still made by the dashboard the next time it opens.
+- Tested 2026-12-22 with a scratch harness (fake store + Gmail). **Not run:** a deployed tick, a real text, the browser's claim call while signed in.

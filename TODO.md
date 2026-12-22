@@ -48,8 +48,8 @@ Built the same day: when you apply (the firm's "thank you for applying" email, t
 Coverage texts you who to tell, adds To-do reminders, moves the bank to Applied and records "SA opened"
 (`lib/applied.ts`, `lib/appliedRun.ts`). Still to build:
 - ~~Detect openings you haven't applied to and text right away~~: built 2026-12-22, sent by the server (CLAUDE.md "Opening alerts").
-- **Read application confirmations on the server** too, so "you applied" texts go out with Coverage closed (today that scan needs an open
-  tab: on load and every 15 min while visible). The hourly tick already reads Gmail with `gmail.readonly`.
+- ~~Read application confirmations on the server, so "you applied" texts go out with Coverage closed~~: built 2026-12-22 (CLAUDE.md
+  "Applied texts from the server"). Not yet seen live.
 
 ## Demo videos to record (owner, 2026-11-30: "remind me to have you click & record videos")
 

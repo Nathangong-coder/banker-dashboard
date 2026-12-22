@@ -10,7 +10,7 @@
  */
 import type { OpenedAt } from "./applied";
 import { nextOpened, postedDay } from "./applied";
-import { canonBank } from "./banks";
+import { bookKey, canonBank } from "./banks";
 import { isTargetRole } from "./jobFinder";
 import { programKind } from "./programs";
 import { abroad } from "./region";
@@ -80,18 +80,6 @@ export function summersIn(text: string): number[] {
   for (const m of rest.matchAll(/\b(20[23]\d)\b/g)) out.add(Number(m[1]));
   return [...out];
 }
-
-/** Firm names Adventis and boards write that canonBank keeps apart from the bank on your list. */
-const SAME_FIRM: Record<string, string> = {
-  citibank: "citi",
-  // canonBank drops "Financial" and "Partners": Financial Technology Partners = FT Partners.
-  technology: "ft",
-  "financial technology": "ft",
-  "sumitomo mitsui banking corporation": "smbc",
-  "sumitomo mitsui": "smbc",
-};
-/** A bank's key in the opening book (your list's key or a name's canonBank). */
-export const bookKey = (key: string) => SAME_FIRM[key] ?? key;
 
 const clean = (s: string) => s.replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
 

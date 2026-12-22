@@ -3,7 +3,8 @@
 /**
  * After an application counts as applied, from any source (the firm's "thank you for applying" email read by
  * lib/appEmailsRun.ts, the extension's "I submitted it", a status you set), owner 2026-12-01:
- *   1. a WhatsApp text right away: what you applied to and who you've talked to there, so you tell them;
+ *   1. a text right away: what you applied to and who you've talked to there, so you tell them (with Coverage closed
+ *      the server sends it within the hour, lib/server/applied.ts; a firm is only texted by one of the two);
  *   2. a To-do reminder per person ("Tell X you applied"), due today (also in the 9 PM text);
  *   3. the bank moves to Applied on the Process tracker if you had it on an earlier step;
  *   4. each bank's "SA opened" date from your applications and the postings Find jobs has seen.
@@ -13,6 +14,7 @@ import { useStore } from "./store";
 import { callApi } from "./api";
 import { toast } from "@/components/ui";
 import { appliedGroups, appliedText, newlyApplied, nextOpened, openedEvidence, type OpenedAt } from "./applied";
+import { bookKey } from "./banks";
 import { columnsOf, placeKey } from "./processTracker";
 import { targetSummer } from "./programs";
 import type { Reminder } from "./thinkAbout";
@@ -46,6 +48,17 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+
+/** Takes these firms for this dashboard's text; returns the ones the server already texted. No server or no answer = none. */
+async function toldByServer(keys: string[]): Promise<Set<string>> {
+  if (!useStore.getState().settings.server?.email) return new Set();
+  try {
+    const { serverCall } = await import("./serverSync");
+    return new Set((await serverCall<{ told: string[] }>("/api/server/applied", { keys: keys.slice(0, 50) })).told);
+  } catch {
+    return new Set();
+  }
+}
 
 async function run() {
   const st = useStore.getState();
@@ -95,12 +108,19 @@ async function run() {
   const fail = failState();
   if (fail.n && Date.now() - fail.at < Math.min(15 * 60_000 * 2 ** (fail.n - 1), 6 * 3_600_000)) return;
   const k = st.settings.keys;
-  const message = appliedText(groups, window.location.origin);
   const title = `Applied: ${groups.map((g) => g.firm).join(", ")}`;
+  const channel = !!(k.whatsappPhone && k.whatsappApiKey) || !!k.ntfyTopic;
+  // Firms the server texted about while Coverage was closed (lib/server/applied.ts) aren't texted again.
+  const told = channel && st.settings.alerts?.applied !== false ? await toldByServer(groups.map((g) => bookKey(g.key))) : null;
+  const toText = told ? groups.filter((g) => !told.has(bookKey(g.key))) : [];
+  const message = appliedText(toText, window.location.origin);
+  const textTitle = `Applied: ${toText.map((g) => g.firm).join(", ")}`;
   let sent = true;
   try {
-    if (k.whatsappPhone && k.whatsappApiKey) await callApi("/api/notify", { channel: "whatsapp", title, message, whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, st.settings);
-    else if (k.ntfyTopic) await callApi("/api/notify", { channel: "ntfy", title, message: message.replace(/\*/g, ""), ntfy: { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } }, st.settings);
+    if (!toText.length) {
+      /* off, no channel, or the server already did */
+    } else if (k.whatsappPhone && k.whatsappApiKey) await callApi("/api/notify", { channel: "whatsapp", title: textTitle, message, whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, st.settings);
+    else if (k.ntfyTopic) await callApi("/api/notify", { channel: "ntfy", title: textTitle, message: message.replace(/\*/g, ""), ntfy: { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } }, st.settings);
   } catch (e) {
     sent = false;
     const n = fail.n + 1;

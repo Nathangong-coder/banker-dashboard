@@ -7,6 +7,7 @@ import { HttpError } from "./http";
 import { PgStore, type Store } from "./store";
 import type { DigestItem, NightProgress } from "../digestFormat";
 import type { CaptureItem } from "../infoSessions";
+import { bookKey } from "../banks";
 
 /**
  * Server-side state for automatic sending (Upstash Redis). One record per browser "account": a random id + secret
@@ -71,6 +72,8 @@ export interface Account {
   tracking?: { on: boolean; sweep: boolean; skip?: string[] };
   /** Opening alerts (pushed by the dashboard): the banks, offices and career boards to watch (lib/openingsWatch.ts). */
   openings?: import("../openingsWatch").OpeningsWatch;
+  /** "You applied" texts (pushed by the dashboard): your firms and who to tell at each (lib/appliedWatch.ts). */
+  applied?: import("../appliedWatch").AppliedWatch;
 }
 
 export interface TrackedPerson {
@@ -153,7 +156,8 @@ export async function deleteAccount(id: string) {
   const itemIds = ((await db().hkeys(INBOX(id))) ?? []) as string[];
   if (itemIds.length) await db().del(...itemIds.map((i) => CAPIMG(id, i)));
   if (a?.twilio && (await db().get<string>(TWNUM(a.twilio.number))) === id) await db().del(TWNUM(a.twilio.number));
-  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id));
+  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id), APPLIED(id));
+  if (a?.applied?.banks.length) await db().del(...a.applied.banks.map((b) => appliedClaim(id, bookKey(b.key))));
   // Claude connector tokens (lib/server/oauth.ts keeps their keys in this set).
   const tokens = ((await db().smembers(`oauthtok:${id}`)) ?? []) as string[];
   if (tokens.length) await db().del(...tokens);
@@ -182,6 +186,7 @@ export async function mergeAccounts(keepId: string, dropId: string) {
     people: keep.people ?? drop.people,
     track: keep.track ?? drop.track,
     openings: keep.openings ?? drop.openings,
+    applied: keep.applied ?? drop.applied,
     tz: keep.google ? keep.tz : drop.google ? drop.tz : keep.tz,
   };
   await saveAccount(merged);
@@ -194,6 +199,8 @@ export async function mergeAccounts(keepId: string, dropId: string) {
   // Which openings were already texted moves too, so none is texted twice.
   const openings = await r.get(OPENINGS(dropId));
   if (openings) await r.set(OPENINGS(keepId), openings, { nx: true });
+  const applied = await r.get(APPLIED(dropId));
+  if (applied) await r.set(APPLIED(keepId), applied, { nx: true });
   const inbox = (await r.hgetall<Record<string, unknown>>(INBOX(dropId))) ?? {};
   for (const [itemId, item] of Object.entries(inbox)) {
     const img = await r.get<string>(CAPIMG(dropId, itemId));
@@ -212,6 +219,10 @@ const SENDS = (id: string) => `sends:${id}`;
 export const DIGEST_DAY = (id: string) => `digestday:${id}`;
 /** Opening alerts: what was found and texted (lib/server/openings.ts). */
 export const OPENINGS = (id: string) => `openings:${id}`;
+/** "You applied" texts: emails read, applications confirmed (lib/server/applied.ts). */
+export const APPLIED = (id: string) => `applied:${id}`;
+/** Who texted about a firm lately, "server" or "app" (7 days). `key` = openings.ts#bookKey. */
+export const appliedClaim = (id: string, key: string) => `appliedclaim:${id}:${key}`;
 /** Hash: contactId → TrackState (lib/server/gmailTrack.ts). */
 export const TRACK = (id: string) => `track:${id}`;
 export const DIGEST_ERR = (id: string) => `digesterr:${id}`;

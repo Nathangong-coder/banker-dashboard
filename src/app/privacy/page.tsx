@@ -87,6 +87,11 @@ export default function PrivacyPage() {
           sites every few hours and keeps the postings it found (bank, title, office, date, link) and which banks it texted you about.
         </li>
         <li>
+          If you use <b>applied texts</b> (on with automatic sending unless you turn it off): the firms on your list, which ones you&apos;ve applied to, and
+          the names of up to 8 people you&apos;ve talked to at each. When a firm&apos;s email confirms your application, the server texts you who to tell. It
+          keeps the firm, role and date for 30 days and the ids of the emails it has read, not their text.
+        </li>
+        <li>
           If you use <b>info-session capture</b>: the photos, screenshots and text you send from your phone (the capture page, your phone&apos;s share
           sheet, or a text to your own Twilio number), and which info session they belong to. They wait for at most 14 days until your dashboard pulls
           them in, and are deleted as soon as it does. Also a random capture key (a one-way hash, plus an encrypted copy so reminder texts can include your
@@ -120,7 +125,9 @@ export default function PrivacyPage() {
         mail for chat thank-you wording and reads the text of those emails you wrote (not the quoted history) to check it really is a
         thank-you; that text isn&apos;t stored, only the date and which person it went to. With opening alerts on, it also reads the recruiting updates Adventis
         (adventiscg.com) emails you, to see which banks opened applications; it keeps the bank, posting title, office and date, and the ids of the
-        emails it has read, not their text. It reads nothing else in your mailbox, and keeps only what
+        emails it has read, not their text. With applied texts or opening alerts on, it also searches the last few days for emails from application systems and
+        recruiting teams and reads them, to see which firms confirmed your application; it keeps the firm, role and date and the ids of the emails it
+        has read, not their text. It reads nothing else in your mailbox, and keeps only what
         section 2 lists. If an AI model is set up in your dashboard, your browser sends those reply texts to it to spot referrals and promises, and those recent emails to decide which conversations still need an email from you. If you also allow read-only Calendar access
         (<code>calendar.events.readonly</code>), the server reads that day&apos;s events once in the evening (9 PM your time), only
         to list the people you met so you remember to thank them, log the conversation and connect on LinkedIn. With WhatsApp or ntfy reminders on, it also reads the next few hours of your calendar

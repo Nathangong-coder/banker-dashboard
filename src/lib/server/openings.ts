@@ -3,7 +3,9 @@ import { db, loadAccount, localNow, OPENINGS, type Account } from "./accounts";
 import { listBoard } from "./boards";
 import { accessToken, gmail } from "./google";
 import { plainText, type RawMsg } from "./gmailTrack";
+import { bookKey } from "../banks";
 import { boardDay, openingFor, openingsText, parseDigest, postingFromBoard, quietHour, record, wanted, type AlertRow, type OpeningBook } from "../openings";
+import { appliedKeys, type SeenApplication } from "../appliedWatch";
 import type { FoundOpening } from "../openingsWatch";
 import { jobTermsFor } from "../sectors";
 import type { Board, FoundJob } from "../jobFinder";
@@ -100,7 +102,7 @@ async function readBoards(a: Account, st: OpeningState, deadline: number) {
  * One hourly run. `send` = your ntfy / WhatsApp (resolves false when neither took it: the next hour tries again).
  * Nothing happens at night (openings.ts#quietHour): a bank that opens at 11 PM is in the 8 AM text.
  */
-export async function runOpenings(a: Account, app: string, send: ((title: string, text: string) => Promise<boolean>) | null, budgetMs = 45_000): Promise<number> {
+export async function runOpenings(a: Account, app: string, send: ((title: string, text: string) => Promise<boolean>) | null, applied: SeenApplication[] = [], budgetMs = 45_000): Promise<number> {
   const w = a.openings;
   if (!w?.banks.length) return 0;
   const { day, hour } = localNow(a.tz);
@@ -130,9 +132,11 @@ export async function runOpenings(a: Account, app: string, send: ((title: string
     changed = true;
   }
 
+  // Confirmed by email while Coverage was closed (lib/server/applied.ts): the watch list can't know yet.
+  const confirmed = appliedKeys(applied, w.summer);
   const due = (list: typeof w): AlertRow[] =>
     list.banks.flatMap((bank) => {
-      if (bank.applied || st.texted[`${w.summer}|${bank.key}`]) return [];
+      if (bank.applied || confirmed.has(bookKey(bank.key)) || st.texted[`${w.summer}|${bank.key}`]) return [];
       const o = openingFor(st.book, w.summer, bank, list.offices);
       return o ? [{ bank, o }] : [];
     });

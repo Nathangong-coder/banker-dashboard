@@ -124,6 +124,23 @@ export const SyncBody = z.object({
     })
     .nullable()
     .optional(),
+  /** "You applied" texts (lib/appliedWatch.ts): your firms and who to tell at each. null = off; undefined = leave as is. */
+  applied: z
+    .object({
+      text: z.boolean(),
+      banks: z
+        .array(
+          z.object({
+            key: z.string().min(1).max(200),
+            name: z.string().max(200),
+            applied: z.boolean().optional(),
+            people: z.array(z.object({ id: z.string().max(200), name: z.string().max(200), why: z.string().max(40) })).max(8).optional(),
+          }),
+        )
+        .max(300),
+    })
+    .nullable()
+    .optional(),
   /** Reply texts the dashboard has read (dropped from the server). */
   trackAck: z.array(z.object({ contactId: z.string().max(200), ids: z.array(z.string().max(100)).max(50) })).max(400).default([]),
   /** Every send the dashboard wants queued. Queued sends missing from this list are cancelled. */
