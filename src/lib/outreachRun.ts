@@ -128,6 +128,7 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
         templateId: t.id,
         draft: { subject: normalizeSubject(subject), body: normalizeBody(body), createdAt, gmailDraftId: c.draft?.gmailDraftId },
         draftMeta: { templateId: t.id, baseId: base.id, hookId: hookFor(c, settings).id, createdAt, ...(smart.mention ? { mention: smart.mention.name } : {}) },
+        draftReview: undefined,
         ...(cc.trial !== c.trial ? { trial: cc.trial } : {}),
       });
       out.drafted.push(c);

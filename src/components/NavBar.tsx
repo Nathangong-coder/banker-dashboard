@@ -91,7 +91,7 @@ export function CategoryBar({ path, badge }: { path: string; badge: (href: strin
             ))}
           </div>
         </BarMenu>
-        <BarMenu c={MORE_CATEGORY} on={more} badge={badge} right open={open === "More"} pinned={pinned && open === "More"} onHover={(v) => hover(v ? "More" : null)} onClick={() => click("More")}>
+        <BarMenu c={MORE_CATEGORY} on={more} badge={badge} open={open === "More"} pinned={pinned && open === "More"} onHover={(v) => hover(v ? "More" : null)} onClick={() => click("More")}>
           <div className="grid w-[620px] max-w-[calc(100vw-24px)] gap-x-2 p-1.5 sm:grid-cols-2">
             {MORE.map((g) => (
               <div key={g.label} className="py-1">
@@ -137,6 +137,20 @@ function BarLink({ c, on, badge, onPick }: { c: NavCategory; on: boolean; badge:
   );
 }
 
+/**
+ * Keeps a bar menu inside the window (owner, 2026-12-22: More's panel ran off the screen once More moved left): after
+ * it opens, shift it sideways by however much it sticks out, 8 px from either edge.
+ */
+function keepOnScreen(el: HTMLDivElement | null) {
+  if (!el) return;
+  el.style.transform = "";
+  const r = el.getBoundingClientRect();
+  const over = r.right - (window.innerWidth - 8);
+  const under = 8 - r.left;
+  if (over > 0) el.style.transform = `translateX(${-Math.min(over, r.left - 8)}px)`;
+  else if (under > 0) el.style.transform = `translateX(${under}px)`;
+}
+
 /** A menu on the bar: hover opens it, a click pins it (aria-pressed), the panel hangs under the bar. */
 function BarMenu({
   c,
@@ -179,7 +193,7 @@ function BarMenu({
         <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <div role="menu" aria-label={c.label} className={cn("absolute top-full z-50 rounded-b-lg border border-t-0 border-line bg-panel text-ink shadow-[0_8px_16px_rgba(0,0,0,0.14)]", right ? "right-0" : "left-0")}>
+        <div ref={keepOnScreen} role="menu" aria-label={c.label} className={cn("absolute top-full z-50 max-w-[calc(100vw-16px)] rounded-b-lg border border-t-0 border-line bg-panel text-ink shadow-[0_8px_16px_rgba(0,0,0,0.14)]", right ? "right-0" : "left-0")}>
           {children}
         </div>
       )}

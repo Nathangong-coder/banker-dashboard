@@ -108,6 +108,12 @@ export interface Contact {
    */
   deletedDraft?: { subject: string; body: string; createdAt: string; deletedAt: string };
   /**
+   * Your check of the first-email draft (owner, 2026-12-22: "mark them as 'incorrect' or 'wrong hook' so the correct
+   * template can be re-applied later on"): ok = looks good; wrong_hook / incorrect = rewrite it (with `hookId` set to
+   * the right one for a wrong hook). Cleared when the draft is written again.
+   */
+  draftReview?: { verdict: "ok" | "wrong_hook" | "incorrect"; note?: string; at: string };
+  /**
    * Why outreach to them ended without a call: their email bounced (wrong address), an auto-reply says they left, or they
    * said no. Bounced / left are set by Gmail sync; a "no" is only suggested until you confirm it (`confirmed`). The desk
    * then needs a new contact (Follow-ups → "Needs a new contact"); `replaced` hides it once handled.
