@@ -7,7 +7,7 @@ import Link from "./Link";
 import { cn } from "@/lib/util";
 import { useStore } from "@/lib/store";
 import { SYNC_EVERY, lastRun, runBackgroundJobs, useBackground } from "@/lib/backgroundJobs";
-import { HOME, MORE, MORE_CATEGORY, OVERVIEW, PROCESS_MENU, STAGES, TODAY, categoryOf, inMore, isActive, type NavCategory, type NavPage } from "./navData";
+import { HOME, MORE, MORE_CATEGORY, PROCESS_MENU, STAGES, TODAY, categoryOf, inMore, isActive, type NavCategory, type NavPage } from "./navData";
 import { Input, Menu, Modal, toast } from "./ui";
 import { AddContactModal } from "./AddContact";
 import { openEmailFinder } from "./FindEmail";
@@ -26,9 +26,9 @@ export const countName = (label: string, href: string, n: number) => (n > 0 ? `$
 
 /**
  * The second header row (owner, 2026-11-23: "I liked the two layers"; 2026-12-21: "the navbar gets overhauled"): Home,
- * Today, then Process = one wide panel with a column per step (Step 1 · Cold outreach … Step 6 · Interview prep, each
- * step's tools with a line each, like More), Overview = the tracking hub (Process tracker, Application status,
- * Analytics), More = the potpourri. Menus open on hover and close when the pointer leaves; clicking a title pins its
+ * Pipeline, then Process = one wide panel with a column per step (Step 1 · Cold outreach … Step 6 · Interview prep; a
+ * step's title opens its dashboard, /steps/<id>; its tools follow with a line each, like More), More = the potpourri
+ * (Sophomore summer, Banks, Tracking, Reports; owner 2026-12-22: the Overview menu went). Menus open on hover and close when the pointer leaves; clicking a title pins its
  * menu open until you click the title again, pick a link, or press Escape. On the right, where you are and "+ New".
  */
 export function CategoryBar({ path, badge }: { path: string; badge: (href: string) => number }) {
@@ -82,14 +82,6 @@ export function CategoryBar({ path, badge }: { path: string; badge: (href: strin
         <BarLink c={TODAY} on={current === TODAY} badge={badge} onPick={close} />
         <BarMenu c={PROCESS_MENU} on={inStep} badge={badge} open={open === "Process"} pinned={pinned && open === "Process"} onHover={(v) => hover(v ? "Process" : null)} onClick={() => click("Process")}>
           <ProcessPanel path={path} badge={badge} onPick={close} />
-        </BarMenu>
-        <BarMenu c={OVERVIEW} on={current === OVERVIEW} badge={badge} open={open === "Overview"} pinned={pinned && open === "Overview"} onHover={(v) => hover(v ? "Overview" : null)} onClick={() => click("Overview")}>
-          <div className="w-[340px] p-1.5">
-            <div className="px-2.5 pt-1 pb-1.5 text-[12px] text-muted">{OVERVIEW.job}</div>
-            {OVERVIEW.pages.map((p) => (
-              <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={close} />
-            ))}
-          </div>
         </BarMenu>
         <BarMenu c={MORE_CATEGORY} on={more} badge={badge} open={open === "More"} pinned={pinned && open === "More"} onHover={(v) => hover(v ? "More" : null)} onClick={() => click("More")}>
           <div className="grid w-[620px] max-w-[calc(100vw-24px)] gap-x-2 p-1.5 sm:grid-cols-2">
@@ -215,12 +207,16 @@ function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: str
                 </span>
                 Step {s.stage}
               </div>
-              <div className="mt-0.5 text-[14px] font-semibold text-ink">{s.label}</div>
+              <Link href={`/steps/${s.id}`} onClick={onPick} className="mt-0.5 block text-[14px] font-semibold text-ink hover:text-brass-ink hover:underline">
+                {s.label}
+              </Link>
               <div className="text-[12px] leading-snug text-muted">{s.job}</div>
             </div>
-            {s.pages.map((p) => (
-              <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={onPick} compact />
-            ))}
+            {s.pages
+              .filter((p) => !p.href.startsWith("/steps/"))
+              .map((p) => (
+                <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={onPick} compact />
+              ))}
           </li>
         ))}
       </ol>
@@ -229,7 +225,7 @@ function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: str
           Every bank&apos;s steps
         </Link>
         <Link href="/todo" onClick={onPick} className="font-medium text-brass-ink hover:underline">
-          Today: what needs you in each step
+          Pipeline: how far each step has got
         </Link>
       </div>
     </div>

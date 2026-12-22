@@ -4,14 +4,18 @@ import { useMemo } from "react";
 import { ArrowRight, LayoutGrid } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
-import { OVERVIEW, STAGES } from "@/components/navData";
+import { STAGES, WHERE_FIRMS } from "@/components/navData";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { type StageCard } from "@/lib/stageDashboard";
 import { useStageData } from "@/components/useStageData";
+import { useBankSteps } from "@/components/useBankSteps";
+import { useHomeBanks } from "@/components/HomeDashboard";
+import { STATE_WORD, tone } from "@/components/ProcessByBank";
+import type { StepState } from "@/lib/bankStages";
 
 /**
- * Today = a dashboard of the 7 stages (owner, 2026-12-19: "it should be a dashboard of the most relevant metrics (of
+ * Pipeline (was Today; renamed 2026-12-22) = a dashboard of the steps (owner, 2026-12-19: "it should be a dashboard of the most relevant metrics (of
  * the 7 big stages)"; docs/product/seven-stages.md). One card per stage, in order: its headline number, two more, and
  * the one next thing to do there. The lists themselves live in each stage (What you owe, Follow-ups due…).
  */
@@ -21,6 +25,8 @@ export default function TodayPage() {
   const contacts = useStore((s) => s.contacts);
   const setupDone = useStore((s) => !!s.settings.onboarding?.doneAt);
   const { cards, now } = useStageData();
+  // Each step's card shows where your banks stand in it (the same per-bank steps as each step's dashboard).
+  const { rows } = useBankSteps(useHomeBanks());
 
   const week = useMemo(() => {
     const within = (iso?: string) => !!iso && now - Date.parse(iso) < 7 * DAY && Date.parse(iso) <= now;
@@ -34,7 +40,7 @@ export default function TodayPage() {
   const date = new Date(now).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      <ObjectHeader icon={<LayoutGrid />} title="Today" sub="Every stage at a glance: what needs you and how it's going" actions={<span className="text-[12.5px] text-muted">{date}</span>} />
+      <ObjectHeader icon={<LayoutGrid />} title="Pipeline" sub="How far each step has got, and the next thing to do in each" actions={<span className="text-[12.5px] text-muted">{date}</span>} />
 
       {!contacts.length && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-panel px-4 py-3 text-[13px]">
@@ -52,7 +58,7 @@ export default function TodayPage() {
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => (
-          <StageTile key={c.stage} card={c} />
+          <StageTile key={c.stage} card={c} states={c.stage ? rows.map((r) => r.steps[c.stage - 1]?.state).filter(Boolean) : undefined} />
         ))}
         <section aria-label="Last 7 days" className="flex flex-col rounded-lg border border-line bg-subtle p-4">
           <h2 className="text-[13px] font-semibold text-ink">Last 7 days</h2>
@@ -79,9 +85,9 @@ export default function TodayPage() {
   );
 }
 
-function StageTile({ card }: { card: StageCard }) {
+function StageTile({ card, states }: { card: StageCard; states?: StepState[] }) {
   // 0 = Overview (where every firm stands), 1–6 = the steps on the bar's Process menu.
-  const stage = card.stage ? STAGES[card.stage - 1] : OVERVIEW;
+  const stage = card.stage ? STAGES[card.stage - 1] : WHERE_FIRMS;
   const [head, ...rest] = card.stats;
   return (
     <section aria-labelledby={`stage-${card.stage}`} className="flex flex-col rounded-lg border border-line bg-panel p-4 shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
@@ -98,6 +104,7 @@ function StageTile({ card }: { card: StageCard }) {
           <p className="text-[12px] text-muted">{stage.job}</p>
         </div>
       </div>
+      {states && states.length > 0 && <StepBar states={states} />}
       <div className="mt-3 flex items-baseline gap-2">
         <span className={cn("num text-[24px] leading-none font-semibold", head.urgent && head.n > 0 ? "text-red" : "text-ink")}>{head.n}</span>
         <span className="text-[13px] text-ink-2">{head.label}</span>
@@ -123,3 +130,25 @@ function StageTile({ card }: { card: StageCard }) {
     </section>
   );
 }
+
+/** Where your banks stand in this step: needs you / in progress / not started / past it, as one thin bar. */
+function StepBar({ states }: { states: StepState[] }) {
+  const order: StepState[] = ["now", "active", "todo", "done"];
+  const n = (st: StepState) => states.filter((x) => x === st).length;
+  const label = order.map((st) => `${n(st)} ${STATE_WORD[st].toLowerCase()}`).join(", ");
+  return (
+    <div className="mt-3">
+      <div className="flex h-2 gap-[2px] overflow-hidden rounded-[2px]" role="img" aria-label={`Banks at this step: ${label}`} title={label}>
+        {order
+          .filter((st) => n(st))
+          .map((st) => (
+            <span key={st} className={cn("h-full", tone(st))} style={{ flex: n(st) }} />
+          ))}
+      </div>
+      <div className="mt-1 text-[11.5px] text-muted">
+        {n("now")} of {states.length} banks need you here · {n("done")} past it
+      </div>
+    </div>
+  );
+}
+

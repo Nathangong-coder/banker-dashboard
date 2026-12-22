@@ -2506,3 +2506,27 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Checked 2026-12-21 on the 127.0.0.1 demo in headless Chromium: hover opens / leave closes, click pins (stays after
   leaving and while hovering Overview), click again closes, picking a link navigates and closes; 6 columns at 1400 px;
   Steps by bank, Today, the phone menu; 390 px no horizontal scroll; console clean.
+
+## Drafts steps 1–2, step dashboards, Pipeline, Sophomore summer (owner, 2026-12-22; `check:bankstages`, `check:onboarding`)
+
+- **Drafts step 1** (`components/DraftsWrite.tsx`): hooks = a two-option switch in the toolbar ("Coverage picks" / "I
+  choose"; `coverage:drafts:mode`); no checkboxes: everyone ready is written unless you Skip them (session only);
+  people with no / a bad email or a VP+ title stay in their bank group, in place, with the fix (Find email →
+  `openEmailFinder`, Add LinkedIn → editor, Email anyway → `seniorOk`).
+- **Drafts step 2** (`components/DraftCheck.tsx`): LinkedIn next to the name (profile, else a name + bank search), a
+  first-visit tip to check title / office / school / hook (`coverage:drafts:checkHint`), one "Why this email" line
+  (connection, hook, template, Change → pickers + Write it again), a To / Subject / body composer, and a review bar →
+  `contact.draftReview {verdict: ok | wrong_hook | incorrect, note}` (cleared by `draftFirstEmails`). The list shows it;
+  "Put N in Gmail" = the ones that look good (else all unchecked), ⋯ → "Write N marked again". Checkboxes only on step 3.
+- **Nav (Overview menu gone):** bar = Home, Pipeline (/todo, was Today), Process, More. Each step has `id` and a
+  dashboard `/steps/<id>` (`components/StepDashboard.tsx`: the step's numbers, a bar of banks by state at this step,
+  Needs you (with what to do) / In progress / Not started, and "Past this step" dimmed on the side); the Process menu's
+  column titles and Pipeline's cards link there. Inside a step the sidebar adds a 1–6 step rail (`AppNav.tsx#StepRail`).
+  Per-bank steps are computed once in `components/useBankSteps.ts` (Steps by bank, step dashboards, Pipeline's bars).
+  Process tracker = step 5; Analytics = More → Reports; Applications / Find jobs = More → Sophomore summer.
+- **Sophomore summer** (`/sophomore`): programs for the summer before the junior one (`summerOf` = that summer), deadline,
+  status, tick → Autofill N (extension `fillJobs`) / Mark applied. Setup's You step asks "Sophomore internship: still
+  looking / found" (`recruiting.sophomore`; `onboarding.ts#activeCycles` drops the cycle when found). /process shows only
+  junior / full-time cycles (a board switch only with 2+), never the sophomore one.
+- Click-tested on the 127.0.0.1 demo: step 2 review marks + Wrong hook picker, I choose pickers, Skip; More menu inside
+  the window at 1400; /steps/*, Pipeline, /sophomore, /drafts at 390 px no horizontal scroll; console clean.
