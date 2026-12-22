@@ -58,9 +58,13 @@ export function overCapDesks(contacts: Contact[], adding: Contact[], cap: number
   return [...live.values()].filter((d) => touched.has(d.key) && d.live > cap);
 }
 
+let lastLive: { of: Contact[]; live: Map<string, DeskLive> } | null = null;
+
 /** Who to email next at a bank: someone new on a desk with an open slot, emails first. */
 export function nextUpByDesk(bankContacts: Contact[], allContacts: Contact[], cap: number) {
-  const live = liveByDesk(allContacts);
+  // Asked once per bank with the same list of people: counted once.
+  if (lastLive?.of !== allContacts) lastLive = { of: allContacts, live: liveByDesk(allContacts) };
+  const { live } = lastLive;
   return bankContacts
     .filter((c) => c.status === "new" && (live.get(deskKey(c))?.live ?? 0) < cap)
     .sort((a, b) => Number(!!b.email) - Number(!!a.email))[0];

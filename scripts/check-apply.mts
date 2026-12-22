@@ -6,7 +6,7 @@
 import { chooseResume, gradFor, gradYearsAsked, learnKey, platformOf, schoolNames } from "../src/lib/apply";
 import { coverLetterFrom, letterPdf } from "../src/lib/coverLetter";
 import { openVault } from "../src/lib/vaultCrypto";
-import { EMPTY_PROFILE, planFill, pickOption, sameJobSite, guessFromUrl, knownJobSite, parseJobCapture, type ApplyProfile, type FormField } from "../src/lib/apply";
+import { EMPTY_PROFILE, raceTable, readRace, slowerSites, planFill, pickOption, sameJobSite, guessFromUrl, knownJobSite, parseJobCapture, type ApplyProfile, type FormField } from "../src/lib/apply";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -315,6 +315,18 @@ const job = parseJobCapture(
 eq("job capture parsed", [job?.company, job?.title, job?.linkedinJobId, !!job?.applyUrl], ["Example Partners", "2027 IB Summer Analyst", "4012345678", true]);
 eq("job capture: non-LinkedIn page refused", parseJobCapture("#job=" + encodeURIComponent(JSON.stringify({ title: "x", company: "y", url: "https://evil.example.com/" }))), null);
 eq("job capture: javascript: apply link dropped", parseJobCapture("#job=" + encodeURIComponent(JSON.stringify({ title: "x", company: "y", url: "https://www.linkedin.com/jobs/view/1/", applyUrl: "javascript:alert(1)" })))?.applyUrl, undefined);
+
+/* ---------- the stopwatch: Coverage next to other tools (Applications → Speed & benchmark) ---------- */
+{
+  const t = { tool: "Simplify", kind: "form", site: "boards.greenhouse.io", ms: 9000, firstMs: 900, done: 18, total: 24 };
+  eq("a timing is kept", [readRace(t)?.tool, readRace(t)?.done], ["Simplify", 18]);
+  eq("an unknown tool, no fields, or a silly number is refused", [readRace({ ...t, tool: "x" }), readRace({ ...t, done: 0 }), readRace({ ...t, ms: -1 }), readRace({ ...t, site: "a b" })], [undefined, undefined, undefined, undefined]);
+  const races = [t, { ...t, ms: 12000 }, { ...t, tool: "Coverage", ms: 6000, done: 24 }, { ...t, tool: "Coverage", kind: "email", ms: 8000, done: 4, total: 4 }].map((r) => readRace(r)!);
+  eq("one line per tool, fastest per field first, forms before emails", raceTable(races).map((r) => [r.kind, r.tool, r.runs, r.ms]), [["form", "Coverage", 1, 6000], ["form", "Simplify", 2, 10500], ["email", "Coverage", 1, 8000]]);
+  const fill = (i: number, s: number) => ({ id: `r${i}`, jobId: "", company: "", site: "workday", startedAt: new Date(i * 1e6).toISOString(), endedAt: new Date(i * 1e6 + s * 1000).toISOString(), outcome: "ready" as const, rules: 0, jev: 0, ai: 0, learned: 0, left: 0 });
+  eq("a site that got slower is flagged", slowerSites([10, 11, 10, 30, 28, 31].map((s, i) => fill(i, s))).map((x) => [x.site, x.now]), [["workday", 30000]]);
+  eq("a steady one isn't", slowerSites([10, 11, 10, 12, 10, 11].map((s, i) => fill(i, s))), []);
+}
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`);

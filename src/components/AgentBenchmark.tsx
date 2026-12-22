@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Download, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { FILL_LABELS, type FillRun } from "@/lib/apply";
+import { FILL_LABELS, raceTable, slowerSites, type FillRun, type Race } from "@/lib/apply";
 import { cn, fmtDate } from "@/lib/util";
 import { Badge, Button, Input } from "@/components/ui";
 
 const EMPTY_RUNS: FillRun[] = [];
+const EMPTY_RACES: Race[] = [];
 
 const median = (xs: number[]) => {
   if (!xs.length) return 0;
@@ -16,6 +17,7 @@ const median = (xs: number[]) => {
 };
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const mins = (ms: number) => (ms ? `${(ms / 60_000).toFixed(1)} min` : "—");
+const secs = (ms: number) => (ms >= 60_000 ? mins(ms) : `${(ms / 1000).toFixed(1)} s`);
 const kTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(Math.round(n)));
 
 /**
@@ -26,6 +28,7 @@ const kTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(Ma
  */
 export function AgentBenchmark() {
   const runs = useStore((s) => s.apply.runs) ?? EMPTY_RUNS;
+  const races = useStore((s) => s.apply.races) ?? EMPTY_RACES;
   const prices = useStore((s) => s.apply.prices);
   const learned = useStore((s) => s.apply.learned);
   const setApply = useStore((s) => s.setApply);
@@ -60,12 +63,14 @@ export function AgentBenchmark() {
     });
   }, [runs, prices]);
 
+  const raceRows = useMemo(() => raceTable(races), [races]);
+  const slower = useMemo(() => slowerSites(runs), [runs]);
   const learnedCount = Object.entries(learned ?? {}).map(([site, qs]) => [site, Object.keys(qs).length] as const);
   const setPrice = (key: string, side: "in" | "out", v: string) =>
     setApply((a) => ({ ...a, prices: { ...(a.prices ?? {}), [key]: { in: a.prices?.[key]?.in ?? 0, out: a.prices?.[key]?.out ?? 0, [side]: Math.max(0, Number(v) || 0) } } }));
   const setFixes = (id: string, v: string) => setApply((a) => ({ ...a, runs: (a.runs ?? []).map((r) => (r.id === id ? { ...r, fixes: v === "" ? undefined : Math.max(0, Math.round(Number(v) || 0)) } : r)) }));
   const download = () => {
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), runs, prices, learned }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), runs, races, prices, learned }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `coverage-agent-benchmark-${new Date().toISOString().slice(0, 10)}.json`;
@@ -76,13 +81,55 @@ export function AgentBenchmark() {
     <details className="group rounded-lg border border-line bg-panel" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13.5px] font-semibold [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" />
-        Agent benchmark
+        Speed & benchmark
         <span className="font-normal text-muted">
           {runs.filter((r) => r.endedAt).length} fills recorded{rows.length ? ` · ${rows.length} model${rows.length === 1 ? "" : "s"}` : ""}
         </span>
       </summary>
       {open && (
         <div className="space-y-4 border-t border-line px-4 py-4 text-[12.5px]">
+          <section aria-label="Coverage and other tools">
+            <h3 className="text-[14px] font-semibold text-ink">Coverage and other tools</h3>
+            <p className="mt-1 text-muted">
+              To time Coverage, Simplify, Claude in Chrome or yourself on a page: the extension&apos;s popup → Time a tool here → pick the tool → Start. Use the same
+              blank form for each. Coverage&apos;s own Gmail scheduling is timed every run.
+            </p>
+            {slower.map((s) => (
+              <p key={s.site} className="mt-2 text-amber">
+                {s.site} is slower than it was: {secs(s.now)} a fill lately, {secs(s.before)} before. The site may have changed its pages.
+              </p>
+            ))}
+            {raceRows.length > 0 && (
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[520px]">
+                  <thead className="bg-subtle text-left text-[12px] text-muted">
+                    <tr>
+                      <th className="px-2 py-2 font-semibold">Tool</th>
+                      <th className="px-2 py-2 font-semibold">What</th>
+                      {["Runs", "Median time", "Each field / email", "Done"].map((h) => (
+                        <th key={h} className="px-2 py-2 text-right font-semibold">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {raceRows.map((r) => (
+                      <tr key={`${r.kind}${r.tool}`} className="border-b border-line">
+                        <td className="px-2 py-2 font-medium text-ink">{r.tool}</td>
+                        <td className="px-2 py-2">{r.kind === "form" ? "Filling forms" : "Scheduling emails"}</td>
+                        <td className="num px-2 py-2 text-right">{r.runs}</td>
+                        <td className="num px-2 py-2 text-right">{secs(r.ms)}</td>
+                        <td className="num px-2 py-2 text-right">{secs(r.each)}</td>
+                        <td className="num px-2 py-2 text-right">{Math.round(r.share * 100)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          <h3 className="text-[14px] font-semibold text-ink">Coverage&apos;s fills by AI model</h3>
           <p className="text-muted">
             Every fill is recorded: time to its final status, who filled what, what was left for you, and the AI agent&apos;s steps and tokens. Type the fields you
             had to fix after reviewing each one. To compare models fairly, turn on Benchmark mode in the extension&apos;s Options (it takes turns through the models

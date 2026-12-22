@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useDeferredValue, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Columns2, Download, Eraser, FileSpreadsheet, Link2, Plus, Save, Sparkles, Upload } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -48,7 +48,9 @@ function SheetInner() {
   const pendingChanges = Object.values(patches).reduce((n, p) => n + Object.keys(p).length, 0);
 
   const tables = useStore((s) => s.tables);
-  const combinedTables = useMemo(() => splitLocationTeamPatches(snapshots, tables).tables, [snapshots, tables]);
+  // The toolbar's own numbers follow a moment after an edit, so the cell you typed shows right away.
+  const later = useDeferredValue(useMemo(() => ({ tables, manual, contacts, patches }), [tables, manual, contacts, patches]));
+  const combinedTables = useMemo(() => splitLocationTeamPatches(snapshots, later.tables).tables, [snapshots, later.tables]);
   // New bank tabs waiting to be saved (made automatically for firms on your lists with no tab).
   const sheetOps = useStore((s) => s.sheetOps);
   const newTabs = sheetOps?.clones ?? [];
@@ -64,7 +66,7 @@ function SheetInner() {
   // Banks with no tab that won't get one, and why (hidden, PE, undone…). Recomputed when the sheets or lists change.
   const coverageState = useStore((s) => s.coverage);
   const targets = useStore((s) => s.targets);
-  const skippedBanks = useMemo(() => bankTabsSkipped(), [snapshots, manual, contacts, targets, coverageState]); // eslint-disable-line react-hooks/exhaustive-deps
+  const skippedBanks = useMemo(() => bankTabsSkipped(), [snapshots, later.manual, later.contacts, targets, coverageState]); // eslint-disable-line react-hooks/exhaustive-deps
   const runAddTabs = () => {
     const text = describeTabChanges(ensureBankTabs());
     if (text) toast.ok(text);
@@ -74,7 +76,7 @@ function SheetInner() {
     if (undoBankTabs()) toast.info(`Tab changes undone for now. They come back on the next load or save; hide a bank on Bank coverage to leave it out.`);
     else toast.info("Nothing to undo here. Re-import the spreadsheet to discard the pending tab changes.");
   };
-  const linksToRestore = useMemo(() => restorableTabLinks(snapshots, patches).count, [snapshots, patches]);
+  const linksToRestore = useMemo(() => restorableTabLinks(snapshots, later.patches).count, [snapshots, later.patches]);
   const runRestoreLinks = () => {
     const n = restoreTabLinks();
     toast.ok(`Restored ${n} links between tabs (OVERVIEW ↔ bank tabs). They're highlighted; save to write them into the file.`);

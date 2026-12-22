@@ -215,6 +215,11 @@ if (fillAgentBox) {
   });
 }
 
+/* Speed (pace.js): fast unless you pick careful. */
+const paceSel = $("pace");
+chrome.storage.local.get("pace").then(({ pace }) => (paceSel.value = pace === "careful" ? "careful" : "fast"));
+paceSel.addEventListener("change", () => chrome.storage.local.set({ pace: paceSel.value }));
+
 /* Applications filled at once in the background (fillWidth, 1-4, default 2). */
 const widthSel = $("fillWidth");
 chrome.storage.local.get("fillWidth").then(({ fillWidth }) => (widthSel.value = [1, 2, 3, 4].includes(Number(fillWidth)) ? String(fillWidth) : "2"));

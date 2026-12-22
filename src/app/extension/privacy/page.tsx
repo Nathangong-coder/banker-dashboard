@@ -49,6 +49,10 @@ export default function ExtensionPrivacyPage() {
             password fields) and the page&apos;s visible text, so the dashboard can tell what each field asks and what the job is. To read the choices of a
             custom dropdown it opens the dropdown and closes it again.
           </li>
+          <li>
+            On a page you time (&ldquo;Time a tool here&rdquo;): which form fields have an answer (or, in Gmail, its &ldquo;Send scheduled&rdquo; notes), to count them
+            while it runs. If you press Save, your dashboard gets the tool you picked, the site&apos;s name, two times and two counts, never what&apos;s in the fields.
+          </li>
         </ul>
         <p>
           That&apos;s website content you can already see. The extension doesn&apos;t read pages you haven&apos;t clicked it on, other tabs, your browsing history, passwords,

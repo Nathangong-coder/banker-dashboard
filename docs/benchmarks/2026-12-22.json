@@ -1,0 +1,277 @@
+{
+ "date": "2026-12-22",
+ "machine": "4-core cloud container, headless Chromium",
+ "before": "commit b80f2c0 (extension 1.24.1)",
+ "after": "extension 1.25.0",
+ "autofill": {
+  "simulatedAiMs": {
+   "cover": 5000,
+   "choose": 700,
+   "answer": 5000,
+   "agent": 1500
+  },
+  "greenhouse": {
+   "before": {
+    "greenhouse": {
+     "seconds": 71.417,
+     "firstField": 44.839,
+     "right": "23/23"
+    }
+   },
+   "after": {
+    "greenhouse": {
+     "seconds": 5.68,
+     "firstField": 0.615,
+     "right": "23/23"
+    }
+   }
+  },
+  "workday": {
+   "before": {
+    "workday": {
+     "seconds": 39.963,
+     "firstField": 3.414,
+     "right": "20/23"
+    }
+   },
+   "after": {
+    "workday": {
+     "seconds": 15.152,
+     "firstField": 1.15,
+     "right": "23/23"
+    }
+   }
+  },
+  "lever": {
+   "before": {
+    "lever": {
+     "seconds": 7.847,
+     "firstField": 7.83,
+     "right": "11/11"
+    }
+   },
+   "after": {
+    "lever": {
+     "seconds": 0.61,
+     "firstField": 0.586,
+     "right": "11/11"
+    }
+   }
+  },
+  "agent": {
+   "before": {
+    "agent": {
+     "seconds": 16.827,
+     "firstField": 8.902,
+     "right": "14/14"
+    }
+   },
+   "after": {
+    "agent": {
+     "seconds": 4.662,
+     "firstField": 0.569,
+     "right": "14/14"
+    }
+   }
+  },
+  "batch": {
+   "before": {
+    "3 at once": {
+     "seconds": 72.117,
+     "right": "54/57"
+    }
+   },
+   "after": {
+    "3 at once": {
+     "seconds": 15.704,
+     "right": "57/57"
+    }
+   }
+  }
+ },
+ "gmail": {
+  "before": {
+   "Schedule 1 email (s)": 7.333,
+   "Schedule 5 emails (s)": 38.294
+  },
+  "after": {
+   "Schedule 1 email (s)": 3.902,
+   "Schedule 5 emails (s)": 11.195,
+   "Schedule 1 email, Gmail already opening (s)": 1.673
+  }
+ },
+ "site ms": {
+  "Read the whole workbook (parseSnapshots)": {
+   "before": {
+    "owner": 139.25,
+    "large": 426.83
+   },
+   "after": {
+    "owner": 32.7,
+    "large": 106.81
+   }
+  },
+  "Edit a cell (position)": {
+   "before": {
+    "owner": 299.52,
+    "large": 1072.04
+   },
+   "after": {
+    "owner": 9.42,
+    "large": 62.12
+   }
+  },
+  "Edit a cell (status)": {
+   "before": {
+    "owner": 308.09,
+    "large": 1071
+   },
+   "after": {
+    "owner": 8.4,
+    "large": 61.66
+   }
+  },
+  "Paste 50 cells": {
+   "before": {
+    "owner": 299.56,
+    "large": 1128.83
+   },
+   "after": {
+    "owner": 3.59,
+    "large": 54.71
+   }
+  },
+  "Undo": {
+   "before": {
+    "owner": 14.94,
+    "large": 40.37
+   },
+   "after": {
+    "owner": 0.74,
+    "large": 1.16
+   }
+  },
+  "Pending changes for the grid": {
+   "before": {
+    "owner": 2.19,
+    "large": 17.22
+   },
+   "after": {
+    "owner": 4.53,
+    "large": 35.91
+   }
+  },
+  "Change one person's status": {
+   "before": {
+    "owner": 3.65,
+    "large": 23.25
+   },
+   "after": {
+    "owner": 0.03,
+    "large": 0.16
+   }
+  },
+  "Serialize everything for IndexedDB (each save)": {
+   "before": {
+    "owner": 2.67,
+    "large": 16.11
+   },
+   "after": {
+    "owner": 3.77,
+    "large": 31.39
+   }
+  },
+  "Diff everything for account sync (each push)": {
+   "before": {
+    "owner": 11.49,
+    "large": 82.85
+   },
+   "after": {
+    "owner": 0.33,
+    "large": 3.18
+   }
+  },
+  "Bank coverage + Process data": {
+   "before": {
+    "owner": 3.92,
+    "large": 20.75
+   },
+   "after": {
+    "owner": 1.78,
+    "large": 8.72
+   }
+  },
+  "Header badges (every contact change)": {
+   "before": {
+    "owner": 32.37,
+    "large": 243.71
+   },
+   "after": {
+    "owner": 2.9,
+    "large": 23.16
+   }
+  }
+ },
+ "browser": {
+  "owner": {
+   "before": {
+    "Open the spreadsheet (page load → grid)": 605,
+    "JS sent for the spreadsheet page (KB)": 415,
+    "Arrow key in the grid": 14.7,
+    "Finish editing a cell": 464.1,
+    "Switch to another tab": 26.9,
+    "Memory on the spreadsheet (MB)": 10.8,
+    "Open Process tracker": 235,
+    "Open Follow-ups": 448,
+    "Open Bank coverage": 229,
+    "Open Home": 187,
+    "Memory after visiting 6 pages (MB)": 13.3,
+    "Page elements on Home": 810
+   },
+   "after": {
+    "Open the spreadsheet (page load → grid)": 416,
+    "JS sent for the spreadsheet page (KB)": 418,
+    "Arrow key in the grid": 14.1,
+    "Finish editing a cell": 53.5,
+    "Switch to another tab": 22.3,
+    "Memory on the spreadsheet (MB)": 11.7,
+    "Open Process tracker": 62,
+    "Open Follow-ups": 171,
+    "Open Bank coverage": 108,
+    "Open Home": 66,
+    "Memory after visiting 6 pages (MB)": 14.3,
+    "Page elements on Home": 810
+   }
+  },
+  "large": {
+   "before": {
+    "Open the spreadsheet (page load → grid)": 2175,
+    "JS sent for the spreadsheet page (KB)": 415,
+    "Arrow key in the grid": 18.7,
+    "Finish editing a cell": 1934.2,
+    "Switch to another tab": 36.3,
+    "Memory on the spreadsheet (MB)": 18,
+    "Open Process tracker": 1229,
+    "Open Follow-ups": 3213,
+    "Open Bank coverage": 1219,
+    "Open Home": 1522,
+    "Memory after visiting 6 pages (MB)": 21,
+    "Page elements on Home": 815
+   },
+   "after": {
+    "Open the spreadsheet (page load → grid)": 796,
+    "JS sent for the spreadsheet page (KB)": 418,
+    "Arrow key in the grid": 13.2,
+    "Finish editing a cell": 135,
+    "Switch to another tab": 37,
+    "Memory on the spreadsheet (MB)": 33.4,
+    "Open Process tracker": 62,
+    "Open Follow-ups": 431,
+    "Open Bank coverage": 155,
+    "Open Home": 87,
+    "Memory after visiting 6 pages (MB)": 26.2,
+    "Page elements on Home": 808
+   }
+  }
+ }
+}

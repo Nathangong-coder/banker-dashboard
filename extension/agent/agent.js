@@ -3,6 +3,7 @@
 // tokens per step roughly flat instead of growing with every step.
 import { actPage, describePoint, describeTarget, observePage } from "./page.js";
 import { complete, parseJson } from "./llm.js";
+import { careful } from "../pace.js";
 // The general browser agent (Coverage → Agent) lives in task.js; re-exported here so the store build's one stub covers it.
 export { runTask, gateOf } from "./task.js";
 
@@ -10,28 +11,37 @@ const MAX_ELEMENTS = 150;
 const MAX_TEXT = 3500;
 const HISTORY = 12;
 /**
- * Pacing (owner, 2026-10-26: "a bit more staggered"): at least this long between two model calls from this extension
- * (all tabs share it), plus a random extra, so providers like DeepSeek don't rate-limit a batch. Rate-limit / busy
- * errors wait and retry (10 s, 20 s, 40 s) instead of ending the run.
+ * Pacing, per provider (a provider's rate limit is its own: DeepSeek's calls don't wait on Qwen's; all tabs share it).
+ * It used to be a fixed 3.5-5 s between any two calls (owner, 2026-10-26: "a bit more staggered"), which was most of
+ * the time an application took. Now it finds the provider's own pace: calls start close together, a "too many
+ * requests" answer doubles the gap and waits (as long as the provider asks, else 2, 5, 12, 30 s), and every call that
+ * goes through shrinks it again. "Careful" (Options → Speed) keeps the old fixed gap.
  */
-const MIN_GAP = 3500;
-/** Last call per provider (a provider's rate limit is its own: DeepSeek's calls don't wait on Qwen's). */
-const lastCall = new Map();
+const PACE = { start: 250, floor: 100, ceiling: 12_000, careful: 3500, backoff: [2000, 5000, 12_000, 30_000] };
+const lanes = new Map();
 export async function paced(fn, onWait, lane = "default") {
+  if (!lanes.has(lane)) lanes.set(lane, { next: 0, gap: PACE.start });
+  const l = lanes.get(lane);
   for (let tries = 0; ; tries++) {
-    const last = lastCall.get(lane) ?? 0;
-    const wait = last + MIN_GAP + Math.random() * 1500 - Date.now();
-    lastCall.set(lane, Math.max(Date.now(), last + MIN_GAP));
+    const gap = (await careful().catch(() => false)) ? PACE.careful + Math.random() * 1500 : l.gap;
+    const now = Date.now();
+    const at = Math.max(now, l.next);
+    l.next = at + gap;
     // The pauses you see: its turn in the shared pacing (several tabs fill at once), or the provider being busy.
-    if (wait > 2500) onWait?.(`Waiting for its turn (AI calls are spaced out across your open applications): ${Math.round(wait / 1000)} s`);
-    if (wait > 0) await sleep(wait);
+    if (at - now > 2500) onWait?.(`Waiting for its turn (AI calls are spaced out across your open applications): ${Math.round((at - now) / 1000)} s`);
+    if (at > now) await sleep(at - now);
     try {
-      return await fn();
+      const r = await fn();
+      l.gap = Math.max(PACE.floor, l.gap * 0.7);
+      return r;
     } catch (e) {
       const busy = /^(429|500|502|503|504|529)\b|rate|overloaded|busy|timeout|network|failed to fetch/i.test(e.message);
-      if (!busy || tries >= 3) throw e;
-      onWait?.(`The AI provider is busy (${e.message.slice(0, 40)}): trying again in ${10 * 2 ** tries} s`);
-      await sleep(10_000 * 2 ** tries);
+      if (!busy || tries >= PACE.backoff.length) throw e;
+      const asked = Number(/(?:retry|try again)[^\d]{0,20}(\d+(?:\.\d+)?)\s*s/i.exec(e.message)?.[1]) * 1000;
+      const wait = Math.min(asked > 0 ? asked + 250 : PACE.backoff[tries] * (1 + Math.random() * 0.2), 60_000);
+      if (/429|rate|quota/i.test(e.message)) l.gap = Math.min(PACE.ceiling, Math.max(1000, l.gap * 2));
+      l.next = Math.max(l.next, Date.now() + wait);
+      onWait?.(`The AI provider is busy (${e.message.slice(0, 40)}): trying again in ${Math.round(wait / 1000)} s`);
     }
   }
 }
@@ -114,7 +124,7 @@ async function waitForLoad(tabId, ms = 10_000) {
   while (Date.now() < end) {
     const t = await chrome.tabs.get(tabId);
     if (t.status === "complete") return t;
-    await sleep(250);
+    await sleep(80);
   }
   return chrome.tabs.get(tabId);
 }
@@ -122,6 +132,23 @@ async function waitForLoad(tabId, ms = 10_000) {
 async function inTab(tabId, func, args = []) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
   return r?.result;
+}
+
+/**
+ * Let the page react to what was just done before looking again: until it's loaded and has stopped changing (was a
+ * fixed 1 s after every step). `min` gives a click's request time to start.
+ */
+async function calm(tabId, min, max = 3000) {
+  const t0 = Date.now();
+  let last = "";
+  let same = 0;
+  while (Date.now() - t0 < max) {
+    await sleep(80);
+    const now = await inTab(tabId, () => `${location.href}|${document.querySelectorAll("*").length}|${document.body?.innerText.length}|${document.querySelector("[aria-busy='true']") ? Math.random() : ""}`).catch(() => String(Math.random()));
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same >= 2 && Date.now() - t0 >= min) return;
+  }
 }
 
 function promptFor(task, history, page, mode) {
@@ -393,11 +420,13 @@ export async function runFill({ tabId, task, model, models, maxSteps = 30, onSte
       }
       // A click can open a list, change the page or go to the next one: look again before anything else.
       if (a.type === "click" || a.type === "scroll") break;
-      await sleep(350);
+      // A picked option can add or change the next question; typed text rarely does.
+      if (a.type === "choose" || a.type === "select") await calm(tabId, 0, 600);
     }
     step.result = results.join("; ") || "nothing done";
     onStep(step);
-    await sleep(1000);
+    const clicked = actions.some((a) => a?.type === "click" || a?.type === "click_xy");
+    await calm(tabId, clicked ? 500 : 0);
   }
   return run;
 }

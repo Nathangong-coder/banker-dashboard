@@ -1,5 +1,5 @@
-import { followUpKey, nextAction } from "./followups";
-import { reminderRows, todoFor, type Reminder } from "./thinkAbout";
+import { dayLabel, followUpKey, nextAction } from "./followups";
+import { reminderRows, todoFor, warmAlertsVersion, type Reminder } from "./thinkAbout";
 import { chatsToCheck } from "./chatEvidence";
 import { referralRows } from "./referralRows";
 import type { BankMeta, Contact, Settings } from "./types";
@@ -38,21 +38,34 @@ export interface TodoItem {
 
 const LABEL: Record<"reply" | "thank" | "check_in" | "quiet", string> = { reply: "Reply to", thank: "Thank", check_in: "Check in with", quiet: "Nudge" };
 
-export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now(), taste?: Taste | null): TodoItem[] {
+/**
+ * One person's nudges, worked out once per version of the person (every list and header badge asks, after every change
+ * to anyone; 2,000 people took a quarter of a second each time). Good for a minute: nothing here is finer than that.
+ */
+type Person = { minute: number; fu: Settings["followUp"]; bank?: BankMeta; alerts: number; items: TodoItem[] };
+const perPerson = new WeakMap<Contact, Person>();
+function personItems(c: Contact, bank: BankMeta | undefined, fu: Settings["followUp"], now: number): TodoItem[] {
+  const minute = Math.floor(now / 60_000);
+  const known = perPerson.get(c);
+  if (known && known.minute === minute && known.fu === fu && known.bank === bank && known.alerts === warmAlertsVersion()) return known.items;
   const out: TodoItem[] = [];
-  const week = now + 7 * 86_400_000;
-  for (const c of contacts) {
-    const t = todoFor(c, now);
-    if (t && !t.hidden && Date.parse(t.due) <= now) out.push({ key: `w:${c.id}:${t.key}`, kind: t.kind, c, title: `${LABEL[t.kind]} ${c.name}`, why: t.why, due: t.due, dismissKey: t.key });
-    const a = nextAction(c, fu, banks[`${c.bank}|${c.region}`], new Date(now));
-    if (a.kind === "follow_up" && a.due && !a.unknownDate && (a.isDue || a.stage)) {
-      const k = followUpKey(c, new Date(now));
-      // Day 5 = ready to draft, day 6 = due tomorrow (owner, 2026-12-15), listed under This week until due.
-      const why = a.isDue ? "No reply since your last email" : a.stage === "warn" ? "No reply yet · due tomorrow" : `No reply yet · ready to draft, due ${new Date(a.due).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" })}`;
-      out.push({ key: `f:${c.id}`, kind: "follow_up", c, title: `${a.label} to ${c.name}`, why, due: a.due.toISOString(), dismissKey: k, soon: !a.isDue });
-    }
-    for (const r of chatsToCheck(c, now)) out.push({ key: `c:${c.id}:${r.day}`, kind: "chat", c, title: `Did you talk with ${c.name}?`, why: r.why, due: r.at, chatDay: r.day });
+  const t = todoFor(c, now);
+  if (t && !t.hidden && Date.parse(t.due) <= now) out.push({ key: `w:${c.id}:${t.key}`, kind: t.kind, c, title: `${LABEL[t.kind]} ${c.name}`, why: t.why, due: t.due, dismissKey: t.key });
+  const a = nextAction(c, fu, bank, new Date(now));
+  if (a.kind === "follow_up" && a.due && !a.unknownDate && (a.isDue || a.stage)) {
+    const k = followUpKey(c, new Date(now));
+    // Day 5 = ready to draft, day 6 = due tomorrow (owner, 2026-12-15), listed under This week until due.
+    const why = a.isDue ? "No reply since your last email" : a.stage === "warn" ? "No reply yet · due tomorrow" : `No reply yet · ready to draft, due ${dayLabel(a.due)}`;
+    out.push({ key: `f:${c.id}`, kind: "follow_up", c, title: `${a.label} to ${c.name}`, why, due: a.due.toISOString(), dismissKey: k, soon: !a.isDue });
   }
+  for (const r of chatsToCheck(c, now)) out.push({ key: `c:${c.id}:${r.day}`, kind: "chat", c, title: `Did you talk with ${c.name}?`, why: r.why, due: r.at, chatDay: r.day });
+  perPerson.set(c, { minute, fu, bank, alerts: warmAlertsVersion(), items: out });
+  return out;
+}
+
+export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now(), taste?: Taste | null): TodoItem[] {
+  const week = now + 7 * 86_400_000;
+  const out: TodoItem[] = contacts.flatMap((c) => personItems(c, banks[`${c.bank}|${c.region}`], fu, now));
   const byId = new Map(contacts.map((c) => [c.id, c]));
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   for (const r of reminderRows(contacts, reminders)) {
@@ -72,7 +85,10 @@ export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | 
   // Overdue / Today / This week / Later, your top 10 first inside each (recruiting taste), then by due date.
   const GROUPS: TodoGroup[] = ["overdue", "today", "week", "later"];
   const rank = (i: TodoItem) => (i.c?.bank ? tasteRank(taste, canonBank(i.c.bank)) : 99);
-  return out.sort((a, b) => GROUPS.indexOf(todoGroup(a.due, now)) - GROUPS.indexOf(todoGroup(b.due, now)) || rank(a) - rank(b) || a.due.localeCompare(b.due));
+  return out
+    .map((i) => ({ i, g: GROUPS.indexOf(todoGroup(i.due, now)), r: rank(i) }))
+    .sort((a, b) => a.g - b.g || a.r - b.r || (a.i.due < b.i.due ? -1 : a.i.due > b.i.due ? 1 : 0))
+    .map((x) => x.i);
 }
 
 export type TodoGroup = "overdue" | "today" | "week" | "later";

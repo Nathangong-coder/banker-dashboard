@@ -4,7 +4,7 @@ import { addUsage } from "./aiUsage";
 import type { SentRecipient } from "./offSheet";
 import { EMPTY_APPLY, type ApplyState } from "./apply";
 import { create } from "zustand";
-import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
+import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from "idb-keyval";
 import type {
   InfoSession,
@@ -41,14 +41,93 @@ import { setWarmAlerts } from "./thinkAbout";
 import { signOffFor, templateSignOff } from "./emailFormat";
 import { withSheetChat } from "./conversations";
 
-const idbStorage: StateStorage = {
-  getItem: async (k) => (await idbGet<string>(k)) ?? null,
-  setItem: (k, v) => idbSet(k, v),
-  removeItem: (k) => idbDel(k),
+/**
+ * Saving to this browser happens a moment after the last change, not on every one (owner, 2026-12-22): turning the whole
+ * workspace into text took longer than the change itself (each keystroke in the grid did it twice). At most SAVE_MAX ms
+ * behind; written at once when the tab is hidden or closed, before account sync notes what it has (lib/sync.ts), and
+ * before anything reads or copies the saved text. Same format as before.
+ */
+const SAVE_WAIT = 300;
+const SAVE_MAX = 1500;
+let unsaved: { key: string; value: StorageValue<unknown>; since: number } | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let saving: Promise<void> = Promise.resolve();
+/** The save on its way to IndexedDB. A tab that closes or reloads now loses it (the browser drops it on the way out). */
+let writing: { key: string; text: string } | null = null;
+// So a closing tab also leaves the text in localStorage, which is written before the page goes. It's used on the next
+// start only when it's newer than the last save that did land (another tab may have saved since), then cleared.
+const LEFT = (k: string) => `coverage:left:${k}`;
+const SAVED_AT = (k: string) => `coverage:savedAt:${k}`;
+const local = <T,>(fn: () => T): T | undefined => {
+  try {
+    return fn();
+  } catch {
+    return undefined; // Storage full (a very large workspace) or blocked: the normal save is all there is.
+  }
+};
+const landed = (key: string) =>
+  local(() => {
+    localStorage.setItem(SAVED_AT(key), String(Date.now()));
+    localStorage.removeItem(LEFT(key));
+  });
+export function flushStore(): Promise<void> {
+  clearTimeout(saveTimer);
+  const w = unsaved;
+  unsaved = null;
+  if (w) {
+    const text = JSON.stringify(w.value);
+    // In order: a later save never lands before an earlier one.
+    const mine = (writing = { key: w.key, text });
+    const write = saving
+      .then(() => idbSet(w.key, text))
+      .then(() => {
+        if (writing === mine) writing = null;
+        landed(w.key);
+      });
+    saving = write.catch((e) => console.error("Couldn't save to this browser's storage:", e));
+    return write;
+  }
+  return saving;
+}
+if (typeof window !== "undefined") {
+  const now = () => void flushStore().catch(() => undefined);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && now());
+  window.addEventListener("pagehide", () => {
+    now();
+    const w = writing;
+    if (w) local(() => localStorage.setItem(LEFT(w.key), JSON.stringify({ at: Date.now(), text: w.text })));
+  });
+}
+/** The newest saved text of a namespace: IndexedDB's, or what a closing tab left behind if that is newer. */
+async function savedText(key: string): Promise<string | undefined> {
+  const left = local(() => JSON.parse(localStorage.getItem(LEFT(key)) ?? "null") as { at: number; text: string } | null);
+  if (left?.text && left.at > Number(local(() => localStorage.getItem(SAVED_AT(key))) ?? 0)) await idbSet(key, left.text);
+  if (left) landed(key);
+  return idbGet<string>(key);
+}
+type Saved = Omit<State, "snapshots" | "gridUndo">;
+const idbStorage: PersistStorage<unknown> = {
+  getItem: async (k) => {
+    await flushStore().catch(() => undefined);
+    const raw = await savedText(k);
+    return raw ? (JSON.parse(raw) as StorageValue<unknown>) : null;
+  },
+  setItem: (key, value) => {
+    if (unsaved && unsaved.key !== key) void flushStore().catch(() => undefined);
+    const since = unsaved?.since ?? Date.now();
+    unsaved = { key, value, since };
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => void flushStore().catch(() => undefined), Math.max(0, Math.min(SAVE_WAIT, since + SAVE_MAX - Date.now())));
+  },
+  removeItem: (k) => {
+    if (unsaved?.key === k) unsaved = null;
+    landed(k);
+    return idbDel(k);
+  },
 };
 
 /** Writes nowhere: the store starts on this until Shell picks whose data to load (and stays on it in the demo). */
-const memoryStorage: StateStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+const memoryStorage: PersistStorage<unknown> = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
 /**
  * Accounts (owner, 2026-10-25): whose data this tab shows. "legacy" = the browser's data from before accounts (the
@@ -732,7 +811,7 @@ export const useStore = create<State>()(
       version: 12,
       // Nothing is read or written until Shell picks a namespace (useNamespace): writing before that could overwrite a
       // browser's only copy of its data with an empty store.
-      storage: createJSONStorage(() => memoryStorage),
+      storage: memoryStorage as PersistStorage<Saved>,
       skipHydration: true,
       migrate: (persisted, version) => migrateState(persisted as Record<string, unknown>, version) as unknown as State,
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -762,7 +841,8 @@ export const STORE_VERSION = 11;
  * loaded from it. "demo" stays in memory; `seed` fills it.
  */
 export async function switchNamespace(ns: StoreNamespace, seed?: Partial<State>) {
-  useStore.persist.setOptions({ storage: createJSONStorage(() => memoryStorage) });
+  await flushStore().catch(() => undefined);
+  useStore.persist.setOptions({ storage: memoryStorage as PersistStorage<Saved> });
   namespace = ns;
   memBlobs.clear();
   useStore.setState(INITIAL, true);
@@ -770,7 +850,7 @@ export async function switchNamespace(ns: StoreNamespace, seed?: Partial<State>)
     if (seed) useStore.setState(seed);
     return;
   }
-  useStore.persist.setOptions({ name: storeKeyFor(ns), storage: createJSONStorage(() => idbStorage) });
+  useStore.persist.setOptions({ name: storeKeyFor(ns), storage: idbStorage as PersistStorage<Saved> });
   await useStore.persist.rehydrate();
 }
 
@@ -790,7 +870,8 @@ export function migratePersisted(p: Record<string, unknown>, version: number) {
 
 /** Raw saved JSON of a namespace (moving a browser's old data into an account). */
 export async function readNamespace(ns: StoreNamespace) {
-  const raw = await idbGet<string>(storeKeyFor(ns));
+  await flushStore();
+  const raw = await savedText(storeKeyFor(ns));
   if (!raw) return null;
   try {
     return JSON.parse(raw) as { state: Record<string, unknown>; version: number };
@@ -799,10 +880,17 @@ export async function readNamespace(ns: StoreNamespace) {
   }
 }
 
+/** Replace a namespace's saved text (restoring a backup). */
+export async function writeNamespace(ns: StoreNamespace, text: string) {
+  await idbSet(storeKeyFor(ns), text);
+  landed(storeKeyFor(ns));
+}
+
 /** Copy a namespace's saved data + files to another (the old copy stays). The local-file handle isn't copied. */
 export async function copyNamespace(from: StoreNamespace, to: StoreNamespace) {
-  const raw = await idbGet<string>(storeKeyFor(from));
-  if (raw) await idbSet(storeKeyFor(to), raw);
+  await flushStore();
+  const raw = await savedText(storeKeyFor(from));
+  if (raw) await writeNamespace(to, raw);
   const prefix = localKey("blob:", from);
   for (const k of (await idbKeys()) as unknown[]) {
     if (typeof k !== "string" || !k.startsWith(prefix) || k === localKey("blob:handle", from)) continue;
@@ -813,7 +901,13 @@ export async function copyNamespace(from: StoreNamespace, to: StoreNamespace) {
 /** Remove a namespace's saved data + files from this browser (sign-out, "Remove this browser's old copy"). */
 export async function dropNamespace(ns: StoreNamespace) {
   if (ns === "demo") return;
+  if (unsaved?.key === storeKeyFor(ns)) unsaved = null;
+  await saving;
   await idbDel(storeKeyFor(ns));
+  local(() => {
+    localStorage.removeItem(LEFT(storeKeyFor(ns)));
+    localStorage.removeItem(SAVED_AT(storeKeyFor(ns)));
+  });
   for (const k of (await idbKeys()) as unknown[]) {
     if (typeof k !== "string") continue;
     const mine = ns === "legacy" ? k.startsWith("blob:") || k === "infosessions:unsorted" : k.startsWith(`${ns}:`);

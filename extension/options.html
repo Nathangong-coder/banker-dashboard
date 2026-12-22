@@ -109,6 +109,15 @@
     </section>
 
     <section>
+      <h2>Speed</h2>
+      <p class="muted" style="margin-bottom: 4px">How Coverage works on a page. Either way it never presses the final Submit.</p>
+      <select id="pace" aria-label="Speed">
+        <option value="fast">Fast (default): waits only for the page itself</option>
+        <option value="careful">Careful: the cursor travels to each click, and AI calls keep 3.5 s between them</option>
+      </select>
+    </section>
+
+    <section>
       <h2>Saved logins <span class="tag">optional</span></h2>
       <p class="muted">
         Lets Coverage sign in to application accounts you already have (each bank's Workday is its own account), so a batch fill doesn't stop at every

@@ -58,6 +58,7 @@ function FollowUps({ rows, templates }: { rows: DueRow[]; templates: ReturnType<
   const settings = useStore((s) => s.settings);
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
+  const [shown, setShown] = useState(50);
   const [peek, setPeek] = useState<string | null>(null);
   const [off, setOff] = useState<Set<string>>(new Set());
   // No address on file = can't be drafted (listed so the count matches; their row says so).
@@ -109,7 +110,7 @@ function FollowUps({ rows, templates }: { rows: DueRow[]; templates: ReturnType<
       </div>
       {rows.length ? (
         <ul className="divide-y divide-line">
-          {rows.map(({ c, a }) => {
+          {rows.slice(0, shown).map(({ c, a }) => {
             const fu = pendingFollowUpDraft(c);
             const mine = fu?.step === c.followUps + 1 ? fu : undefined;
             const t = followUpTemplate(c, templates);
@@ -169,6 +170,13 @@ function FollowUps({ rows, templates }: { rows: DueRow[]; templates: ReturnType<
               </li>
             );
           })}
+          {rows.length > shown && (
+            <li className="px-4 py-2 text-center">
+              <Button size="sm" onClick={() => setShown(rows.length)}>
+                Show {rows.length - shown} more (ticked too, unless you untick them)
+              </Button>
+            </li>
+          )}
         </ul>
       ) : (
         <Empty icon={<Check className="size-5" />} title="No follow-ups due">

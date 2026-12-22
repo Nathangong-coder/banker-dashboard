@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClipboardCopy, Eraser, Plus, Rows3, Search, Trash2, Undo2, UserPlus, X } from "lucide-react";
 import type { CellStyle, Contact, SheetSnapshot } from "@/lib/types";
 import { draftFromRow, type CellPatch, type Patches, type RowDraft } from "@/lib/workbook";
@@ -28,6 +28,7 @@ const colName = (n: number) => {
 
 const PAGE = 150;
 const DEFAULT_COL = 110;
+const NO_PATCHES: Patches[string] = {};
 
 function sheetSize(snap: SheetSnapshot | undefined, sp: Patches[string]) {
   let rows = snap?.rows ?? 0;
@@ -131,7 +132,7 @@ export function SheetGrid({
   }, [contacts]);
 
   const snap = snapshots.find((s) => s.name === active);
-  const sp = (active && patches[active]) || {};
+  const sp = (active && patches[active]) || NO_PATCHES;
   // On an applications tab, a newly submitted summer analyst application (Program Type + a submitted date or status)
   // makes its firm a tracked bank: tab, OVERVIEW row, COVERAGE rows. Checked shortly after edits stop.
   const sheetPatches = active ? patches[active] : undefined;
@@ -152,9 +153,10 @@ export function SheetGrid({
   // Location / Team cells get a suggestion list while editing (pick one or type a new value).
   const sheetTables = useMemo(() => tables.filter((t) => t.sheet === active).sort((a, b) => b.headerRow - a.headerRow), [tables, active]);
   // The Referral? column shows its yes/no cells as checkboxes (saved as Excel checkboxes); a click ticks or unticks.
-  const isCheckCell = (r: number, c: number) => {
-    const t = sheetTables.find((x) => x.headerRow < r);
-    return !!t && t.kind !== "conversation" && c === t.cols.referral && r <= Math.max(t.lastRow, ...t.emptyRows);
+  const checkColumns = useMemo(() => sheetTables.map((t) => ({ after: t.headerRow, to: Math.max(t.lastRow, ...t.emptyRows), col: t.kind === "conversation" ? 0 : (t.cols.referral ?? 0) })), [sheetTables]);
+  const checkCol = (r: number) => {
+    const t = checkColumns.find((x) => x.after < r);
+    return t && r <= t.to ? t.col : 0;
   };
   const suggestionsFor = (r: number, c: number) => {
     const t = sheetTables.find((x) => x.headerRow < r);
@@ -166,18 +168,16 @@ export function SheetGrid({
 
   const { cols } = sheetSize(snap, sp);
   const fmt = snap?.format;
-  const hiddenCols = new Set(fmt?.hiddenCols ?? []);
-  const colWidth = (c: number) => fmt?.colWidths[c] ?? (c === 1 ? 40 : DEFAULT_COL);
-  const styleAt = (r: number, c: number) => {
-    const i = fmt?.cellStyle[`${r}:${c}`];
-    return i === undefined ? undefined : fmt!.styles[i];
-  };
+  const hiddenCols = useMemo(() => new Set(fmt?.hiddenCols ?? []), [fmt]);
   const rowNums = gridRows(snap, sp, onlyContacts ? contactRows : undefined);
-  const visible = rowNums.slice(0, limit);
+  const shownRows = rowNums.slice(0, limit);
+  const shownKey = shownRows.join();
+  // The same array while the same rows are shown, so the merges below (and every row) aren't worked out again.
+  const visible = useMemo(() => shownRows, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Merged cells from the file: the top-left cell spans the block and the rest aren't drawn. Skipped while rows are
   // filtered (a merge can't span rows that aren't shown).
-  const { spans, covered } = (() => {
+  const { spans, covered } = useMemo(() => {
     const spans = new Map<string, { rowSpan: number; colSpan: number }>();
     const covered = new Set<string>();
     if (onlyContacts || !fmt) return { spans, covered };
@@ -192,7 +192,7 @@ export function SheetGrid({
       for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) covered.add(`${r}:${c}`);
     }
     return { spans, covered };
-  })();
+  }, [fmt, onlyContacts, visible, hiddenCols]);
 
   const allTabs = [...snapshots.map((s) => s.name), ...extraSheets];
   // Tab search matches the tab name or its bank ("morgan" finds MS, "evercore" finds EVR and EVR (NY)).
@@ -270,6 +270,9 @@ export function SheetGrid({
     if (!d) return { linked: false };
     return known.has(`${d.name.toLowerCase()}|${d.bank.toLowerCase()}`) ? { linked: true } : { draft: d, linked: false };
   };
+
+  /** Who each shown row is, read once per edit (moving around the grid used to read every row again). */
+  const people = useMemo(() => new Map(visible.map((r) => [r, rowPerson(r)])), [visible, snap, sheetPatches, contactRows, tables, known, cols]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- selection helpers (positions are indexes into `visible` rows and 1-based columns) ---------- */
   const range = sel && {
@@ -491,6 +494,49 @@ export function SheetGrid({
       : focusAddr;
   const menuDraft = menu ? rowPerson(menu.row).draft : undefined;
 
+  // What the rows call: always this render's versions, through a ref, so a row is drawn again only when it changed.
+  const actions: GridActions = {
+    selectRow,
+    selectCell,
+    menuAt: (x, y, row, i, c) => {
+      const inside = c === undefined ? !!range && i >= range.r1 && i <= range.r2 : inRange(i, c);
+      if (!inside) {
+        if (c === undefined) selectRow(i, false);
+        else selectCell(i, c, false);
+      }
+      setMenu({ x, y, row });
+    },
+    make: (r) => setMaking(rowPerson(r).draft ?? null),
+    startDrag: () => (dragging.current = true),
+    dragTo: (i, c) => {
+      if (dragging.current) setSel((x) => (x ? { ...x, fr: i, fc: c } : x));
+    },
+    edit: (r, c) => setEditing({ r, c }),
+    commit,
+    followLink,
+    doneEditing: (r, c, value) => {
+      // Escape sets `cancelEdit`; Enter/Tab set where to go next. Either way blur is the one commit point.
+      if (!cancelEdit.current) commit(r, c, value);
+      cancelEdit.current = false;
+      setEditing(null);
+      const next = afterEdit.current;
+      afterEdit.current = null;
+      if (next) {
+        setSel({ ar: next.fr, ac: next.fc, ...next });
+        focusGrid();
+      }
+    },
+    leaveEditing: (key, shift, i, c) => {
+      const d = shift ? -1 : 1;
+      cancelEdit.current = key === "Escape";
+      afterEdit.current = key === "Enter" ? { fr: clampRow(i + d), fc: c } : key === "Tab" ? { fr: i, fc: clampCol(c + d) } : { fr: i, fc: c };
+    },
+  };
+  const act = useRef(actions);
+  useLayoutEffect(() => {
+    act.current = actions;
+  });
+
   return (
     // No overflow-hidden on the card itself, so the toolbar's "⋯" menu can drop below it; the grid part clips its corners.
     <Card>
@@ -628,7 +674,7 @@ export function SheetGrid({
               <th className="w-10" />
               {Array.from({ length: cols }, (_, i) =>
                 hiddenCols.has(i + 1) ? null : (
-                  <th key={i} style={cellCss(undefined, colWidth(i + 1))} className={cn(range && i + 1 >= range.c1 && i + 1 <= range.c2 && "bg-track! text-ink!")}>
+                  <th key={i} style={cellCss(undefined, colWidth(fmt, i + 1))} className={cn(range && i + 1 >= range.c1 && i + 1 <= range.c2 && "bg-track! text-ink!")}>
                     {colName(i + 1)}
                   </th>
                 ),
@@ -638,159 +684,32 @@ export function SheetGrid({
           <tbody>
             {visible.map((r, i) => {
               const contact = contactRows.get(r);
-              const { draft, linked } = rowPerson(r);
+              const who = people.get(r);
               const rowSelected = !!range && i >= range.r1 && i <= range.r2;
+              const editCol = editing?.r === r ? editing.c : 0;
               return (
-                <tr key={r} title={contact ? `${contact.name} · ${contact.status}` : undefined} style={fmt?.rowHeights[r] ? { height: Math.max(fmt.rowHeights[r], 18) } : undefined}>
-                  <th
-                    className={cn("group cursor-pointer", linked && "font-semibold text-navy", rowSelected && "bg-track!")}
-                    onMouseDown={(e) => {
-                      if (e.button !== 0) return;
-                      e.preventDefault();
-                      selectRow(i, e.shiftKey);
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      if (!rowSelected) selectRow(i, false);
-                      setMenu({ x: e.clientX, y: e.clientY, row: r });
-                    }}
-                  >
-                    {draft ? (
-                      <button
-                        className="flex w-full items-center justify-center rounded text-muted hover:bg-navy hover:text-white"
-                        title={`Make ${draft.name || "this row"} a contact`}
-                        aria-label={`Make row ${r} a contact`}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onClick={() => setMaking(draft)}
-                      >
-                        <span className="group-hover:hidden">{r}</span>
-                        <Plus className="hidden size-3.5 group-hover:block" />
-                      </button>
-                    ) : (
-                      r
-                    )}
-                  </th>
-                  {Array.from({ length: cols }, (_, ci) => {
-                    const c = ci + 1;
-                    const key = `${r}:${c}`;
-                    if (hiddenCols.has(c) || covered.has(key)) return null;
-                    const patched = sp[key];
-                    const cell = patched ?? snap?.cells[key];
-                    const isEmail = patched && /@/.test(patched.v);
-                    const focused = sel?.fr === i && sel.fc === c;
-                    const span = spans.get(key);
-                    const css = cellCss(styleAt(r, c), span ? undefined : colWidth(c));
-                    // Unsaved changes keep their highlight on top of the sheet's own colors.
-                    if (patched) {
-                      css.background = isEmail ? "var(--green-soft)" : "var(--brass-soft)";
-                      css.color = isEmail ? "var(--green)" : undefined;
-                    }
-                    if (editing?.r === r && editing.c === c) {
-                      return (
-                        <td key={c} className="p-0!" rowSpan={span?.rowSpan} colSpan={span?.colSpan} style={{ width: css.width, minWidth: css.minWidth }}>
-                          <input
-                            autoFocus
-                            list={suggestionsFor(r, c)}
-                            defaultValue={editing.initial ?? cell?.v ?? ""}
-                            onFocus={(e) => {
-                              const n = e.target.value.length;
-                              e.target.setSelectionRange(n, n);
-                            }}
-                            className="h-[25px] w-full min-w-[160px] border-2 border-navy px-1.5 outline-none"
-                            onBlur={(e) => {
-                              // Escape sets `cancelEdit`; Enter/Tab set where to go next. Either way blur is the one commit point.
-                              if (!cancelEdit.current) commit(r, c, e.target.value);
-                              cancelEdit.current = false;
-                              setEditing(null);
-                              const next = afterEdit.current;
-                              afterEdit.current = null;
-                              if (next) {
-                                setSel({ ar: next.fr, ac: next.fc, ...next });
-                                focusGrid();
-                              }
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === "Tab") {
-                                e.preventDefault();
-                                afterEdit.current = e.key === "Enter" ? { fr: clampRow(i + (e.shiftKey ? -1 : 1)), fc: c } : { fr: i, fc: clampCol(c + (e.shiftKey ? -1 : 1)) };
-                                (e.target as HTMLInputElement).blur();
-                              }
-                              if (e.key === "Escape") {
-                                e.preventDefault();
-                                cancelEdit.current = true;
-                                afterEdit.current = { fr: i, fc: c };
-                                (e.target as HTMLInputElement).blur();
-                              }
-                            }}
-                          />
-                        </td>
-                      );
-                    }
-                    return (
-                      <td
-                        key={c}
-                        data-pos={`${i}:${c}`}
-                        onMouseDown={(e) => {
-                          if (e.button !== 0) return;
-                          // Keep the grid as the paste target. Letting the browser handle the default
-                          // mouse action can move focus/selection away from the clicked cell first.
-                          e.preventDefault();
-                          dragging.current = true;
-                          selectCell(i, c, e.shiftKey);
-                        }}
-                        onMouseEnter={() => dragging.current && setSel((s) => (s ? { ...s, fr: i, fc: c } : s))}
-                        rowSpan={span?.rowSpan}
-                        colSpan={span?.colSpan}
-                        style={css}
-                        onDoubleClick={() => setEditing({ r, c })}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          if (!inRange(i, c)) selectCell(i, c, false);
-                          setMenu({ x: e.clientX, y: e.clientY, row: r });
-                        }}
-                        title={cell?.v}
-                        className={cn(
-                          "cursor-cell",
-                          !fmt && r === 1 && "font-semibold",
-                          inRange(i, c) && !focused && "bg-blue-soft/70!",
-                          focused && "outline-2 -outline-offset-2 outline-navy",
-                        )}
-                      >
-                        {cell?.link && /^https?:/.test(cell.link) ? (
-                          <a href={cell.link} target="_blank" rel="noreferrer" className={cn("hover:underline", !styleAt(r, c)?.fg && "text-blue")} onMouseDown={(e) => e.stopPropagation()}>
-                            {cell.v || cell.link}
-                          </a>
-                        ) : cell?.link?.startsWith("#") ? (
-                          <a
-                            href={cell.link}
-                            title={`Go to ${parseSheetLink(cell.link)?.sheet ?? "cell"}`}
-                            className={cn("cursor-pointer hover:underline", !styleAt(r, c)?.fg && "text-blue")}
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              followLink(cell.link!, cell.v);
-                            }}
-                          >
-                            {cell.v || cell.link.slice(1)}
-                          </a>
-                        ) : isCheckCell(r, c) && parseCheck(cell?.v) !== undefined ? (
-                          <span className="flex justify-center">
-                            <input
-                              type="checkbox"
-                              className="size-3.5 cursor-pointer accent-brass-strong"
-                              checked={!!parseCheck(cell?.v)}
-                              aria-label={`Referral, row ${r}`}
-                              onMouseDown={(e) => e.stopPropagation()}
-                              onChange={(e) => commit(r, c, e.target.checked ? "TRUE" : "FALSE")}
-                            />
-                          </span>
-                        ) : (
-                          cell?.v
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
+                <GridRow
+                  key={r}
+                  r={r}
+                  i={i}
+                  cols={cols}
+                  snap={snap}
+                  sp={sp}
+                  spans={spans}
+                  covered={covered}
+                  hiddenCols={hiddenCols}
+                  title={contact ? `${contact.name} · ${contact.status}` : undefined}
+                  linked={!!who?.linked}
+                  draftName={who?.draft ? who.draft.name || "this row" : undefined}
+                  from={rowSelected ? range.c1 : 0}
+                  to={rowSelected ? range.c2 : 0}
+                  focusCol={sel?.fr === i ? sel.fc : 0}
+                  editCol={editCol}
+                  initial={editCol ? editing?.initial : undefined}
+                  list={editCol ? suggestionsFor(r, editCol) : undefined}
+                  checkCol={checkCol(r)}
+                  act={act}
+                />
               );
             })}
           </tbody>
@@ -879,6 +798,204 @@ export function SheetGrid({
     </Card>
   );
 }
+
+interface GridActions {
+  selectRow: (i: number, extend: boolean) => void;
+  selectCell: (i: number, c: number, extend: boolean) => void;
+  /** Right-click: on a cell (`c`) or the row number. */
+  menuAt: (x: number, y: number, row: number, i: number, c?: number) => void;
+  make: (r: number) => void;
+  startDrag: () => void;
+  dragTo: (i: number, c: number) => void;
+  edit: (r: number, c: number) => void;
+  commit: (r: number, c: number, value: string) => void;
+  followLink: (link: string, label: string) => void;
+  doneEditing: (r: number, c: number, value: string) => void;
+  leaveEditing: (key: string, shift: boolean, i: number, c: number) => void;
+}
+
+const colWidth = (fmt: SheetSnapshot["format"], c: number) => fmt?.colWidths[c] ?? (c === 1 ? 40 : DEFAULT_COL);
+const styleAt = (fmt: SheetSnapshot["format"], r: number, c: number) => {
+  const i = fmt?.cellStyle[`${r}:${c}`];
+  return i === undefined ? undefined : fmt!.styles[i];
+};
+
+interface RowProps {
+  r: number;
+  /** Its position in the grid (what the selection counts in). */
+  i: number;
+  cols: number;
+  snap?: SheetSnapshot;
+  /** The tab's unsaved cells; only this row's are compared. */
+  sp: Patches[string];
+  spans: Map<string, { rowSpan: number; colSpan: number }>;
+  covered: Set<string>;
+  hiddenCols: Set<number>;
+  title?: string;
+  linked: boolean;
+  draftName?: string;
+  /** Selected columns on this row (0 = not selected), the active cell, the cell being typed in. */
+  from: number;
+  to: number;
+  focusCol: number;
+  editCol: number;
+  initial?: string;
+  list?: string;
+  checkCol: number;
+  act: React.RefObject<GridActions>;
+}
+
+const sameRow = (a: RowProps, b: RowProps) => {
+  for (const k of Object.keys(b) as (keyof RowProps)[]) if (k !== "sp" && a[k] !== b[k]) return false;
+  if (a.sp === b.sp) return true;
+  for (let c = 1; c <= b.cols; c++) {
+    const [x, y] = [a.sp[`${b.r}:${c}`], b.sp[`${b.r}:${c}`]];
+    if (x !== y && (x?.v !== y?.v || x?.link !== y?.link || !x !== !y)) return false;
+  }
+  return true;
+};
+
+/**
+ * One row, drawn again only when something on it changed (owner, 2026-12-22: an arrow key or an edit used to redraw
+ * every row of the tab).
+ */
+const GridRow = memo(function GridRow({ r, i, cols, snap, sp, spans, covered, hiddenCols, title, linked, draftName, from, to, focusCol, editCol, initial, list, checkCol, act }: RowProps) {
+  const fmt = snap?.format;
+  const rowSelected = from > 0;
+  return (
+    <tr title={title} style={fmt?.rowHeights[r] ? { height: Math.max(fmt.rowHeights[r], 18) } : undefined}>
+      <th
+        className={cn("group cursor-pointer", linked && "font-semibold text-navy", rowSelected && "bg-track!")}
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          act.current.selectRow(i, e.shiftKey);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          act.current.menuAt(e.clientX, e.clientY, r, i);
+        }}
+      >
+        {draftName ? (
+          <button
+            className="flex w-full items-center justify-center rounded text-muted hover:bg-navy hover:text-white"
+            title={`Make ${draftName} a contact`}
+            aria-label={`Make row ${r} a contact`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => act.current.make(r)}
+          >
+            <span className="group-hover:hidden">{r}</span>
+            <Plus className="hidden size-3.5 group-hover:block" />
+          </button>
+        ) : (
+          r
+        )}
+      </th>
+      {Array.from({ length: cols }, (_, ci) => {
+        const c = ci + 1;
+        const key = `${r}:${c}`;
+        if (hiddenCols.has(c) || covered.has(key)) return null;
+        const patched = sp[key];
+        const cell = patched ?? snap?.cells[key];
+        const isEmail = patched && /@/.test(patched.v);
+        const focused = focusCol === c;
+        const selected = c >= from && c <= to && from > 0;
+        const span = spans.get(key);
+        const css = cellCss(styleAt(fmt, r, c), span ? undefined : colWidth(fmt, c));
+        // Unsaved changes keep their highlight on top of the sheet's own colors.
+        if (patched) {
+          css.background = isEmail ? "var(--green-soft)" : "var(--brass-soft)";
+          css.color = isEmail ? "var(--green)" : undefined;
+        }
+        if (editCol === c) {
+          return (
+            <td key={c} className="p-0!" rowSpan={span?.rowSpan} colSpan={span?.colSpan} style={{ width: css.width, minWidth: css.minWidth }}>
+              <input
+                autoFocus
+                list={list}
+                defaultValue={initial ?? cell?.v ?? ""}
+                onFocus={(e) => {
+                  const n = e.target.value.length;
+                  e.target.setSelectionRange(n, n);
+                }}
+                className="h-[25px] w-full min-w-[160px] border-2 border-navy px-1.5 outline-none"
+                onBlur={(e) => act.current.doneEditing(r, c, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" && e.key !== "Tab" && e.key !== "Escape") return;
+                  e.preventDefault();
+                  act.current.leaveEditing(e.key, e.shiftKey, i, c);
+                  (e.target as HTMLInputElement).blur();
+                }}
+              />
+            </td>
+          );
+        }
+        return (
+          <td
+            key={c}
+            data-pos={`${i}:${c}`}
+            onMouseDown={(e) => {
+              if (e.button !== 0) return;
+              // Keep the grid as the paste target. Letting the browser handle the default
+              // mouse action can move focus/selection away from the clicked cell first.
+              e.preventDefault();
+              act.current.startDrag();
+              act.current.selectCell(i, c, e.shiftKey);
+            }}
+            onMouseEnter={() => act.current.dragTo(i, c)}
+            rowSpan={span?.rowSpan}
+            colSpan={span?.colSpan}
+            style={css}
+            onDoubleClick={() => act.current.edit(r, c)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              act.current.menuAt(e.clientX, e.clientY, r, i, c);
+            }}
+            title={cell?.v}
+            className={cn(
+              "cursor-cell",
+              !fmt && r === 1 && "font-semibold",
+              selected && !focused && "bg-blue-soft/70!",
+              focused && "outline-2 -outline-offset-2 outline-navy",
+            )}
+          >
+            {cell?.link && /^https?:/.test(cell.link) ? (
+              <a href={cell.link} target="_blank" rel="noreferrer" className={cn("hover:underline", !styleAt(fmt, r, c)?.fg && "text-blue")} onMouseDown={(e) => e.stopPropagation()}>
+                {cell.v || cell.link}
+              </a>
+            ) : cell?.link?.startsWith("#") ? (
+              <a
+                href={cell.link}
+                title={`Go to ${parseSheetLink(cell.link)?.sheet ?? "cell"}`}
+                className={cn("cursor-pointer hover:underline", !styleAt(fmt, r, c)?.fg && "text-blue")}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.preventDefault();
+                  act.current.followLink(cell.link!, cell.v);
+                }}
+              >
+                {cell.v || cell.link.slice(1)}
+              </a>
+            ) : c === checkCol && parseCheck(cell?.v) !== undefined ? (
+              <span className="flex justify-center">
+                <input
+                  type="checkbox"
+                  className="size-3.5 cursor-pointer accent-brass-strong"
+                  checked={!!parseCheck(cell?.v)}
+                  aria-label={`Referral, row ${r}`}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onChange={(e) => act.current.commit(r, c, e.target.checked ? "TRUE" : "FALSE")}
+                />
+              </span>
+            ) : (
+              cell?.v
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}, sameRow);
 
 function ToolButton({ label, icon, onClick, disabled }: { label: string; icon: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (

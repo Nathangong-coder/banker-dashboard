@@ -3,6 +3,7 @@
 import { getDashboard } from "./settings.js";
 import { captureLinkedIn, captureLinkedInJob, captureUrl, isLinkedIn, isLinkedInJob, isProfile, jobCaptureUrl } from "./sites/linkedin.js";
 import { sitePattern } from "./sites/apply.js";
+import { stopwatch } from "./sites/stopwatch.js";
 import { captureHandshakeJob } from "./sites/handshake.js";
 
 /** A Handshake job page (app.joinhandshake.com/jobs/<id>, or a search with a job open). */
@@ -327,6 +328,14 @@ async function main() {
   });
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const dashboard = await getDashboard();
+  // The stopwatch: times whichever tool fills this page (Coverage, Simplify, Claude in Chrome, you).
+  const timing = document.getElementById("stopwatch");
+  timing.hidden = !tab?.id || !/^https?:\/\//.test(tab.url ?? "") || isLinkedIn(tab.url);
+  timing.addEventListener("click", async (e) => {
+    e.preventDefault();
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: stopwatch });
+    window.close();
+  });
   if (tab?.id && isLinkedIn(tab.url)) await linkedInView(tab);
   else if (tab?.id && isHandshakeJob(tab.url)) await handshakeView(tab);
   else if (tab?.id && /^https?:\/\//.test(tab.url ?? "") && !tab.url.startsWith(dashboard)) await applyView(tab);

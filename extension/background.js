@@ -29,6 +29,8 @@ import {
   isMultiPageSite,
   loginState,
   pageState,
+  reactList,
+  reactReady,
   scanForm,
   signIn,
   sitePattern,
@@ -38,6 +40,7 @@ import {
 } from "./sites/apply.js";
 import { captureLinkedInJob, isLinkedInWall, linkedinJobsUrl, readLinkedInJobs, readLinkedInPeople, readLinkedInProfile } from "./sites/linkedin.js";
 import { runFill, runTask, gateOf, paced } from "./agent/agent.js";
+import { careful } from "./pace.js";
 // Tracking never opens a tab: with no Coverage tab open its calls fail fast and wait in the outbox.
 const askQuiet = (type, payload) => askDashboard(type, payload, { create: false });
 import { GMAIL_ORIGIN, TRACKING_TYPES, flushOutbox, fromGmail, syncPixelKey, watchGmailScript } from "./tracking.js";
@@ -139,7 +142,8 @@ async function fillPage(tabId, confirmed, opts = {}) {
   if (tab.url.startsWith(dashboard)) throw new Error("That's your Coverage tab. Open the job application, then click Autofill there.");
 
   progress(tabId, "Reading the form…");
-  const { frameId, scan, frames } = await scanBest(tabId);
+  // The caller just read this page (Fill selected checks what's on it first): not read twice.
+  const { frameId, scan, frames } = opts.scanned ?? (await scanBest(tabId));
   if (!scan?.fields?.length) {
     // The form is embedded from another site: allow that site (if it's an application system) and try again.
     const frame = frames.find((f) => sitePattern(f)) ?? frames[0];
@@ -153,7 +157,7 @@ async function fillPage(tabId, confirmed, opts = {}) {
 
   const auto = await autoMode();
   progress(tabId, `Found ${scan.fields.length} fields. Asking Coverage what goes in them…`);
-  const plan = await askDashboard("plan", {
+  const ask = {
     url: scan.url,
     title: scan.title,
     pageText: scan.text,
@@ -162,7 +166,13 @@ async function fillPage(tabId, confirmed, opts = {}) {
     // Auto mode: the plan ticks the consent / privacy boxes too.
     auto,
     ...(opts.jobId ? { jobId: opts.jobId, batch: true } : {}),
-  });
+  };
+  // Resume first (below): only your saved info is asked for then, no AI, since the page is read again right after.
+  const uploads = !opts.resumeDone && isMultiPageSite(scan.url) && scan.fields.some((f) => f.kind === "file" && !f.filled);
+  let plan = uploads ? await askDashboard("plan", { ...ask, stages: true, rulesOnly: true }) : null;
+  const resumeFirst = !!plan?.items?.some((i) => i.fileData) && plan.items.length > 1;
+  // In stages: what your saved info answers comes back at once and is typed while the AI writes the rest (planMore).
+  if (!resumeFirst) plan = await askDashboard("plan", { ...ask, stages: true });
 
   // Still the same page? (A redirect while the AI was writing would put the answers somewhere else.)
   const now = await chrome.tabs.get(tabId);
@@ -172,32 +182,50 @@ async function fillPage(tabId, confirmed, opts = {}) {
   let items = checkPlan(plan, scan.fields);
   // Resume first (owner, 2026-10-26): on sites that read the resume into the form (Workday's experience / education),
   // upload it, give the site a moment to parse it, then look at the page again and fill the rest from there.
-  const fileItems = items.filter((i) => i.fileData);
-  if (fileItems.length && fileItems.length < items.length && !opts.resumeDone && isMultiPageSite(scan.url)) {
+  const fill = async (list, review) => (await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: fillForm, args: [list, { watch: !!opts.watch, ...review }] }))[0]?.result;
+  if (resumeFirst) {
     progress(tabId, "Uploading your resume first (the site fills your experience from it)…");
-    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: fillForm, args: [fileItems, { skipped: [], watch: !!opts.watch }] });
-    // Give the site time to read the resume: at least 3 s, then until it stops showing a spinner (at most 12 s).
-    await sleep(3000);
-    for (let i = 0; i < 18; i++) {
-      const [{ result: st }] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageState }).catch(() => [{ result: null }]);
-      if (st && !st.busy) break;
-      await sleep(500);
-    }
-    return fillPage(tabId, true, { ...opts, resumeDone: true });
+    await fill(items.filter((i) => i.fileData), { skipped: [] });
+    // Give the site time to read the resume: until it stops showing a spinner and changing (at most 12 s).
+    await settled(tabId, { frameId, min: 1200, quiet: 500, max: 12_000 });
+    return fillPage(tabId, true, { ...opts, scanned: undefined, resumeDone: true });
   }
-  const skipped = (plan.skipped ?? []).slice(0, 40).map((s) => ({ id: s.id, label: String(s.label ?? "").slice(0, 200), why: String(s.why ?? "").slice(0, 300) }));
-  const [{ result: filled }] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: fillForm, args: [items, { skipped, watch: !!opts.watch }] });
+  const shape = (list) => (Array.isArray(list) ? list : []).slice(0, 40).map((s) => ({ id: s.id, label: String(s.label ?? "").slice(0, 200), why: String(s.why ?? "").slice(0, 300) }));
+  let skipped = shape(plan.skipped);
+  let aiError = plan.ai?.error;
+  const first = await fill(items, { skipped, pending: !!plan.more });
+  let filled = first?.filled ?? 0;
+  const failed = [...(first?.failed ?? [])];
+  let stopped = !!first?.stopped;
+  // The AI's part, typed as each piece is ready (option picks in about a second, written answers after).
+  let more = typeof plan.more === "string" ? plan.more : null;
+  while (more && !stopped) {
+    progress(tabId, "Your saved info is in. Writing the open questions…");
+    const next = await askDashboard("planMore", { token: more });
+    const at = await chrome.tabs.get(tabId);
+    if (frameId === 0 && new URL(at.url).origin !== new URL(scan.url).origin) throw new Error("The page changed while answers were being written. Click Autofill again.");
+    const extra = checkPlan(next, scan.fields).filter((x) => !items.some((i) => i.id === x.id));
+    skipped = [...skipped.filter((x) => !extra.some((e) => e.id === x.id)), ...shape(next.skipped)].slice(0, 40);
+    aiError = next.ai?.error ?? aiError;
+    more = typeof next.more === "string" ? next.more : null;
+    if (!extra.length && more) continue;
+    items = [...items, ...extra];
+    const r = await fill(extra, { skipped, before: filled, pending: !!more });
+    filled += r?.filled ?? 0;
+    failed.push(...(r?.failed ?? []));
+    stopped = !!r?.stopped;
+  }
   const required = new Set(scan.fields.filter((f) => f.required).map((f) => f.id));
-  const failedRequired = (filled?.failed ?? []).filter((x) => scan.fields.some((f) => f.label === x.label && f.required));
+  const failedRequired = failed.filter((x) => scan.fields.some((f) => f.label === x.label && f.required));
   return {
     job: plan.job ?? null,
-    filled: filled?.filled ?? 0,
-    failed: filled?.failed ?? [],
+    filled,
+    failed,
     skipped,
-    stopped: !!filled?.stopped,
+    stopped,
     // Required questions still empty after this page (a multi-page run stops here so you can answer them).
     needsYou: [...skipped.filter((s) => required.has(s.id)).map((s) => s.label), ...failedRequired.map((x) => x.label)],
-    aiError: plan.ai?.error,
+    aiError,
     ai: items.filter((i) => i.source === "ai").length,
     frameId,
     url: scan.url,
@@ -229,21 +257,23 @@ async function reachForm(tabId) {
       const cred = await loginFor(tab.url);
       if (cred.username && ls.kind === "signup" && ls.signInSwitch && tries < 2) {
         await inTab(tabId, switchToSignIn);
+        await pastLogin(tabId, "signup", 3000);
       } else if (cred.username && ls.kind === "signin" && tries < 2) {
         progress(tabId, "Signing in with your saved login…");
         await inTab(tabId, signIn, [cred.username, cred.password, new URL(tab.url).origin]);
+        await pastLogin(tabId, "signin");
       } else if (!cred.username && ls.kind === "signin" && !created) {
         if (!(await inTab(tabId, switchToCreateAccount))?.clicked) return "Sign in in this tab, then press Autofill again.";
         progress(tabId, "No account here yet: opening Create Account…");
+        await pastLogin(tabId, "signin", 4000);
       } else if (!cred.username && ls.kind === "signup" && !created) {
         created = true;
         const made = await makeAccount(tabId, tab.url, { id: "" });
         if (!made.clicked) return made.why;
         progress(tabId, "Created an account (password saved in your saved logins)…");
+        await pastLogin(tabId, "signup");
       } else return "Sign in in this tab, then press Autofill again.";
       tries++;
-      await sleep(3500);
-      await loaded(tabId);
       continue;
     }
     if (ls?.kind === "verify") return "Verify your email (the link in your inbox), sign in, then press Autofill again.";
@@ -259,11 +289,11 @@ async function reachForm(tabId) {
 
 /** Press the job page's Apply (rules: Workday, Lever, any "Apply now" button or link). The label, or null. */
 async function openApplication(tabId) {
+  const before = await inTab(tabId, pageState).catch(() => null);
   const s = await inTab(tabId, startApplication).catch(() => null);
   if (!s?.clicked && !s?.href) return null;
   if (s.href) await chrome.tabs.update(tabId, { url: s.href });
-  await sleep(3500);
-  await loaded(tabId);
+  await settled(tabId, { from: before?.sig, max: 6000 });
   return s.label;
 }
 
@@ -289,17 +319,9 @@ async function autofill(tabId, confirmed) {
 }
 
 async function waitForNextPage(tabId, frameId, before) {
-  for (let i = 0; i < 40; i++) {
-    await sleep(500);
-    const [{ result: st }] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageState }).catch(() => [{ result: null }]);
-    if (!st) continue;
-    if (st.errors.length && st.sig === before.sig) return { st, error: st.errors.join(" · ") };
-    if (st.sig !== before.sig && !st.busy) {
-      await sleep(600); // let the new page's fields render
-      return { st };
-    }
-  }
-  return { error: "The next page didn't load. Check the form and click Autofill again." };
+  const st = await settled(tabId, { from: before.sig, frameId, errors: before.errors, max: 20_000 });
+  if (st.error) return { st, error: st.error };
+  return st.timeout ? { error: "The next page didn't load. Check the form and click Autofill again." } : { st };
 }
 
 /**
@@ -318,6 +340,7 @@ async function continuePages(tabId, opts = {}) {
     if (last.needsYou?.length) return { ...last, stop: `This page needs you: ${last.needsYou.slice(0, 3).join(", ")}${last.needsYou.length > 3 ? "…" : ""}` };
     if (last.ai && !opts.batch) return { ...last, stop: "This page has AI-drafted answers: read them, then click Continue again." };
     const [{ result: before }] = await chrome.scripting.executeScript({ target: { tabId, frameIds }, func: pageState });
+    if (!before) throw new Error("The page changed. Click Autofill again.");
     if (before.review) return { ...last, review: true, stop: "Reached the review page. Check everything and submit it yourself." };
     progress(tabId, "Going to the next page…");
     const [{ result: click }] = await chrome.scripting.executeScript({ target: { tabId, frameIds }, func: clickNext });
@@ -329,7 +352,7 @@ async function continuePages(tabId, opts = {}) {
       return { ...last, review: true, stop: "Reached the review page. Check everything and submit it yourself." };
     }
     progress(tabId, `Page ${step + 2}: filling…`);
-    last = await remember(tabId, await fillPage(tabId, true, opts));
+    last = await remember(tabId, await fillPage(tabId, true, { ...opts, scanned: undefined }));
   }
   return { ...last, stop: "Stopped after 10 pages. Check where it is and continue yourself." };
 }
@@ -348,12 +371,61 @@ async function hasAccess(url) {
   }
 }
 
+/**
+ * Wait until a page is ready to work on: loaded, taken over by its own scripts, something to fill or press on it, and
+ * no longer changing. This replaced fixed waits (2.5 s after opening, 3.5 s after Apply, 5 s after an account…): a quick
+ * page costs a fraction of a second and a slow one gets longer than it used to. `from` = the page before a click
+ * (pageState's sig): waits for a different one. Returns the page's state; `timeout` when `max` ran out first.
+ */
+async function settled(tabId, { from, frameId = 0, min = 0, quiet = 240, max = 8000, errors } = {}) {
+  const t0 = Date.now();
+  let last = "";
+  let since = 0;
+  let st = null;
+  for (;;) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) throw new Error("The tab was closed.");
+    const age = Date.now() - t0;
+    const cur = tab.status === "complete" || age > 6000 ? await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: pageState }).then(([r]) => r?.result, () => null) : null;
+    if (cur) {
+      st = cur;
+      // An error message that wasn't there before the click (or is still there a moment after it).
+      if (errors && cur.errors.length && cur.sig === from && (cur.errors.join() !== errors.join() || age > 900)) return { ...cur, error: cur.errors.join(" · ") };
+      const key = `${tab.url}|${cur.sig}|${cur.size}`;
+      if (key !== last) {
+        last = key;
+        since = Date.now();
+      }
+      const moved = from === undefined || cur.sig !== from;
+      // Nothing to fill or press yet (an app still starting up): up to the 2.5 s every page used to get.
+      if (moved && !cur.busy && age >= min && Date.now() - since >= quiet && (cur.enough || age >= 2500)) {
+        const ready = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func: reactReady, world: "MAIN" }).then(([r]) => r?.result !== false, () => true);
+        if (ready || age >= 5000) return cur;
+      }
+    }
+    if (Date.now() - t0 > max) return { ...(st ?? {}), timeout: true };
+    await sleep(70);
+  }
+}
+
+/** After pressing Sign in / Create Account: until the page is no longer that form, then until it settles. */
+async function pastLogin(tabId, kind, max = 8000) {
+  const end = Date.now() + max;
+  while (Date.now() < end) {
+    await sleep(200);
+    const ls = await inTab(tabId, loginState).catch(() => null);
+    if (ls && ls.kind !== kind) break;
+  }
+  await loaded(tabId);
+  await settled(tabId, { max: 6000 });
+}
+
 async function loaded(tabId) {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 300; i++) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
     if (!t) throw new Error("The tab was closed.");
     if (t.status === "complete") return t;
-    await sleep(500);
+    await sleep(100);
   }
   return chrome.tabs.get(tabId);
 }
@@ -366,12 +438,14 @@ async function loaded(tabId) {
  * attached. The store build has no "debugger" permission, so there the page scripts fall back to dispatched events. */
 
 const attached = new Set();
+const attaching = new Map();
 const canDebug = () => typeof chrome.debugger?.attach === "function";
 
 async function cdp(tabId, method, params) {
   if (!attached.has(tabId)) {
-    await chrome.debugger.attach({ tabId }, "1.3");
-    attached.add(tabId);
+    // One attach per tab, even when two calls ask at once (the cursor and the click it goes with).
+    if (!attaching.has(tabId)) attaching.set(tabId, chrome.debugger.attach({ tabId }, "1.3").then(() => attached.add(tabId)).finally(() => attaching.delete(tabId)));
+    await attaching.get(tabId);
   }
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
@@ -388,38 +462,45 @@ chrome.tabs.onRemoved.addListener((tabId) => attached.delete(tabId));
  * is invisible, so before each real click an arrow glides from its last spot to the target and pulses, then the click
  * lands there. Drawn in the page (pointer-events: none, so it never takes the click), gone 6 s after the last action.
  */
-const CURSOR_JS = (x, y) => `(() => {
+const CURSOR_JS = (x, y, ms) => `(() => {
   const id = "__coverage_cursor";
   let c = document.getElementById(id);
   if (!c) {
     c = document.createElement("div");
     c.id = id;
     c.setAttribute("aria-hidden", "true");
-    c.style.cssText = "position:fixed;left:0;top:0;width:24px;height:24px;pointer-events:none;z-index:2147483647;transition:transform 380ms cubic-bezier(.2,.8,.2,1);transform:translate(" + (innerWidth / 2) + "px," + (innerHeight / 2) + "px)";
+    c.style.cssText = "position:fixed;left:0;top:0;width:24px;height:24px;pointer-events:none;z-index:2147483647;transform:translate(" + (innerWidth / 2) + "px," + (innerHeight / 2) + "px)";
     c.innerHTML = '<span style="position:absolute;left:-12px;top:-12px;width:24px;height:24px;border-radius:50%;border:2px solid #1f7a5c;opacity:0;transform:scale(.3);transition:opacity 220ms,transform 220ms"></span><svg width="24" height="24" viewBox="0 0 24 24" style="position:absolute;left:-3px;top:-2px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))"><path d="M4 2.5l6.8 18.2 2.5-7.3 7.4-2.6z" fill="#0e1a2b" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
     document.documentElement.appendChild(c);
     void c.offsetWidth;
   }
+  c.style.transition = "transform ${ms}ms cubic-bezier(.2,.8,.2,1)";
   c.style.transform = "translate(${x}px,${y}px)";
   const ring = c.firstElementChild;
   clearTimeout(window.__covCursorPulse);
   window.__covCursorPulse = setTimeout(() => {
     ring.style.opacity = "1"; ring.style.transform = "scale(1)";
     setTimeout(() => { ring.style.opacity = "0"; ring.style.transform = "scale(.3)"; }, 260);
-  }, 360);
+  }, ${Math.max(ms - 20, 0)});
   clearTimeout(window.__covCursorBye);
   window.__covCursorBye = setTimeout(() => c.remove(), 6000);
   return true;
 })()`;
 async function showCursor(tabId, x, y) {
-  await cdp(tabId, "Runtime.evaluate", { expression: CURSOR_JS(Math.round(x), Math.round(y)) }).catch(() => {});
+  // At the "Careful" speed (Options) the click waits for the cursor to get there; otherwise it's drawn alongside, and
+  // costs nothing (it was 430 ms before every click: about 20 s of a Greenhouse form).
+  const slow = await careful();
+  const draw = cdp(tabId, "Runtime.evaluate", { expression: CURSOR_JS(Math.round(x), Math.round(y), slow ? 380 : 90) }).catch(() => {});
+  if (!slow) return;
+  await draw;
   await sleep(430);
 }
 
 async function trustedClick(tabId, x, y) {
   await showCursor(tabId, x, y);
   const at = { x: Math.round(x), y: Math.round(y) };
-  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  // Not waited for: Chrome answers a move at the page's next frame, slow in a window behind yours. Order is kept.
+  void cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at }).catch(() => {});
   await cdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", buttons: 1, clickCount: 1 });
   await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", buttons: 0, clickCount: 1 });
 }
@@ -560,7 +641,7 @@ async function drive(tabId, job) {
       if (ls.kind === "signup" && cred.username && ls.signInSwitch && signInTries < 2) {
         await inTab(tabId, switchToSignIn);
         signInTries++;
-        await sleep(2000);
+        await pastLogin(tabId, "signup", 3000);
         continue;
       }
       // A sign-in page and no saved login for this site: open its "Create Account" (Workday shows sign-in first).
@@ -569,7 +650,7 @@ async function drive(tabId, job) {
         if (sw?.clicked) {
           signInTries++;
           progress(tabId, "No account here yet: opening Create Account…");
-          await sleep(2500);
+          await pastLogin(tabId, "signin", 4000);
           continue;
         }
       }
@@ -579,8 +660,7 @@ async function drive(tabId, job) {
         created = true;
         if (made.clicked) {
           progress(tabId, "Created an account (password saved in your vault)…");
-          await sleep(5000);
-          await loaded(tabId);
+          await pastLogin(tabId, "signup");
           continue;
         }
         return wait("account", made.why);
@@ -591,8 +671,7 @@ async function drive(tabId, job) {
         const r = await inTab(tabId, signIn, [cred.username, cred.password, new URL(tab.url).origin]);
         signInTries++;
         if (r?.clicked) {
-          await sleep(4000);
-          await loaded(tabId);
+          await pastLogin(tabId, "signin");
           continue;
         }
       }
@@ -614,19 +693,18 @@ async function drive(tabId, job) {
         if (typeof link === "string" && /^https:\/\//.test(link)) {
           progress(tabId, "Opening the verification link…");
           await chrome.tabs.update(tabId, { url: link });
-          await sleep(5000);
-          await loaded(tabId);
+          await settled(tabId, { min: 1500, quiet: 800, max: 10_000 });
           // Back to the job (verification pages land on the site's home or sign-in page).
           await chrome.tabs.update(tabId, { url: job.url });
-          await sleep(3000);
-          await loaded(tabId);
+          await settled(tabId, { min: 500 });
           continue;
         }
       }
       return wait("account", "Verify your email (check your inbox), then sign in in that tab. Coverage carries on once you're in.");
     }
 
-    const { scan } = await scanBest(tabId);
+    const scanned = await scanBest(tabId);
+    const { scan } = scanned;
     if ((scan?.fields?.length ?? 0) < 3 && !started) {
       // Still the job description: open the application (Workday Apply → Apply Manually, Lever's apply link).
       started = true;
@@ -644,7 +722,7 @@ async function drive(tabId, job) {
       return report(job.id, "error", "No application form on that page. Open it there and use the Coverage icon (or pick an agent model in the agent test bench to let the AI do it).");
     }
 
-    let r = await remember(tabId, await fillPage(tabId, true, { jobId: job.id, watch: job.watch }));
+    let r = await remember(tabId, await fillPage(tabId, true, { jobId: job.id, watch: job.watch, scanned }));
     if (r.multi && !r.stopped) r = await continuePages(tabId, { jobId: job.id, watch: job.watch, batch: true });
     if (r.stopped) {
       await chrome.storage.session.remove(key);
@@ -686,7 +764,7 @@ async function fillOne(job, active) {
   await chrome.storage.session.set({ [batchKey(tab.id)]: { ...job, stage: "filling" } });
   await report(job.id, "filling", "Opening the application…");
   await loaded(tab.id);
-  await sleep(2500); // single-page apps render after "complete"
+  await settled(tab.id); // single-page apps render after "complete"
   await inTab(tab.id, () => delete document.documentElement.dataset.coverageStop).catch(() => {});
   return drive(tab.id, job)
     .catch((e) => report(job.id, "error", e instanceof Error ? e.message : String(e)))
@@ -726,7 +804,7 @@ function fillJobs({ jobs, watch }) {
     const width = watch ? 1 : await fillWidth();
     for (const [i, job] of queue.entries()) if (i >= width) await report(job.id, "queued", `Waiting: #${i - width + 1} in line (${width} fill at a time).`);
     const workers = Array.from({ length: width }, async (_, w) => {
-      await sleep(w * 4000); // staggered starts
+      await sleep(w * 400); // staggered starts
       while (queue.length) {
         const job = queue.shift();
         await fillOne(job, watch);
@@ -745,7 +823,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
   const key = batchKey(tabId);
   const job = (await chrome.storage.session.get(key))[key];
   if (!job || job.stage !== "waiting") return;
-  await sleep(2500);
+  await settled(tabId);
   const ls = await inTab(tabId, loginState).catch(() => null);
   if (!ls || ls.kind !== "none") return;
   await report(job.id, "filling", "You're in. Carrying on…");
@@ -1383,8 +1461,9 @@ async function scheduleInGmail(items, opts = {}) {
   if (typeof scheduleDraftInPage !== "function") throw new Error("This copy of the extension can't schedule in Gmail (store build).");
   // Gmail in a window of its own, opened behind yours and closed when done (owner, 2026-12-01: "I don't want it to
   // change my browser, just create a new tab and have it do it itself"). It used to take over your Gmail tab.
-  const yours = await chrome.windows.getLastFocused().catch(() => null);
-  await closeLeftoverGmailWindow();
+  const ready = await takeWarmGmail();
+  const yours = ready?.yours ?? (await chrome.windows.getLastFocused().catch(() => null));
+  if (!ready) await closeLeftoverGmailWindow();
   // Gmail search "in:drafts to:<them>": the page script then clicks the row of this draft's thread. Checked on live
   // Gmail 2026-12-01: #drafts?compose=<message id> now opens a blank New Message, and #drafts/<thread id> opens a
   // new-email draft but not a reply in its thread.
@@ -1392,7 +1471,8 @@ async function scheduleInGmail(items, opts = {}) {
   // Opened straight at the first email's search (owner, 2026-12-15, "see how long it takes to send an email": it
   // opened #drafts, then #drafts again, then the search, with 1.2 s + 2.5 s fixed waits; the page script already
   // waits for the row to show up).
-  const win = await chrome.windows.create({ url: items[0] ? searchFor(items[0]) : `${GMAIL_ORIGIN}/mail/u/0/#drafts`, focused: false, state: "normal", width: 1280, height: 900 });
+  // Or already opened when you pressed Schedule (warmGmail), while the dashboard was still checking the drafts.
+  const win = ready?.win ?? (await openGmailWindow(searchFor(items[0])));
   // Remembered so a run Chrome cut short (the worker stopped mid-run) doesn't leave the window open: the next time
   // the worker wakes it closes it (owner, 2026-12-02: "auto-close the browser once you're done; it still lingers").
   gmailRunActive = true;
@@ -1406,7 +1486,9 @@ async function scheduleInGmail(items, opts = {}) {
   await chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {});
   let focusedIt = false;
   const results = [];
+  let previous = null;
   try {
+    if (ready) await chrome.tabs.update(tabId, { url: searchFor(items[0]) });
     // Attached while Gmail loads (was after, plus 1.2 s): the debugging bar is up before Gmail lays the page out.
     if (canDebug()) await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
     await loadedWithin(tabId, 30_000);
@@ -1424,8 +1506,7 @@ async function scheduleInGmail(items, opts = {}) {
       focusedIt = true;
       await sleep(800);
     }
-    for (const [i, it] of items.entries()) {
-      const last = i === items.length - 1;
+    for (const it of items) {
       const d = new Date(it.at);
       if (d.getTime() < Date.now() + 2 * 60_000) {
         results.push({ id: it.id, ok: false, error: "its time has passed (pick a new one)" });
@@ -1441,12 +1522,17 @@ async function scheduleInGmail(items, opts = {}) {
       };
       // The first email's search is where the window opened. Later ones go through #drafts so the hash always changes
       // (two emails to one person), then a short pause so the last search's rows are gone.
-      if (i > 0) {
-        await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#drafts` });
-        await sleep(400);
+      if (previous) {
+        // The last search's rows are marked, so the page script never takes one for this email's (it finds the row by
+        // its thread; these waits were 1.2 s per email).
+        await chrome.scripting.executeScript({ target: { tabId }, func: () => document.querySelectorAll("tr.zA").forEach((r) => r.setAttribute("data-coverage-old", "")) }).catch(() => {});
+        if (searchFor(it) === searchFor(previous)) {
+          await chrome.tabs.update(tabId, { url: `${GMAIL_ORIGIN}/mail/u/0/#drafts` });
+          await sleep(400);
+        }
         await chrome.tabs.update(tabId, { url: searchFor(it) });
-        await sleep(800);
       }
+      previous = it;
       // At most 90 s per email: a Gmail page that never answers used to hold the run open forever, so the window
       // was never closed.
       const [{ result }] = opts.onlyAgent && agent
@@ -1466,8 +1552,8 @@ async function scheduleInGmail(items, opts = {}) {
         continue;
       }
       results.push({ id: it.id, ok: !!result?.ok, by: "script", error: result?.ok ? undefined : String(result?.error ?? "no answer").slice(0, 200) });
-      // Gmail settles its "Send scheduled" bar before the next draft; nothing to wait for after the last one.
-      if (!last) await sleep(2000);
+      // A failed one can leave a menu or the picker open: Escape twice, so the next email starts clean.
+      if (!result?.ok && canDebug()) for (let k = 0; k < 2; k++) await trustedKey(tabId, "Escape").catch(() => {});
     }
   } finally {
     // Close first: a detach that hangs must not keep the window open.
@@ -1480,10 +1566,49 @@ async function scheduleInGmail(items, opts = {}) {
   return { results };
 }
 
+/** Gmail in a window of its own, behind yours. */
+const openGmailWindow = (url) => chrome.windows.create({ url, focused: false, state: "normal", width: 1280, height: 900 });
+
+/**
+ * Starting Gmail is the longest wait of scheduling one email, so the dashboard asks for it the moment you press
+ * Schedule, and it loads while the drafts are checked. Not used within 25 s (or called off) = closed again.
+ */
+let warm = null;
+async function warmGmail(off) {
+  if (off) {
+    const w = await takeWarmGmail();
+    if (w) await chrome.windows.remove(w.win.id).catch(() => {});
+    await chrome.storage.session.remove("gmailWin").catch(() => {});
+    return { warm: false };
+  }
+  if (warm || gmailRunActive || typeof scheduleDraftInPage !== "function") return { warm: !!warm };
+  const { gmailSchedule } = await chrome.storage.local.get("gmailSchedule");
+  if (gmailSchedule !== true || !(await chrome.permissions.contains({ origins: [`${GMAIL_ORIGIN}/*`] }).catch(() => false))) return { warm: false };
+  if (warm || gmailRunActive) return { warm: !!warm };
+  warm = (async () => {
+    const yours = await chrome.windows.getLastFocused().catch(() => null);
+    const win = await openGmailWindow(`${GMAIL_ORIGIN}/mail/u/0/#drafts`);
+    await chrome.storage.session.set({ gmailWin: win.id }).catch(() => {});
+    return { win, yours, timer: setTimeout(() => warmGmail(true).catch(() => {}), 25_000) };
+  })();
+  warm.catch(() => (warm = null));
+  await warm;
+  return { warm: true };
+}
+/** The warmed-up window, for a run to use (null when there's none, or you closed it). */
+async function takeWarmGmail() {
+  const w = await warm?.catch(() => null);
+  warm = null;
+  if (!w) return null;
+  clearTimeout(w.timer);
+  const tabs = await chrome.tabs.query({ windowId: w.win.id }).catch(() => []);
+  return tabs.length ? { ...w, win: { ...w.win, tabs } } : null;
+}
+
 /** True while scheduleInGmail runs in this worker; a remembered window without a run is a leftover. */
 let gmailRunActive = false;
 async function closeLeftoverGmailWindow() {
-  if (gmailRunActive) return;
+  if (gmailRunActive || warm) return;
   const { gmailWin } = await chrome.storage.session.get("gmailWin").catch(() => ({}));
   if (typeof gmailWin !== "number") return;
   // Only our own window: it still shows Gmail (never a window you've since used for something else).
@@ -1623,6 +1748,7 @@ async function fromDashboard(msg, sender) {
   }
   if (msg.type === "fillJobs") return fillJobs({ jobs: cleanJobs(p.jobs), watch: p.watch === true });
   if (msg.type === "scheduleInGmail") return scheduleInGmail(cleanSchedule(p.items), { agent: p.agent, vision: p.vision, onlyAgent: p.onlyAgent === true });
+  if (msg.type === "warmGmail") return warmGmail(p.off === true);
   if (msg.type === "agentTask") return agentTask(cleanAgentTask(p));
   if (msg.type === "agentStop") {
     const r = agentRuns.get(String(p.runId ?? ""));
@@ -1675,6 +1801,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     trustedInput(msg, sender).then(sendResponse, () => sendResponse(false));
     return true;
   }
+  // A page script's dropdowns, through the page's own component (sites/apply.js#reactList), in the frame that asked.
+  if (msg?.type === "cov-list") {
+    const ids = (Array.isArray(msg.id) ? msg.id : [msg.id]).map(String);
+    if (!sender.tab?.id || !["read", "pick"].includes(msg.op) || !ids.every((x) => /^(cf)?\d{1,5}$/.test(x))) return false;
+    const q = { want: msg.want, value: msg.value, alts: msg.alts, search: msg.search, strict: msg.strict };
+    chrome.scripting
+      .executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, world: "MAIN", func: reactList, args: [msg.op, msg.op === "read" ? ids : ids[0], JSON.parse(JSON.stringify(q)), msg.agent ? "data-cov-i" : "data-coverage-field"] })
+      .then(([r]) => sendResponse(r?.result ?? null), () => sendResponse(null));
+    return true;
+  }
   const reply = (p) => {
     p.then(
       (result) => sendResponse({ ok: true, result }),
@@ -1686,6 +1822,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.tab && msg?.from === "dashboard") return reply(fromDashboard(msg, sender));
   // Open tracking, from the Gmail content script: top frame of mail.google.com only (see tracking.js).
   if (sender.tab && TRACKING_TYPES.has(msg?.type) && sender.frameId === 0 && sender.url && new URL(sender.url).origin === GMAIL_ORIGIN) return reply(fromGmail(msg, askQuiet));
+  // The stopwatch you started from the popup (sites/stopwatch.js): numbers only, checked again by the dashboard.
+  if (sender.tab && msg?.type === "timing" && sender.frameId === 0)
+    return reply(askDashboard("timing", { tool: msg.tool, kind: msg.kind, ms: msg.ms, firstMs: msg.firstMs, done: msg.done, total: msg.total, site: new URL(sender.url).hostname }));
   // Everything else: only the popup / options (extension pages, not a content script in some tab).
   if (sender.tab || !sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
   if (msg?.type === "autofill" && Number.isInteger(msg.tabId)) return reply(autofill(msg.tabId, msg.confirmed === true));

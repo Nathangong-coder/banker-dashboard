@@ -19,6 +19,7 @@ import { addSmartMention } from "./mentionDrafts";
 import { applySchedule, gmailScheduledOverlap, queueSends, sendableDraft, syncServer } from "./serverSync";
 import { addToHandoff, listDraftsAt } from "./handoffActions";
 import { useExtension } from "./applyBridge";
+import { warmGmail } from "./gmailScheduleRun";
 import { BATCH_SIZE, shortBatch, shortBatchText } from "./outreachBatches";
 
 /**
@@ -158,7 +159,7 @@ export async function gmailDrafts(ids: string[], opts: { allowSenior?: boolean; 
   const trials = trialTally(useStore.getState().contacts);
   await pool(
     list,
-    3,
+    5,
     async (c) => {
       const t = templates.find((x) => x.id === c.templateId);
       const trial = assignTrial(c, settings, trials);
@@ -236,6 +237,7 @@ export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: 
     return { n, mode, overlap, why };
   }
   // Gmail mode: anyone already in Gmail's Scheduled folder stays out (the hand-off list skips them too).
+  if (people.length) warmGmail();
   const inGmail = await gmailScheduledOverlap(people).catch(() => new Map<string, string>());
   overlap.push(...people.filter((c) => inGmail.has(c.id)).map((c) => c.name));
   const n = await addToHandoff(people.filter((c) => !inGmail.has(c.id)));
@@ -244,7 +246,7 @@ export async function scheduleDrafts(ids: string[]): Promise<{ n: number; mode: 
   if (n && useExtension.getState().features.gmailSchedule) {
     const { startGmailSchedule } = await import("./gmailScheduleRun");
     note = startGmailSchedule(n);
-  }
+  } else warmGmail(true);
   return { n, mode, overlap, why, note };
 }
 
@@ -281,6 +283,7 @@ export async function scheduleAtTimes(times: Map<string, Date>): Promise<{ n: nu
   }
   let note: string | undefined;
   if (viaGmail.length) {
+    warmGmail();
     // Already sitting in Gmail's Scheduled folder (scheduled there by hand): never a second one.
     const inGmail = await gmailScheduledOverlap(viaGmail.filter((c) => c.gmailSchedule?.state !== "scheduled")).catch(() => new Map<string, string>());
     for (const c of viaGmail) if (inGmail.has(c.id)) skipped.push(`${c.name} (already in Gmail's Scheduled folder)`);

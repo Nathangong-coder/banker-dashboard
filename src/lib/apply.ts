@@ -233,6 +233,8 @@ export interface ApplyState {
   learned?: Record<string, Record<string, { value: string; kind?: string; at: string; n: number }>>;
   /** One record per application fill, for Applications → Agent benchmark. */
   runs?: FillRun[];
+  /** Tools timed on the same page (the extension's stopwatch) and Coverage's own Gmail scheduling runs. */
+  races?: Race[];
   /** Your $ per million tokens per model ("provider/model" → { in, out }), for the benchmark's cost column. */
   prices?: Record<string, { in: number; out: number }>;
   /** The last "Fill selected" run: when every job in it has finished, one WhatsApp text says what's ready (mass apply). */
@@ -845,6 +847,71 @@ export function gradFor(profile: Pick<ApplyProfile, "gradDate" | "earlyGradDate"
 }
 
 /** One application fill, for the agent benchmark (Applications). */
+export interface Race {
+  id: string;
+  at: string;
+  /** Who did it: Coverage, Simplify, Claude in Chrome, By hand, Another tool. */
+  tool: string;
+  kind: "form" | "email";
+  site: string;
+  /** From the press (or Start) to the last field / Gmail's last "Send scheduled"; and to the first one. */
+  ms: number;
+  firstMs: number;
+  /** Fields filled of the fields on the page, or emails scheduled of the emails asked for. */
+  done: number;
+  total: number;
+}
+const RACES_KEPT = 200;
+const RACE_TOOLS = ["Coverage", "Simplify", "Claude in Chrome", "By hand", "Another tool"];
+
+/** A timing from the extension, checked: known tools and sane numbers only. Undefined = refused. */
+export function readRace(raw: unknown, now = new Date()): Race | undefined {
+  const p = (raw ?? {}) as Record<string, unknown>;
+  const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : undefined);
+  const [ms, firstMs, done, total] = [num(p.ms, 7_200_000), num(p.firstMs, 7_200_000), num(p.done, 1000), num(p.total, 1000)];
+  const site = typeof p.site === "string" && /^[a-z0-9.-]{1,120}$/i.test(p.site) ? p.site.toLowerCase() : undefined;
+  if (!RACE_TOOLS.includes(String(p.tool)) || (p.kind !== "form" && p.kind !== "email") || ms === undefined || firstMs === undefined || !done || total === undefined || !site) return undefined;
+  return { id: `race_${now.getTime().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, at: now.toISOString(), tool: String(p.tool), kind: p.kind, site, ms, firstMs, done, total };
+}
+export const addRace = (races: Race[] | undefined, r: Race) => [...(races ?? []), r].slice(-RACES_KEPT);
+
+export interface RaceRow {
+  tool: string;
+  kind: Race["kind"];
+  runs: number;
+  /** Medians: the whole run, one field / one email, the share of the page done. */
+  ms: number;
+  each: number;
+  share: number;
+}
+/** One line per tool, fastest per field / email first. A page's best comparison is the same page for each tool. */
+export function raceTable(races: Race[]): RaceRow[] {
+  const mid = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+  };
+  const by = new Map<string, Race[]>();
+  for (const r of races) by.set(`${r.kind}|${r.tool}`, [...(by.get(`${r.kind}|${r.tool}`) ?? []), r]);
+  return [...by.values()]
+    .map((rs) => ({ tool: rs[0].tool, kind: rs[0].kind, runs: rs.length, ms: mid(rs.map((r) => r.ms)), each: mid(rs.map((r) => r.ms / r.done)), share: mid(rs.map((r) => (r.total ? r.done / r.total : 1))) }))
+    .sort((a, b) => (a.kind === b.kind ? a.each - b.each : a.kind === "form" ? -1 : 1));
+}
+
+/**
+ * Sites where fills got clearly slower: the last 3 against the 3+ before them (half again as long, and 5 s more).
+ * The first sign that a site changed its pages and Coverage is falling back to slower ways in.
+ */
+export function slowerSites(runs: FillRun[]): { site: string; before: number; now: number }[] {
+  const by = new Map<string, number[]>();
+  for (const r of runs) if (r.endedAt && r.outcome === "ready") by.set(r.site, [...(by.get(r.site) ?? []), Date.parse(r.endedAt) - Date.parse(r.startedAt)]);
+  const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+  return [...by].flatMap(([site, t]) => {
+    if (t.length < 6) return [];
+    const [now, before] = [mid(t.slice(-3)), mid(t.slice(0, -3))];
+    return now > before * 1.5 && now > before + 5000 ? [{ site, before, now }] : [];
+  });
+}
+
 export interface FillRun {
   id: string;
   jobId: string;

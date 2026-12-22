@@ -8,7 +8,7 @@ import { healthColor } from "@/lib/bankHealth";
 import { BANK_TYPES, bankTypeOf } from "@/lib/bankTypes";
 import { columnsOf } from "@/lib/processTracker";
 import { HEALTH_BUCKETS, PERSON_STAGES, healthBucket, personStage, weeklyActivity, type PersonStage, type WeekRow } from "@/lib/homeStats";
-import { cn } from "@/lib/util";
+import { cn, dateFormat, fmtDate } from "@/lib/util";
 import { Card, CardHeader } from "@/components/ui";
 import { Pie, Sparkline, StackedBars, Swatch } from "@/components/charts";
 import { useBankViews, type BankView } from "@/components/useBankViews";
@@ -21,8 +21,9 @@ import { useBankViews, type BankView } from "@/components/useBankViews";
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const weekTick = (b: string) => new Date(Number(b)).toLocaleDateString(undefined, { month: "numeric", day: "numeric" });
-const weekTitle = (b: string) => `Week of ${new Date(Number(b)).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+const weekTick = (b: string) => tickDay(Number(b));
+const tickDay = dateFormat(undefined, { month: "numeric", day: "numeric" });
+const weekTitle = (b: string) => `Week of ${fmtDate(new Date(Number(b)))}`;
 
 /** The banks on this cycle's Process board (same filter as /process, "Other firms" left out). */
 export function useHomeBanks(): BankView[] {

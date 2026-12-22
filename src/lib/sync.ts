@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { del as idbDel, get as idbGet, set as idbSet, keys as idbKeys } from "idb-keyval";
-import { blobs, localKey, onBlobChange, persistedState, setBlobFetcher, useStore, type BlobName } from "./store";
+import { blobs, flushStore, localKey, onBlobChange, persistedState, setBlobFetcher, useStore, type BlobName } from "./store";
 import { batches, diffDocs, fromDocs, serialize, toDocs } from "./syncDocs";
 
 /**
@@ -82,7 +82,14 @@ function queue<T>(fn: () => Promise<T>): Promise<T> {
   chain = next.catch(() => undefined);
   return next;
 }
-const saveMeta = () => (uid ? idbSet(META_KEY(uid), meta) : Promise.resolve());
+// The data first, then the note of what the account has: a tab closed in between must never come back with older data
+// than its note (that would push the old data over the account's).
+const saveMeta = async () => {
+  const to = uid;
+  if (!to) return;
+  await flushStore();
+  await idbSet(META_KEY(to), meta);
+};
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, cache: "no-store", headers: { ...(init?.body && !(init.body instanceof ArrayBuffer) && !(init.body instanceof Uint8Array) ? { "Content-Type": "application/json" } : {}), ...(init?.headers ?? {}) } });

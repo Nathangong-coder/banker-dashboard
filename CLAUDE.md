@@ -46,6 +46,7 @@ npm run check:rolodex                         # Rolodex: who replied / talked / 
 npm run check:pageviews                       # bank page desk sections (everyone once), Cold outreach + Outreach home sections
 npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
 npm run check:emailfind                       # email lookup: Apollo / Hunter answers (mocked) → steps, candidates, actions, the Find emails box's lines
+npm run bench:autofill | bench:gmail | bench:ui | bench:site  # how long things take, before / after: docs/benchmarks.md
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
 ```
@@ -2484,6 +2485,31 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   ledger, sentAt, followUpLog, repliedAt, counted chats) → top 10 / most urgent banks table + Tonight + funnel. Setup /
   tour cards moved to the bottom. Banks = `useBankViews(false)` filtered like /process (this cycle, no "Other firms").
 - Checked 2026-12-20 on the 127.0.0.1 demo in headless Chromium at 1400 and 390 px: no horizontal scroll, console clean.
+
+## Speed + benchmarks (owner, 2026-12-22: "it takes an avg of a minute to finish filling out like half a site"; extension 1.25.0; docs/benchmarks.md)
+
+- **Numbers live in `docs/benchmarks.md`** (`bench:autofill|gmail|ui|site`, `scripts/bench/`, made-up pages, simulated AI): rerun the
+  one you touched. Autofill 71 → 6 s (Greenhouse-like), 40 → 15 s (Workday-like); 5 emails 38 → 11 s; cell edit 464 → 54 ms.
+- **Autofill in stages:** `plan` (with `stages: true`) answers with the rules' fields at once + a `more` token; `planMore(token)`
+  hands over each AI piece as it lands (cover letter only when the form takes one, Jev, written answers, in parallel).
+  `finishPlan` records the page once. Older extensions still get the whole plan.
+- **No fixed waits in page scripts:** wait for the page (`until` in sites/apply.js, `settled` in background.js, `waitFor` in
+  gmailSchedule.js) with a cap. react-select is read / set through its own component (`reactList`, MAIN world, returns null when
+  anything looks different → the click path). Options → Speed "careful" (`pace.js`) brings back the visible cursor and 3.5 s
+  between AI calls. `pace.js` is imported by node checks: guard `chrome`.
+- **Gmail:** `warmGmail` opens the extension's Gmail window when you press Schedule (closed by itself if unused).
+- **Same objects = same answer:** parsing is cached per sheet object (WeakMap), as are `contactPatches`, `personItems`, sync text and
+  `bankViews` (shared by pages). **So never change a contact / snapshot / patch object in place: replace it.** Sync
+  re-reads everything every 5 min as a safety net.
+- **The store saves 300 ms after the last change** (≤ 1.5 s; `flushStore` on hide / close, before sync notes what it has, before
+  anything reads the saved copy). Anything new that reads the store's IndexedDB key must `await flushStore()` first and use
+  `savedText` / `writeNamespace`: a closing tab leaves its last save in localStorage (`coverage:left:<key>`, IndexedDB drops
+  writes on the way out), used on the next start only when it's newer than the last save that landed.
+- Grid rows are `memo`'d (`GridRow`, handlers through one ref). Dates in lists: `util.ts#dateFormat`, never `toLocaleDateString` per
+  row. Long Follow-ups lists draw 50 rows, then "Show more".
+- **Other tools:** the popup's "Time a tool here" (`sites/stopwatch.js`) times Simplify / Claude in Chrome / you on any page →
+  `apply.races` → Applications → Speed & benchmark, which also flags a site that got slower. **Not measured yet** for either
+  tool. **Not run:** real Greenhouse / Workday / Gmail with 1.25.0.
 
 ## Navbar = Process menu + Overview; 6 steps; Steps by bank (owner, 2026-12-21; `check:bankstages`, `check:queues`)
 

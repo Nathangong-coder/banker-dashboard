@@ -2,7 +2,7 @@
 
 import Link from "@/components/Link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { KeyRound, Loader2, Settings2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useExtensionBridge } from "@/lib/applyBridge";
@@ -329,7 +329,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const ready = booted && mode !== "blocked";
   const isPublic = PUBLIC_PATHS.includes(path) || path.startsWith("/welcome/");
   useSaveShortcut();
-  const contacts = useStore((s) => s.contacts);
+  // The header's counts follow a moment after a change, so what you clicked or typed shows first.
+  const contacts = useDeferredValue(useStore((s) => s.contacts));
   const banks = useStore((s) => s.banks);
   const fu = useStore((s) => s.settings.followUp);
   const settings = useStore((s) => s.settings);

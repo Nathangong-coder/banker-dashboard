@@ -8,7 +8,7 @@ import { blobs, useStore } from "./store";
 import { callApi } from "./api";
 import { aiReady, googleClientId, hasKey } from "./keys";
 import { gmailReadableQuietly, verificationLink } from "./gmail";
-import { FILL_LABELS, NEVER_FILL, NEVER_LEARN, chooseResume, gradFor, learnKey, platformOf, knownJobSite, type FillRun, planFill, sameJobSite, type ApplyState, type FillItem, type FillStatus, type FormField, type JobApplication } from "./apply";
+import { FILL_LABELS, NEVER_FILL, NEVER_LEARN, chooseResume, gradFor, learnKey, platformOf, knownJobSite, type FillRun, addRace, planFill, readRace, sameJobSite, type ApplyState, type FillItem, type FillStatus, type FormField, type JobApplication } from "./apply";
 import { jobKey, type FoundJob } from "./jobFinder";
 import { toast } from "@/components/ui";
 import { uid } from "./util";
@@ -75,7 +75,7 @@ export const useFinderStatus = create<{ text?: string; running: boolean; set: (t
 
 let cmdSeq = 0;
 /** Ask the extension to do something (only these commands exist; see extension/content/dashboard.js). */
-export function sendCommand<T = unknown>(type: "fillJobs" | "focusJob" | "linkedinJobs" | "handshakeJobs" | "scheduleInGmail" | "findPeople" | "readProfiles" | "stopPeople" | "agentTask" | "agentStop", payload: unknown, timeoutMs = 15_000): Promise<T> {
+export function sendCommand<T = unknown>(type: "fillJobs" | "focusJob" | "linkedinJobs" | "handshakeJobs" | "scheduleInGmail" | "warmGmail" | "findPeople" | "readProfiles" | "stopPeople" | "agentTask" | "agentStop", payload: unknown, timeoutMs = 15_000): Promise<T> {
   const id = `cmd${Date.now()}_${cmdSeq++}`;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -150,15 +150,22 @@ function jobFor(url: string): JobApplication | undefined {
   return jobs.find((j) => [j.url, j.applyUrl].some((u) => !!u && url.startsWith(u))) ?? jobs.find((j) => onSite(j) && j.status !== "submitted" && j.status !== "confirmed");
 }
 
+/** The resume's text, read once per file (pdf.js took ~300 ms, on every page of every application). */
+let resumeCache: { key: string; at: number; file: { name: string; type: string; base64: string; text: string } } | null = null;
 async function resumeFile(job?: JobApplication, pageText = "") {
   const me = useStore.getState().apply.profile;
   const gradAs = job?.gradAs ?? me.gradDate;
   const pick = chooseResume(job, pageText, useStore.getState().apply.resumes, Number(gradAs.slice(0, 4)) || undefined, Number(me.gradDate.slice(0, 4)) || undefined);
   const r = (pick && (await blobs.appResume(pick))) || (await blobs.resume());
   if (!r) return undefined;
+  // Kept for the next page / application (a different file, or 10 minutes, reads it again).
+  const key = `${pick ?? ""}|${useStore.getState().resumeAddedAt ?? ""}|${r.name}|${r.data.byteLength}`;
+  if (resumeCache?.key === key && Date.now() - resumeCache.at < 600_000) return resumeCache.file;
   // Its text is the AI's main source of facts for open questions (read here, in the browser; never stored).
   const text = await documentText(r.name, r.data).catch(() => "");
-  return { name: r.name, type: r.type || "application/pdf", base64: base64(r.data), text: text.slice(0, 15000) };
+  const file = { name: r.name, type: r.type || "application/pdf", base64: base64(r.data), text: text.slice(0, 15000) };
+  resumeCache = { key, at: Date.now(), file };
+  return file;
 }
 
 /**
@@ -432,6 +439,27 @@ export interface PlanResult {
   items: (FillItem & { fileData?: { name: string; type: string; base64: string } })[];
   skipped: { id: string; label: string; why: string }[];
   ai: { asked: number; error?: string };
+  /** More is being written (cover letter, option picks, open questions): ask for it with planMore(token). */
+  more?: string;
+}
+
+/** What one piece of the AI's work adds to a plan: fields to fill, fields left for you (and why). */
+type Piece = { items: PlanResult["items"]; skipped: PlanResult["skipped"]; error?: string };
+/** Plans still being written, by token: each piece as it lands (a page that never comes back for them is dropped). */
+const pending = new Map<string, { pieces: Promise<{ i: number; piece: Piece }>[]; left: Set<number>; at: number }>();
+
+/**
+ * The next finished piece(s) of a plan in stages: resolves as soon as one lands, with `more` while others are still
+ * being written, so option picks are typed in about a second instead of waiting for the longest answer.
+ */
+async function planMore(payload: unknown): Promise<PlanResult> {
+  const token = str((payload as Record<string, unknown> | null)?.token, 60);
+  const run = pending.get(token);
+  if (!run) return { items: [], skipped: [], ai: { asked: 0 } };
+  const { i, piece } = await Promise.race(run.pieces.filter((_, k) => run.left.has(k)));
+  run.left.delete(i);
+  if (!run.left.size) pending.delete(token);
+  return { ...piece, ai: { asked: 0, error: piece.error }, more: run.left.size ? token : undefined };
 }
 
 async function plan(payload: unknown): Promise<PlanResult> {
@@ -461,119 +489,179 @@ async function plan(payload: unknown): Promise<PlanResult> {
   if (switched) useStore.getState().setApply((a) => ({ ...a, jobs: a.jobs.map((j) => (j.id === job!.id ? { ...j, gradAs } : j)) }));
   const fileJob = job && { ...job, gradAs };
   const file = await resumeFile(fileJob, pageText);
-  const cover = await coverFor(job, pageText);
+  // A cover letter only when the form takes one (it used to be written, and waited for, on every application).
+  const coverFields = fields.filter((f) => !f.filled && /cover letter|cover_letter|\bcover\b/i.test(f.label) && (f.kind === "file" || f.kind === "textarea"));
+  const knownCover = job?.coverLetter?.text;
+  const needsCover = coverFields.length > 0 && !knownCover && !!job?.company && st.apply.samples.some((x) => x.kind === "cover_letter" && x.text.trim());
   const learned = st.apply.learned?.[platformOf(url)];
-  const base = planFill(fields, gradAs === me.gradDate ? me : { ...me, gradDate: gradAs }, { hasResume: !!file, coverText: cover, learned, autoConsent: p.auto === true });
+  const mine = gradAs === me.gradDate ? me : { ...me, gradDate: gradAs };
+  const planned = (list: FormField[], cover?: string) => planFill(list, mine, { hasResume: !!file, coverText: cover, learned, autoConsent: p.auto === true });
   const fileData = file && { name: file.name, type: file.type, base64: file.base64 };
-  const coverFile = cover ? coverPdf(cover, st.apply.profile, job?.company) : undefined;
-  const items: PlanResult["items"] = base.items.map((it) => (it.file === "resume" && fileData ? { ...it, fileData } : it.file === "cover" && coverFile ? { ...it, fileData: coverFile } : it));
+  const withFiles = (list: FillItem[], cover?: string): PlanResult["items"] => {
+    const coverFile = cover && list.some((it) => it.file === "cover") ? coverPdf(cover, st.apply.profile, job?.company) : undefined;
+    return list.map((it) => (it.file === "resume" && fileData ? { ...it, fileData } : it.file === "cover" && coverFile ? { ...it, fileData: coverFile } : it));
+  };
+  // Your saved info, at once. The letter's own fields wait for the letter (planned with it below).
+  const base = planned(needsCover ? fields.filter((f) => !coverFields.includes(f)) : fields, knownCover);
+  const items = withFiles(base.items, knownCover);
   const skipped = [...base.skipped];
   if (switched && job?.lastFilledAt)
     skipped.push({ id: "grad-switch", label: "Resume", why: `This posting asks for the class of ${gradAs.slice(0, 4)}: if an earlier page already has your other resume, replace it with the ${gradAs.slice(0, 4)} one.` });
   const result: PlanResult = { job: job && { id: job.id, company: job.company, role: job.role }, items, skipped, ai: { asked: base.ai.length } };
+  // Workday's resume upload comes first and the page is read again after it: nothing is written for this reading.
+  if (p.rulesOnly === true) return result;
 
-  // Jev picks the option questions first (dropdowns, radios, "Select One" lists): cheap, and it can only pick an option
-  // that's offered. What it isn't sure of (< 60%) goes on to the AI model below with the open questions.
-  if (base.ai.length && hasKey(st.settings, "jev")) {
-    const optionQs = base.ai.filter((f) => (f.kind === "select" || f.kind === "radio" || f.kind === "listbox") && (f.options?.length ?? 0) >= 2);
-    if (optionQs.length) {
-      try {
-        const r = await callApi<{ picks: { id: string; value: string; label: string; confidence: number }[] }>(
-          "/api/apply/choose",
-          { facts: jevFacts(job, file?.text), questions: optionQs.map((f) => ({ id: f.id, label: f.label.slice(0, 600), options: f.options!.slice(0, 200) })) },
-          st.settings,
-        );
-        const done = new Set<string>();
-        for (const pk of r.picks) {
-          const f = optionQs.find((x) => x.id === pk.id);
-          if (!f || pk.confidence < 0.6) continue;
-          done.add(f.id);
-          items.push({ id: f.id, value: pk.value, optionLabel: f.kind === "listbox" ? pk.label : undefined, source: "ai", label: f.label, note: `Jev picked "${pk.label}" (${Math.round(pk.confidence * 100)}% sure)` });
-        }
-        base.ai = base.ai.filter((f) => !done.has(f.id));
-      } catch (e) {
-        result.ai.error = `Jev: ${(e as Error).message}`;
-      }
-    }
+  // The rest at the same time, each piece handed over when it's ready: the cover letter, Jev's option picks (what it
+  // isn't sure of goes on to the AI model), which of your details an unplaced field asks for, and the open questions.
+  const isOption = (f: FormField) => (f.kind === "select" || f.kind === "radio" || f.kind === "listbox") && (f.options?.length ?? 0) >= 2;
+  const jev = hasKey(st.settings, "jev");
+  const optionQs = jev ? base.ai.filter(isOption) : [];
+  const openQs = base.ai.filter((f) => !optionQs.includes(f));
+  const facts = jev ? factMenu(mine) : {};
+  const loose = jev && Object.keys(facts).length ? base.skipped.filter((s) => /^Not sure what goes here/.test(s.why)).map((s) => fields.find((f) => f.id === s.id)).filter((f): f is FormField => !!f && ["text", "email", "tel", "url"].includes(f.kind)) : [];
+  const work: Promise<Piece>[] = [];
+  if (needsCover)
+    work.push(
+      coverFor(job, pageText).then((cover) => {
+        const r = planned(coverFields, cover);
+        return { items: withFiles(r.items, cover), skipped: r.skipped };
+      }),
+    );
+  if (optionQs.length) {
+    const picks = pickOptions(optionQs, job, file?.text);
+    work.push(picks.then((r) => ({ items: r.items, skipped: [], error: r.error })));
+    work.push(picks.then((r) => (r.left.length ? writeAnswers(r.left, p, job, file?.text) : { items: [], skipped: [] })));
   }
-
-  // Text fields no rule placed ("Location (City)", "Uni", "Current residence"): Jev picks which of your facts they
-  // ask for, from the field's label and the facts' NAMES only (no values go to TypeSafe); the value is typed here.
-  if (hasKey(st.settings, "jev")) {
-    const facts = factMenu(gradAs === me.gradDate ? me : { ...me, gradDate: gradAs });
-    const loose = base.skipped.filter((s) => /^Not sure what goes here/.test(s.why)).map((s) => fields.find((f) => f.id === s.id)).filter((f): f is FormField => !!f && ["text", "email", "tel", "url"].includes(f.kind));
-    if (loose.length && Object.keys(facts).length) {
-      try {
-        const r = await callApi<{ picks: { id: string; value: string; label: string; confidence: number }[] }>(
-          "/api/apply/choose",
-          {
-            facts: "Pick which of the student's saved details this application field asks for (or none).",
-            questions: loose.slice(0, 20).map((f) => ({
-              id: f.id,
-              label: f.label.slice(0, 600),
-              options: [...Object.entries(facts).map(([k, v]) => ({ value: k, label: v.what })), { value: "none", label: "None of these / something else" }],
-            })),
-          },
-          st.settings,
-        );
-        for (const pk of r.picks) {
-          const fact = facts[pk.value];
-          if (!fact || pk.confidence < 0.7) continue;
-          const f = loose.find((x) => x.id === pk.id)!;
-          items.push({ id: f.id, value: f.maxLength ? fact.value.slice(0, f.maxLength) : fact.value, source: "profile", label: f.label, note: `Jev: this asks for your ${pk.label.toLowerCase()} (${Math.round(pk.confidence * 100)}% sure)` });
-          const at = skipped.findIndex((s) => s.id === f.id);
-          if (at >= 0) skipped.splice(at, 1);
-        }
-      } catch (e) {
-        result.ai.error = `Jev: ${(e as Error).message}`;
-      }
-    }
+  if (loose.length) work.push(placeLoose(loose, facts));
+  if (openQs.length) work.push(writeAnswers(openQs, p, job, file?.text));
+  if (!work.length) {
+    finishPlan(url, fields, job, result, p.batch === true);
+    return result;
   }
+  const pieces = work.map((w, i) => w.catch((e): Piece => ({ items: [], skipped: [], error: (e as Error).message })).then((piece) => ({ i, piece })));
+  // The record of the whole page is written once every piece is in (also when the extension stopped asking).
+  const whole = Promise.all(pieces).then((done): PlanResult => {
+    const all: Piece = { items: [...items, ...done.flatMap((d) => d.piece.items)], skipped: [...skipped, ...done.flatMap((d) => d.piece.skipped)] };
+    const full = { ...result, items: all.items, skipped: dropFilled(all), ai: { ...result.ai, error: done.map((d) => d.piece.error).filter(Boolean).at(-1) } };
+    finishPlan(url, fields, job, full, p.batch === true);
+    return full;
+  });
+  // An extension from before the stages (1.24) gets the whole plan in one answer.
+  if (p.stages !== true) return whole;
+  for (const [k, r] of pending) if (Date.now() - r.at > 600_000) pending.delete(k);
+  const token = uid("plan");
+  pending.set(token, { pieces, left: new Set(pieces.map((_, i) => i)), at: Date.now() });
+  return { ...result, more: token };
+}
 
-  if (base.ai.length) {
-    if (!aiReady(st.settings)) {
-      for (const f of base.ai) skipped.push({ id: f.id, label: f.label, why: "Open question: add an AI key (Settings → Data) to have it drafted, or answer it yourself." });
-      result.ai.error = "No AI key";
-    } else {
-      const pr = st.apply.profile;
-      try {
-        const r = await callApi<{ answers: { id: string; answer: string; needsYou: boolean; note: string }[] }>(
-          "/api/apply/answer",
-          {
-            job: { company: job?.company ?? "", role: job?.role ?? str(p.title, 200), pageText: (str(p.pageText, 8000) || job?.description?.slice(0, 8000)) || undefined },
-            questions: base.ai.map((f) => ({ id: f.id, label: f.label, kind: f.kind, options: f.options, maxLength: f.maxLength })),
-            me: {
-              name: [pr.firstName, pr.lastName].filter(Boolean).join(" ") || st.settings.profile.name,
-              school: pr.school || st.settings.profile.school,
-              major: pr.major || st.settings.profile.major,
-              degree: pr.degree,
-              gradDate: pr.gradDate,
-              background: pr.background.slice(0, 12000),
-              resume: file?.text || undefined,
-              interests: pr.interests.slice(0, 4000),
-              styleNotes: pr.styleNotes.slice(0, 2000),
-            },
-            samples: st.apply.samples.slice(0, 8).map((s) => ({ title: s.title.slice(0, 200), text: s.text.slice(0, 6000) })),
-            library: st.apply.library.slice(0, 30).map((x) => ({ q: x.q.slice(0, 600), a: x.a.slice(0, 4000) })),
-          },
-          st.settings,
-        );
-        const byId = new Map(base.ai.map((f) => [f.id, f]));
-        for (const a of r.answers) {
-          const f = byId.get(a.id);
-          if (!f) continue;
-          byId.delete(a.id);
-          if (!a.answer) skipped.push({ id: f.id, label: f.label, why: a.note || "The AI didn't have the facts for this one." });
-          else items.push({ id: f.id, value: a.answer, source: "ai", label: f.label, note: a.needsYou ? a.note || "Check this one." : a.note || "AI draft: read it before you submit." });
-        }
-        for (const f of byId.values()) skipped.push({ id: f.id, label: f.label, why: "The AI skipped it." });
-      } catch (e) {
-        result.ai.error = (e as Error).message;
-        for (const f of base.ai) skipped.push({ id: f.id, label: f.label, why: `AI answer failed (${(e as Error).message}).` });
-      }
+/** Fields a later piece filled aren't "left for you" any more. */
+const dropFilled = (a: Piece) => a.skipped.filter((s) => !a.items.some((i) => i.id === s.id));
+
+/**
+ * Jev picks the option questions (dropdowns, radios, "Select One" lists): cheap, and it can only pick an option that's
+ * offered. What it isn't sure of (< 60%) is `left` for the AI model.
+ */
+async function pickOptions(qs: FormField[], job: JobApplication | undefined, resume?: string): Promise<{ items: PlanResult["items"]; left: FormField[]; error?: string }> {
+  try {
+    const r = await callApi<{ picks: { id: string; value: string; label: string; confidence: number }[] }>(
+      "/api/apply/choose",
+      { facts: jevFacts(job, resume), questions: qs.map((f) => ({ id: f.id, label: f.label.slice(0, 600), options: f.options!.slice(0, 200) })) },
+      useStore.getState().settings,
+    );
+    const items: PlanResult["items"] = [];
+    const done = new Set<string>();
+    for (const pk of r.picks) {
+      const f = qs.find((x) => x.id === pk.id);
+      if (!f || pk.confidence < 0.6) continue;
+      done.add(f.id);
+      items.push({ id: f.id, value: pk.value, optionLabel: f.kind === "listbox" ? pk.label : undefined, source: "ai", label: f.label, note: `Jev picked "${pk.label}" (${Math.round(pk.confidence * 100)}% sure)` });
     }
+    return { items, left: qs.filter((f) => !done.has(f.id)) };
+  } catch (e) {
+    return { items: [], left: qs, error: `Jev: ${(e as Error).message}` };
   }
+}
 
+/**
+ * Text fields no rule placed ("Location (City)", "Uni", "Current residence"): Jev picks which of your facts they
+ * ask for, from the field's label and the facts' NAMES only (no values go to TypeSafe); the value is typed here.
+ */
+async function placeLoose(loose: FormField[], facts: ReturnType<typeof factMenu>): Promise<Piece> {
+  try {
+    const r = await callApi<{ picks: { id: string; value: string; label: string; confidence: number }[] }>(
+      "/api/apply/choose",
+      {
+        facts: "Pick which of the student's saved details this application field asks for (or none).",
+        questions: loose.slice(0, 20).map((f) => ({
+          id: f.id,
+          label: f.label.slice(0, 600),
+          options: [...Object.entries(facts).map(([k, v]) => ({ value: k, label: v.what })), { value: "none", label: "None of these / something else" }],
+        })),
+      },
+      useStore.getState().settings,
+    );
+    return {
+      items: r.picks.flatMap((pk) => {
+        const fact = facts[pk.value];
+        const f = loose.find((x) => x.id === pk.id);
+        if (!fact || !f || pk.confidence < 0.7) return [];
+        return [{ id: f.id, value: f.maxLength ? fact.value.slice(0, f.maxLength) : fact.value, source: "profile" as const, label: f.label, note: `Jev: this asks for your ${pk.label.toLowerCase()} (${Math.round(pk.confidence * 100)}% sure)` }];
+      }),
+      skipped: [],
+    };
+  } catch (e) {
+    return { items: [], skipped: [], error: `Jev: ${(e as Error).message}` };
+  }
+}
+
+/** The open questions, written by your AI model from your facts, samples and library. */
+async function writeAnswers(qs: FormField[], p: Record<string, unknown>, job: JobApplication | undefined, resume?: string): Promise<Piece> {
+  const st = useStore.getState();
+  if (!aiReady(st.settings))
+    return { items: [], skipped: qs.map((f) => ({ id: f.id, label: f.label, why: "Open question: add an AI key (Settings → Data) to have it drafted, or answer it yourself." })), error: "No AI key" };
+  const pr = st.apply.profile;
+  const out: Piece = { items: [], skipped: [] };
+  try {
+    const r = await callApi<{ answers: { id: string; answer: string; needsYou: boolean; note: string }[] }>(
+      "/api/apply/answer",
+      {
+        job: { company: job?.company ?? "", role: job?.role ?? str(p.title, 200), pageText: (str(p.pageText, 8000) || job?.description?.slice(0, 8000)) || undefined },
+        questions: qs.map((f) => ({ id: f.id, label: f.label, kind: f.kind, options: f.options, maxLength: f.maxLength })),
+        me: {
+          name: [pr.firstName, pr.lastName].filter(Boolean).join(" ") || st.settings.profile.name,
+          school: pr.school || st.settings.profile.school,
+          major: pr.major || st.settings.profile.major,
+          degree: pr.degree,
+          gradDate: pr.gradDate,
+          background: pr.background.slice(0, 12000),
+          resume: resume || undefined,
+          interests: pr.interests.slice(0, 4000),
+          styleNotes: pr.styleNotes.slice(0, 2000),
+        },
+        samples: st.apply.samples.slice(0, 8).map((s) => ({ title: s.title.slice(0, 200), text: s.text.slice(0, 6000) })),
+        library: st.apply.library.slice(0, 30).map((x) => ({ q: x.q.slice(0, 600), a: x.a.slice(0, 4000) })),
+      },
+      st.settings,
+    );
+    const byId = new Map(qs.map((f) => [f.id, f]));
+    for (const a of r.answers) {
+      const f = byId.get(a.id);
+      if (!f) continue;
+      byId.delete(a.id);
+      if (!a.answer) out.skipped.push({ id: f.id, label: f.label, why: a.note || "The AI didn't have the facts for this one." });
+      else out.items.push({ id: f.id, value: a.answer, source: "ai", label: f.label, note: a.needsYou ? a.note || "Check this one." : a.note || "AI draft: read it before you submit." });
+    }
+    for (const f of byId.values()) out.skipped.push({ id: f.id, label: f.label, why: "The AI skipped it." });
+  } catch (e) {
+    out.error = (e as Error).message;
+    out.skipped = qs.map((f) => ({ id: f.id, label: f.label, why: `AI answer failed (${(e as Error).message}).` }));
+  }
+  return out;
+}
+
+/** The whole page is planned: the benchmark record, answers worth remembering, the job's status and written answers. */
+function finishPlan(url: string, fields: FormField[], job: JobApplication | undefined, { items, skipped }: PlanResult, batch: boolean) {
+  const st = useStore.getState();
   // Benchmark: who filled what on this page; option answers from Jev / the answer model are remembered for the platform.
   if (job) {
     const fieldOf = new Map(fields.map((f) => [f.id, f]));
@@ -615,8 +703,7 @@ async function plan(payload: unknown): Promise<PlanResult> {
       ),
     }));
   }
-  if (p.batch !== true) toast.info(`Autofill: ${items.length} field${items.length === 1 ? "" : "s"} filled${job ? ` for ${job.company}` : ""}, ${skipped.length} left for you. Review before you submit.`);
-  return result;
+  if (!batch) toast.info(`Autofill: ${items.length} field${items.length === 1 ? "" : "s"} filled${job ? ` for ${job.company}` : ""}, ${skipped.length} left for you. Review before you submit.`);
 }
 
 function submitted(payload: unknown) {
@@ -871,6 +958,14 @@ function pixelSeen(payload: unknown) {
   return n;
 }
 
+/** The extension's stopwatch: how long a tool took on a page (numbers only). */
+function timing(payload: unknown) {
+  const race = readRace(payload);
+  if (!race) throw new Error("Nothing to save: no field was filled.");
+  useStore.getState().setApply((a) => ({ ...a, races: addRace(a.races, race) }));
+  return { ok: true };
+}
+
 /** Opens so far for the ids Gmail's content script is showing. */
 function pixelStatus(payload: unknown) {
   const ids = ((payload ?? {}) as { ids?: unknown }).ids;
@@ -886,7 +981,7 @@ function pixelStatus(payload: unknown) {
   return out;
 }
 
-const HANDLERS: Record<string, (payload: unknown) => unknown> = { plan, submitted, fillStatus, foundJob, finderStatus, vault, agentBrief, pickOption, accountInfo, accountCreated, verifyLink, learnAnswer, agentRun, aiKeys, pixelKey, pixelSent, pixelSeen, pixelStatus };
+const HANDLERS: Record<string, (payload: unknown) => unknown> = { plan, planMore, submitted, fillStatus, foundJob, finderStatus, vault, agentBrief, pickOption, accountInfo, accountCreated, verifyLink, learnAnswer, agentRun, aiKeys, pixelKey, pixelSent, pixelSeen, pixelStatus, timing };
 
 /** Mounted once in Shell: answers the extension, and learns whether it's installed (for the Applications page). */
 export function useExtensionBridge(ready: boolean) {
