@@ -77,25 +77,47 @@ export function appliedGroups(jobs: JobApplication[], contacts: Contact[]): Appl
   return [...by.values()];
 }
 
-const md = (iso: string) => {
-  const d = new Date(iso);
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-};
-const why = (c: Contact) => (c.referral ? "referred you" : c.chats?.length || c.chatEvidence?.length || c.call ? "you talked" : "replied");
+/** Why someone is on the "tell them" list. */
+export const whyTell = (c: Contact) => (c.referral ? "referred you" : c.chats?.length || c.chatEvidence?.length || c.call ? "you talked" : "replied");
 
-/** The WhatsApp text: what you applied to, then who to tell (each with a link to their page). */
+/** One firm in the text. `day` = "YYYY-MM-DD", your day you applied. */
+export interface AppliedBlock {
+  firm: string;
+  roles: string[];
+  day: string;
+  people: { id: string; name: string; why: string }[];
+}
+
+function block(b: AppliedBlock, origin: string): string {
+  const roles = [...new Set(b.roles.filter((r) => r && r !== "Application"))].slice(0, 3).join("; ");
+  const head = `✅ *Applied: ${b.firm}*${roles ? ` (${roles})` : ""}, ${Number(b.day.slice(5, 7))}/${Number(b.day.slice(8, 10))}`;
+  if (!b.people.length) return `${head}\nNobody you've talked to there yet.`;
+  return [head, `Tell them you applied:`, ...b.people.map((c) => `• ${c.name} (${c.why}): ${origin}/person?id=${encodeURIComponent(c.id)}`)].join("\n");
+}
+
+/** The text: what you applied to, then who to tell (each with a link to their page). */
 export function appliedText(groups: AppliedGroup[], origin: string): string {
-  const parts = groups.map((g) => {
-    const roles = [...new Set(g.jobs.map((j) => j.role).filter((r) => r && r !== "Application"))].slice(0, 3).join("; ");
-    const head = `✅ *Applied: ${g.firm}*${roles ? ` (${roles})` : ""}, ${md(g.jobs[0].submittedAt!)}`;
-    if (!g.people.length) return `${head}\nNobody you've talked to there yet.`;
-    return [
-      head,
-      `Tell them you applied:`,
-      ...g.people.map((c) => `• ${c.name} (${why(c)}): ${origin}/person?id=${encodeURIComponent(c.id)}`),
-    ].join("\n");
-  });
-  return parts.join("\n\n");
+  return groups
+    .map((g) =>
+      block({ firm: g.firm, roles: g.jobs.map((j) => j.role), day: ymd(Date.parse(g.jobs[0].submittedAt!)), people: g.people.map((c) => ({ id: c.id, name: c.name, why: whyTell(c) })) }, origin),
+    )
+    .join("\n\n");
+}
+
+/** The same text for several firms, cut into messages of ≤ `max` characters (CallMeBot cuts at 1,500), a firm never split. */
+export function appliedTexts<B extends AppliedBlock>(blocks: B[], origin: string, max = 1400): { title: string; text: string; blocks: B[] }[] {
+  const out: { title: string; text: string; blocks: B[] }[] = [];
+  for (const b of blocks) {
+    let one: AppliedBlock = b;
+    while (block(one, origin).length > max && one.people.length > 1) one = { ...one, people: one.people.slice(0, -1) };
+    const text = block(one, origin);
+    const last = out[out.length - 1];
+    if (last && last.text.length + text.length + 2 <= max) {
+      last.text += `\n\n${text}`;
+      last.blocks.push(b);
+    } else out.push({ title: "", text, blocks: [b] });
+  }
+  return out.map((m) => ({ ...m, title: `Applied: ${m.blocks.map((b) => b.firm).join(", ")}`.slice(0, 120) }));
 }
 
 /** The opened date after a new piece of evidence (earlier wins; your own date is never replaced; a real date beats "by"). */

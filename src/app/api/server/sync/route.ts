@@ -6,6 +6,8 @@ import { ensureTick, queueSendJob } from "@/lib/server/jobs";
 import { ntfyServer } from "@/lib/server/ntfy";
 import { ackHits, readHits } from "@/lib/server/opens";
 import { ackTexts, pruneTracked, trackAccount, trackStates } from "@/lib/server/gmailTrack";
+import { appliedStatus } from "@/lib/server/applied";
+import { openingsFound } from "@/lib/server/openings";
 import { ackSwept, sweepDrafts, sweptList } from "@/lib/server/draftSweep";
 
 /**
@@ -49,6 +51,10 @@ export async function POST(req: Request) {
     else if (b.progress) next.progress = b.progress;
     if (b.jobRun === null) delete next.jobRun;
     else if (b.jobRun) next.jobRun = b.jobRun;
+    if (b.openings === null) delete next.openings;
+    else if (b.openings) next.openings = b.openings;
+    if (b.applied === null) delete next.applied;
+    else if (b.applied) next.applied = b.applied;
     if (b.whatsapp === null) delete next.whatsapp;
     else if (b.whatsapp) next.whatsapp = { phone: seal(b.whatsapp.phone), apiKey: seal(b.whatsapp.apiKey) };
     if (b.ntfy === null) delete next.ntfy;
@@ -104,6 +110,9 @@ export async function POST(req: Request) {
       opens,
       moreOpens,
       swept,
+      // Read only when the dashboard pushed its watch list (no extra store call for anyone else).
+      openings: b.openings ? await openingsFound(next).catch(() => undefined) : undefined,
+      applied: b.applied ? await appliedStatus(next).catch(() => undefined) : undefined,
     });
   } catch (e) {
     return errorResponse(e);
