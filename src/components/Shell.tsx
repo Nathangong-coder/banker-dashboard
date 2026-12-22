@@ -15,7 +15,9 @@ import { properBankName } from "@/lib/banks";
 import { Toaster, toast } from "./ui";
 import { GmailSyncWidget } from "./GmailSyncWidget";
 import { MobileMenu, ProfileMenu, SideNav, ThemeToggle } from "./AppNav";
-import { CategoryBar, SyncButton } from "./NavBar";
+import { CategoryBar, NewMenu, SyncButton } from "./NavBar";
+import { MainNav, RailNav, SubBar } from "./NavViews";
+import { useNavLayout } from "@/lib/navLayout";
 import { GlobalSearch } from "./GlobalSearch";
 import { lastRun, runBackgroundJobs, syncEveryMs } from "@/lib/backgroundJobs";
 import { ConsentBanner } from "./Consent";
@@ -316,6 +318,11 @@ function useServerSync(ready: boolean) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const layout = useNavLayout();
+  // Sticky things under the header sit at 92 px (header + the top bar); View 2 has no top bar (globals.css [data-nav]).
+  useEffect(() => {
+    document.documentElement.dataset.nav = layout;
+  }, [layout]);
   const { ready: booted, move, finishMove } = useBoot();
   const mode = useSession((s) => s.mode);
   const ready = booted && mode !== "blocked";
@@ -416,6 +423,8 @@ export function Shell({ children }: { children: ReactNode }) {
     );
 
   // docs/DESIGN.md G-1 (global header: navy, 48 px, logo, search, utilities) + G-2 (white navigation bar of tabs).
+  // The navigation itself follows the layout picked per browser (lib/navLayout.ts): View 1 · A / C or View 2.
+  const side = isPublic ? null : layout === "2" ? <MainNav path={path} badge={badge} /> : layout === "1c" ? <RailNav path={path} badge={badge} /> : <SideNav path={path} badge={badge} />;
   return (
     <div className="flex min-h-screen flex-col">
       {/* Two rows (owner, 2026-11-23): logo + search + utilities, then the categories (components/NavBar.tsx). */}
@@ -427,6 +436,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </Link>
         <div className="flex min-w-0 flex-1 justify-center">{ready && !isPublic && <GlobalSearch className="w-full max-w-[560px]" />}</div>
         <div className="flex shrink-0 items-center gap-1">
+          {ready && !isPublic && layout === "2" && <NewMenu />}
           {ready && !isPublic && <SyncButton />}
           <Link
             href="/settings?tab=data"
@@ -448,15 +458,17 @@ export function Shell({ children }: { children: ReactNode }) {
           <ProfileMenu path={path} />
         </div>
       </header>
-      {!isPublic && <CategoryBar path={path} badge={badge} />}
+      {!isPublic && layout !== "2" && <CategoryBar path={path} badge={badge} />}
       {booted && !isPublic && mode === "demo" && <DemoBar />}
       {booted && !isPublic && mode === "legacy" && <LegacyBar />}
       {ready && !isPublic && mode === "account" && <AnnouncementBar />}
       {ready && !isPublic && mode !== "demo" && <ExtensionUpdateBar />}
 
       <div className="flex min-h-0 flex-1">
-        {!isPublic && <SideNav path={path} badge={badge} />}
-        <main className="min-w-0 flex-1 px-4 pt-3 pb-16 md:px-3 md:pb-6">
+        {side}
+        <div className="min-w-0 flex-1">
+        {!isPublic && layout === "2" && ready && <SubBar path={path} badge={badge} />}
+        <main className="min-w-0 px-4 pt-3 pb-16 md:px-3 md:pb-6">
           {/* Legal pages and the 404 don't need the store: render them straight away (crawlers and Google's reviewers read them). */}
           {isPublic ? (
             <div className="mx-auto max-w-[1440px]">{children}</div>
@@ -472,6 +484,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
         </main>
+        </div>
       </div>
       <Toaster />
       <Tour />

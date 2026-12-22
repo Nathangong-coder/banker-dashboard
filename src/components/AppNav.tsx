@@ -4,7 +4,7 @@ import Link from "@/components/Link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Compass, LogOut, Menu as MenuIcon, Moon, ShieldCheck, Sparkles, Sun, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/util";
-import { EMAIL_PAGES, MORE, NAV, PROFILE_PAGES, categoryOf, isActive, type NavPage } from "./navData";
+import { EMAIL_PAGES, MORE, NAV, PROFILE_PAGES, STAGES, categoryOf, isActive, type NavPage } from "./navData";
 import { countName } from "./NavBar";
 
 export { ALL_PAGES, EMAIL_PAGES, IceCube, MORE, NAV, STAGES, PROFILE_PAGES, TRACKING_PAGES, categoryOf, isActive, type NavCategory, type NavPage } from "./navData";
@@ -12,6 +12,7 @@ import { useSession } from "@/lib/session";
 import { isDark, toggleDark } from "./ThemePicker";
 import { SignInButton, signOut } from "./Account";
 import { startTour } from "./Tour";
+import { LayoutPicker } from "./NavViews";
 
 const Count = ({ n }: { n: number }) =>
   n > 0 ? (
@@ -26,6 +27,7 @@ export function SideNav({ path, badge }: { path: string; badge: (href: string) =
   if (!c || c.pages.length < 2) return null;
   return (
     <aside className="sticky top-[92px] hidden h-[calc(100vh-92px)] w-[208px] shrink-0 overflow-y-auto border-r border-top-line bg-side px-2 py-3 text-side-ink md:block">
+      {c.stage ? <StepRail current={c.stage} /> : null}
       <div className="px-2.5 pb-2 text-[12px] text-side-muted">{c.stage ? `Step ${c.stage} · ${c.label}` : c.label}</div>
       <nav aria-label={c.label} className="grid gap-0.5">
         {c.pages.map((p) => {
@@ -47,6 +49,37 @@ export function SideNav({ path, badge }: { path: string; badge: (href: string) =
         })}
       </nav>
     </aside>
+  );
+}
+
+/**
+ * Inside a step (owner, 2026-12-22: "a vertical navbar will pop up so you can navigate directly through the section"):
+ * the 6 steps down the side, each opening its dashboard, the one you're in marked, with that step's tools below.
+ */
+function StepRail({ current }: { current: number }) {
+  return (
+    <nav aria-label="Steps" className="mb-3 border-b border-top-line pb-3">
+      <div className="px-2.5 pb-1.5 text-[12px] text-side-muted">Process</div>
+      <ol className="relative grid gap-0.5">
+        {STAGES.map((st) => {
+          const on = st.stage === current;
+          return (
+            <li key={st.label}>
+              <Link
+                href={`/steps/${st.id}`}
+                aria-current={on ? "step" : undefined}
+                className={cn("flex items-center gap-2.5 rounded px-2.5 py-1.5 text-[13px]", on ? "bg-side-active font-semibold" : "text-side-ink hover:bg-side-hover")}
+              >
+                <span className={cn("num grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold", on ? "bg-brass-strong text-white" : "bg-top-line text-side-ink")} aria-hidden="true">
+                  {st.stage}
+                </span>
+                <span className="truncate">{st.label}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 
@@ -155,6 +188,10 @@ export function ProfileMenu({ path }: { path: string }) {
               {p.label}
             </Link>
           ))}
+          <div className="border-t border-line px-3 pt-2 pb-2">
+            <div className="pb-1.5 text-[12px] text-muted">Layout</div>
+            <LayoutPicker compact />
+          </div>
           <button type="button" role="menuitem" onClick={toggleDark} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-hover">
             {dark ? <Sun className="size-4 text-muted" /> : <Moon className="size-4 text-muted" />}
             {dark ? "Light mode" : "Dark mode"}

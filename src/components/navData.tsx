@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutDashboard, LayoutGrid, GraduationCap, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -40,6 +40,8 @@ export type NavCategory = {
   stage?: number;
   /** The stage's job in one line (menu header, Today's card). */
   job?: string;
+  /** The step's slug: its dashboard is /steps/<id>. */
+  id?: string;
 };
 
 /** Home = the data dashboard (owner, 2026-12-21: "move this home out onto the actual navbar"): first on the bar. */
@@ -49,25 +51,23 @@ export const HOME: NavCategory = {
   pages: [{ href: "/", label: "Home", icon: Home, hint: "Your recruiting in charts: process, pies, weekly activity, top banks" }],
 };
 
+/** Was "Today" (owner, 2026-12-22: "the 'today' page (which should be renamed)"): how far each step has got. */
 export const TODAY: NavCategory = {
-  label: "Today",
+  label: "Pipeline",
   icon: LayoutGrid,
-  pages: [{ href: "/todo", label: "Today", icon: LayoutGrid, hint: "Every stage at a glance: what needs you and how it's going" }],
+  pages: [{ href: "/todo", label: "Pipeline", icon: LayoutGrid, hint: "How far each step has got, and the next thing to do in each" }],
 };
 
 /**
- * Overview (owner, 2026-12-21: "title 1 is more of a tracking/overview hub … should be its own, separate thing in the
- * navbar"): where every firm and application stands. Was stage 1 "Openings"; now its own menu next to Process.
+ * Where every firm stands (was the "Overview" menu, before that stage 1 "Openings"). Owner, 2026-12-22: "the
+ * 'overview' tab can also disappear - analytics should move into 'more', 'process tracker' should go under … step 5".
+ * Not on the bar any more; Pipeline's first card uses it.
  */
-export const OVERVIEW: NavCategory = {
-  label: "Overview",
+export const WHERE_FIRMS: NavCategory = {
+  label: "Where firms stand",
   icon: Workflow,
-  job: "Where every firm and application stands",
-  pages: [
-    { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and each bank's steps" },
-    { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Where each application stands, from your emails and portals", shortcut: true },
-    { href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" },
-  ],
+  job: "Each firm's recruiting step, from watching to an offer",
+  pages: [{ href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and each bank's steps" }],
 };
 
 /**
@@ -77,10 +77,12 @@ export const OVERVIEW: NavCategory = {
 export const STAGES: NavCategory[] = [
   {
     stage: 1,
+    id: "outreach",
     label: "Cold outreach",
     icon: IceCube,
     job: "Find bankers and send first emails",
     pages: [
+      { href: "/steps/outreach", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
       { href: "/outreach", label: "Outreach home", icon: Send, hint: "Firms missing people: find, draft and schedule first emails" },
       { href: "/find", label: "Find people", icon: Search, hint: "Pick firms and who qualifies; Coverage searches LinkedIn in your browser" },
       { href: "/drafts", label: "First-email drafts", icon: Mail, hint: "Write, check and put first emails in Gmail" },
@@ -89,20 +91,24 @@ export const STAGES: NavCategory[] = [
   },
   {
     stage: 2,
+    id: "followups",
     label: "Follow-ups",
     icon: Mail,
     job: "Nudge people who haven't replied",
     pages: [
+      { href: "/steps/followups", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
       { href: "/followups", label: "Follow-ups due", icon: Mail, hint: "Follow-ups to draft and schedule, and who's waiting on a reply" },
       { href: "/outgoing", label: "Scheduled emails", icon: Inbox, hint: "Every email on its way: drafts, scheduled in Gmail, sent" },
     ],
   },
   {
     stage: 3,
+    id: "replies",
     label: "Replies",
     icon: MessagesSquare,
     job: "Answer everyone who's talking to you",
     pages: [
+      { href: "/steps/replies", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
       { href: "/owed", label: "What you owe", icon: ListTodo, hint: "Replies, thank-yous, check-ins and reminders, by when they're due" },
       { href: "/think", label: "Replies & thank-yous", icon: Flame, hint: "Everyone who wrote back or met you, and why they're on the list" },
       { href: "/ongoing", label: "Conversations", icon: MessagesSquare, hint: "Every email thread with a banker, by who owes the next email" },
@@ -111,30 +117,36 @@ export const STAGES: NavCategory[] = [
   },
   {
     stage: 4,
+    id: "updates",
     label: "Status updates",
     icon: Wrench,
     job: "Keep every firm's status right",
     pages: [
+      { href: "/steps/updates", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
       { href: "/corrections", label: "Corrections", icon: Wrench, hint: "Fix anything Coverage guessed: firms, offices, people, chats" },
       { href: "/applications?tab=status", label: "Rejections & rounds", icon: BriefcaseBusiness, hint: "Set an application's step; Coverage reads your emails for it", shortcut: true },
     ],
   },
   {
     stage: 5,
+    id: "applications",
     label: "Applications",
     icon: BriefcaseBusiness,
-    job: "Find roles and apply",
+    job: "Apply to this cycle's programs and track each firm's process",
     pages: [
-      { href: "/applications", label: "Applications", icon: BriefcaseBusiness, hint: "Jobs you're applying to, autofill and resumes" },
-      { href: "/applications?find=1", label: "Find jobs", icon: Search, hint: "New postings at your firms, reviewed for you", shortcut: true },
+      { href: "/steps/applications", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
+      { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and each bank's steps" },
+      { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Where each application stands, from your emails and portals", shortcut: true },
     ],
   },
   {
     stage: 6,
+    id: "prep",
     label: "Interview prep",
     icon: Coffee,
     job: "Get ready for calls and interviews",
     pages: [
+      { href: "/steps/prep", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
       { href: "/prep", label: "Coffee chat prep", icon: Coffee, hint: "Brief, questions and grading for a chat" },
       { href: "/calendar", label: "Calendar", icon: CalendarDays, hint: "Coffee chats and info sessions on your calendar" },
       { href: "/log", label: "Activity log", icon: NotebookPen, hint: "Every conversation you've logged" },
@@ -147,6 +159,15 @@ export const PROCESS_MENU: NavCategory = { label: "Process", icon: Workflow, pag
 
 /** More: everything that isn't one stage's work. */
 export const MORE: NavCategory[] = [
+  {
+    label: "Sophomore summer",
+    icon: GraduationCap,
+    pages: [
+      { href: "/sophomore", label: "Sophomore summer", icon: GraduationCap, hint: "The sophomore internship hunt, compressed: programs, deadlines, bulk apply" },
+      { href: "/applications", label: "Applications & autofill", icon: BriefcaseBusiness, hint: "Jobs you're applying to, mass-apply with autofill, resumes" },
+      { href: "/applications?find=1", label: "Find jobs", icon: Search, hint: "New postings at your firms, reviewed for you", shortcut: true },
+    ],
+  },
   {
     label: "Banks",
     icon: Building2,
@@ -166,13 +187,18 @@ export const MORE: NavCategory[] = [
       { href: "/inbox", label: "Clean inbox", icon: Archive, hint: "Sort your Gmail inbox: keep what matters, archive the rest" },
     ],
   },
+  {
+    label: "Reports",
+    icon: BarChart3,
+    pages: [{ href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" }],
+  },
   // No Agent tab (owner, 2026-12-03: "don't make an agent tab, make things use agents as a default"): the browser
   // agent backs up the fixed steps where they run; its settings are Settings → Data → AI backup.
 ];
 export const MORE_CATEGORY: NavCategory = { label: "More", icon: LayoutGrid, pages: MORE.flatMap((c) => c.pages) };
 
-/** Every category with its own pages (search, the phone menu, the left sidebar): Home, Today, Overview, the 6 steps. */
-export const NAV: NavCategory[] = [HOME, TODAY, OVERVIEW, ...STAGES];
+/** Every category with its own pages (search, the phone menu, the left sidebar): Home, Pipeline, the 6 steps. */
+export const NAV: NavCategory[] = [HOME, TODAY, ...STAGES];
 
 /** In the profile menu, not the bar. */
 export const PROFILE_PAGES: NavPage[] = [
