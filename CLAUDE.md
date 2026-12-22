@@ -2533,7 +2533,7 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 
 ## Navigation layouts (View 1 · A / C, View 2) + team colors (owner, 2026-12-22)
 
-- **Layouts** (`lib/navLayout.ts`, localStorage `coverage:nav`, default `1c`; picker = profile menu → Layout and
+- **Layouts** (`lib/navLayout.ts`, localStorage `coverage:nav`, default `1a` (owner, 2026-12-22; revisit with user feedback); picker = profile menu → Layout and
   Settings → Appearance, `NavViews.tsx#LayoutPicker`): **View 1 · A** = top bar + `AppNav.tsx#SideNav` (step list with
   names, then the section's pages); **View 1 · C** = top bar + `NavViews.tsx#RailNav` (dark 56 px rail: Home, Pipeline,
   steps 1–6 as numbers with an amber dot when something's due, ⋯ = peek at More; names only as tooltips) + the section's
