@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
  * - "1a": View 1 · A — the top bar (Home, Pipeline, Process, More) + a light left list (the 6 steps, then this
  *   section's pages, with labels). The default (owner, 2026-12-22; to revisit with user feedback).
  * - "1c": View 1 · C — the top bar + a compact dark rail (icons and step numbers only) and, next to it, this section's
- *   pages. The default: "the expanded left rail depending on the process bar … exactly what we need".
+ *   pages ("the expanded left rail depending on the process bar … exactly what we need").
  * - "2": View 2 — no top bar: the main navigation runs down the left, and a section's steps / pages are a small
  *   horizontal bar above the page.
  */
