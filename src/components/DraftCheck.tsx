@@ -21,6 +21,7 @@ import { Button, Input, Menu, Select, Textarea, toast } from "./ui";
 import { ConnectionChip } from "./ConnectionChip";
 import { NameWarning } from "./NameWarning";
 import { FirmSummary, useFirmRows } from "./FirmContext";
+import { TeamTag } from "./TeamSeats";
 
 /**
  * Step 2 of first-email drafts (owner, 2026-12-22: "make sure the linkedin is accessible, so the user can double-check
@@ -127,7 +128,10 @@ export function DraftCheckPane(p: {
           <Link href={`/person?id=${encodeURIComponent(c.id)}`} className="text-[16px] font-semibold text-ink hover:underline">
             {c.name}
           </Link>
-          <div className="text-[12.5px] text-ink-2">{[c.position || "Title not set", c.bank, [c.region !== "Other" ? c.region : "", teamOf(c)].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</div>
+          <div className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-2">
+            <span>{[c.position || "Title not set", c.bank].join(" · ")}</span>
+            <TeamTag office={c.region !== "Other" ? c.region : undefined} team={teamOf(c) || undefined} />
+          </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <a
               href={linkedinHref(c)}

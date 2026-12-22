@@ -18,7 +18,7 @@ import { Button, Progress, Select } from "./ui";
 import { ConnectionChip } from "./ConnectionChip";
 import { EditContactButton, openContactEditor } from "./EditContact";
 import { openEmailFinder } from "./FindEmail";
-import { desksText } from "./BankDeskPicker";
+import { DeskSeats, TeamTag } from "./TeamSeats";
 import type { BankView } from "./useBankViews";
 import type { useTaste } from "@/lib/tasteActions";
 
@@ -155,7 +155,7 @@ export function DraftsWrite(p: {
         // Ready people first (strongest connection first), then the ones waiting on something, in place.
         const ordered = [...byConnection(people.filter((c) => !blockerOf(c)), (x) => plans.get(x.id)), ...people.filter((c) => blockerOf(c))];
         for (const c of ordered) {
-          const label = [c.region !== "Other" ? c.region : "", teamOf(c)].filter(Boolean).join(" ") || "Office and team not set";
+          const label = [c.region !== "Other" ? c.region : "", teamOf(c)].join("|");
           sub.set(label, [...(sub.get(label) ?? []), c]);
         }
         return (
@@ -166,16 +166,16 @@ export function DraftsWrite(p: {
               </Link>
               <span className="text-[12px] text-muted">
                 {readyHere} ready{people.length > readyHere ? ` · ${people.length - readyHere} not yet` : ""}
-                {desks.length ? ` · going for ${desksText(desks)}` : ""}
               </span>
+              {viewOf.get(key)?.tally && <DeskSeats tally={viewOf.get(key)!.tally} className="ml-auto self-center" />}
             </header>
             {[...sub].map(([label, list]) => {
               const outside = desks.length > 0 && !desks.some((d) => locationMatches(d.office, list[0]));
               return (
                 <div key={label} className="pb-1">
-                  <div className={cn("px-4 pt-1 pb-0.5 text-[11.5px]", outside ? "text-amber" : "text-muted")}>
-                    {label}
-                    {outside ? ` · not an office you're going for` : ""}
+                  <div className={cn("flex items-center gap-2 px-4 pt-1.5 pb-0.5 text-[12px] font-medium", outside ? "text-amber" : "text-ink-2")}>
+                    <TeamTag office={label.split("|")[0] || undefined} team={label.split("|")[1] || undefined} />
+                    {outside && <span className="font-normal">· not an office you&apos;re going for</span>}
                   </div>
                   <ul>
                     {list.map((c) => {

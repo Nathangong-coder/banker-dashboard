@@ -2530,3 +2530,22 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   junior / full-time cycles (a board switch only with 2+), never the sophomore one.
 - Click-tested on the 127.0.0.1 demo: step 2 review marks + Wrong hook picker, I choose pickers, Skip; More menu inside
   the window at 1400; /steps/*, Pipeline, /sophomore, /drafts at 390 px no horizontal scroll; console clean.
+
+## Navigation layouts (View 1 · A / C, View 2) + team colors (owner, 2026-12-22)
+
+- **Layouts** (`lib/navLayout.ts`, localStorage `coverage:nav`, default `1c`; picker = profile menu → Layout and
+  Settings → Appearance, `NavViews.tsx#LayoutPicker`): **View 1 · A** = top bar + `AppNav.tsx#SideNav` (step list with
+  names, then the section's pages); **View 1 · C** = top bar + `NavViews.tsx#RailNav` (dark 56 px rail: Home, Pipeline,
+  steps 1–6 as numbers with an amber dot when something's due, ⋯ = peek at More; names only as tooltips) + the section's
+  pages next to it (no hints); **View 2** = no top bar: `MainNav` down the left (Home, Pipeline, Process 1–6 with counts,
+  More groups that fold) + `SubBar` above the page (the 6 steps as a path, then the section's pages as small tabs; a step's
+  dashboard is "Overview"), "+ New" moves to the header. `html[data-nav]` is set by Shell; globals.css moves
+  `md:top-[92px]` sticky bars to 48 px in View 2. Phones use the menu in every layout.
+- **Process menu (View 1):** each column = numbered circle + step name (opens `/steps/<id>`, its job as the tooltip), tools
+  without the hint lines (hints are tooltips).
+- **Team colors** (`components/TeamSeats.tsx`): one `--chart-*` color per team (`teamColor`; Tech = TMT, Generalist =
+  M&A). `TeamTag` (dot + "SF Tech") on drafts step 1 groups and step 2's header; `DeskSeats` = office code + a dot per seat
+  in the team's color (filled = someone waiting / talking, hollow = open) on Step 1's dashboard rows and each bank in drafts
+  step 1; `TeamLegend` on Step 1's dashboard. No "missing one in Texas" sentences.
+- Checked on the 127.0.0.1 demo in all three layouts (step 1 dashboard, drafts, coverage), 390 px no horizontal scroll,
+  console clean.

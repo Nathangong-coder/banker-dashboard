@@ -196,22 +196,20 @@ function BarMenu({
 /** Process: the 6 steps side by side, each a column titled "Step N" with its tools (owner, 2026-12-21). */
 function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: string) => number; onPick: () => void }) {
   return (
-    <div className="w-[min(1180px,calc(100vw-160px))]">
+    <div className="w-[min(1100px,calc(100vw-160px))]">
       <ol className="grid grid-cols-2 gap-px bg-line lg:grid-cols-3 xl:grid-cols-6">
         {STAGES.map((s) => (
           <li key={s.label} className="bg-panel px-1.5 pt-2.5 pb-2">
-            <div className="px-2.5 pb-1.5">
-              <div className="flex items-center gap-1.5 text-[11.5px] text-muted">
-                <span className="num grid size-4 place-items-center rounded-full bg-navy text-[10px] font-semibold text-white" aria-hidden="true">
-                  {s.stage}
-                </span>
-                Step {s.stage}
-              </div>
-              <Link href={`/steps/${s.id}`} onClick={onPick} className="mt-0.5 block text-[14px] font-semibold text-ink hover:text-brass-ink hover:underline">
-                {s.label}
-              </Link>
-              <div className="text-[12px] leading-snug text-muted">{s.job}</div>
-            </div>
+            {/* Less text (owner, 2026-12-22): the step's number and name open its dashboard; what it's for is the tooltip. */}
+            <Link href={`/steps/${s.id}`} onClick={onPick} title={s.job} className="group mb-1 flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-hover">
+              <span
+                className={cn("num grid size-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold", categoryOf(path) === s ? "bg-brass-strong text-white" : "bg-navy text-white")}
+                aria-hidden="true"
+              >
+                {s.stage}
+              </span>
+              <span className="text-[14px] font-semibold text-ink group-hover:text-brass-ink">{s.label}</span>
+            </Link>
             {s.pages
               .filter((p) => !p.href.startsWith("/steps/"))
               .map((p) => (
@@ -235,23 +233,23 @@ function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: str
 function MenuLink({ p, path, badge, onPick, compact }: { p: NavPage; path: string; badge: (href: string) => number; onPick: () => void; compact?: boolean }) {
   const here = !p.shortcut && isActive(p.href, path);
   return (
-    <Link role="menuitem" href={p.href} onClick={onPick} aria-current={here ? "page" : undefined} className={cn("flex items-start gap-2.5 rounded-md px-2.5 hover:bg-hover", compact ? "py-1.5" : "py-2", here && "bg-brass-soft")}>
-      <span className={cn("mt-0.5 grid shrink-0 place-items-center rounded-md", compact ? "size-7" : "size-8", here ? "bg-brass-strong text-white" : "bg-hover text-muted")}>
+    <Link role="menuitem" href={p.href} onClick={onPick} title={compact ? p.hint : undefined} aria-current={here ? "page" : undefined} className={cn("flex items-start gap-2.5 rounded-md px-2.5 hover:bg-hover", compact ? "py-1" : "py-2", here && "bg-brass-soft")}>
+      <span className={cn("grid shrink-0 place-items-center rounded-md", compact ? "size-6" : "mt-0.5 size-8", here ? "bg-brass-strong text-white" : "bg-hover text-muted")}>
         <p.icon className={compact ? "size-3.5" : "size-4"} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("flex items-center gap-2 font-semibold", compact ? "text-[12.5px]" : "text-[13px]")}>
+        <span className={cn("flex items-center gap-2", compact ? "min-h-6 text-[12.5px]" : "text-[13px] font-semibold")}>
           {p.label}
           <Count n={badge(p.href)} />
         </span>
-        {p.hint && <span className={cn("block text-muted", compact ? "text-[11.5px] leading-snug" : "text-[12px]")}>{p.hint}</span>}
+        {p.hint && !compact && <span className="block text-[12px] text-muted">{p.hint}</span>}
       </span>
     </Link>
   );
 }
 
 /** "+ New": the things you start most, from anywhere (Salesforce's global actions). */
-function NewMenu() {
+export function NewMenu() {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [inviting, setInviting] = useState(false);

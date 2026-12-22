@@ -1,5 +1,7 @@
 "use client";
 
+import { LayoutPicker } from "@/components/NavViews";
+
 import { TopBanksCard } from "@/components/TopBanks";
 import { AgentSettings } from "@/components/AgentSettings";
 import { TrackingStatus } from "@/components/TrackingStatus";
@@ -572,10 +574,18 @@ function SettingsBody() {
         )}
         {tab === "account" && <AccountSettings />}
         {tab === "appearance" && (
-          <Card>
-            <CardHeader title="Color theme" sub="Applies right away, in this browser." />
-            <ThemePicker />
-          </Card>
+          <>
+            <Card>
+              <CardHeader title="Navigation" sub="How the menus are laid out. Applies right away, in this browser." />
+              <div className="px-4 pb-4">
+                <LayoutPicker />
+              </div>
+            </Card>
+            <Card>
+              <CardHeader title="Color theme" sub="Applies right away, in this browser." />
+              <ThemePicker />
+            </Card>
+          </>
         )}
         {tab === "backup" && (
           <>

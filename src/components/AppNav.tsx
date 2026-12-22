@@ -12,6 +12,7 @@ import { useSession } from "@/lib/session";
 import { isDark, toggleDark } from "./ThemePicker";
 import { SignInButton, signOut } from "./Account";
 import { startTour } from "./Tour";
+import { LayoutPicker } from "./NavViews";
 
 const Count = ({ n }: { n: number }) =>
   n > 0 ? (
@@ -187,6 +188,10 @@ export function ProfileMenu({ path }: { path: string }) {
               {p.label}
             </Link>
           ))}
+          <div className="border-t border-line px-3 pt-2 pb-2">
+            <div className="pb-1.5 text-[12px] text-muted">Layout</div>
+            <LayoutPicker compact />
+          </div>
           <button type="button" role="menuitem" onClick={toggleDark} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-hover">
             {dark ? <Sun className="size-4 text-muted" /> : <Moon className="size-4 text-muted" />}
             {dark ? "Light mode" : "Dark mode"}

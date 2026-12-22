@@ -11,6 +11,7 @@ import { STATE_WORD, tone } from "./ProcessByBank";
 import { useHomeBanks } from "./HomeDashboard";
 import { useBankSteps, type BankStepsRow } from "./useBankSteps";
 import { useStageData } from "./useStageData";
+import { DeskSeats, TeamLegend } from "./TeamSeats";
 
 /**
  * One step's dashboard (owner, 2026-12-22: "if you click on like step 1 vs step 2 vs step 6, it should bring you to an
@@ -66,6 +67,7 @@ export function StepDashboard({ id }: { id: string }) {
             <div className="mb-1.5 text-[12.5px] text-muted">
               {rows.length} banks on your board · {counts.now} need you here
             </div>
+            {n === 1 && <TeamLegend className="mb-2" teams={rows.flatMap((r) => r.v.desks.map((d) => d.team))} />}
             <div className="flex h-3 gap-[2px] overflow-hidden rounded-[3px]" role="img" aria-label={(["now", "active", "todo", "done"] as StepState[]).map((st) => `${counts[st]} ${STATE_WORD[st].toLowerCase()}`).join(", ")}>
               {(["now", "active", "todo", "done"] as StepState[])
                 .filter((st) => counts[st])
@@ -151,7 +153,14 @@ function BankRow({ r, n, full }: { r: BankStepsRow; n: number; full: boolean }) 
         </Link>
         {r.v.starred && <Star className="size-3 fill-brass text-brass" aria-label="Top 10" />}
         <span className="text-[11.5px] text-muted">{BANK_TYPE_SHORT[r.type]}</span>
-        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">{step.headline}</span>
+        {n === 1 && r.v.tally.desks.length ? (
+          <span className="flex min-w-0 flex-1 items-center gap-3">
+            <DeskSeats tally={r.v.tally} />
+            <span className="text-[12px] text-muted">{r.v.tally.emailed} emailed</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">{step.headline}</span>
+        )}
         <ol className="flex gap-1" aria-label="All steps at this bank">
           {r.steps.map((s) => (
             <li key={s.stage} title={`Step ${s.stage} · ${s.label}: ${STATE_WORD[s.state]}`} className={cn("size-2.5 rounded-full border border-line-2", tone(s.state), s.stage === n && "ring-2 ring-brass-strong ring-offset-1 ring-offset-panel")}>
