@@ -54,6 +54,12 @@ export interface RecruitingProfile {
    * job and people searches look for. Undefined = investment banking (accounts from before this).
    */
   sectors?: SectorId[];
+  /**
+   * The sophomore internship (owner, 2026-12-22: "on onboarding make sure to ask if they've found a sophomore
+   * internship or not"): found = that cycle is done, so setup and the Process board drop it; looking = it's on
+   * More → Sophomore summer, kept apart from the junior summer analyst process. Undefined = not asked (not a sophomore).
+   */
+  sophomore?: "looking" | "found";
 }
 
 export const YEAR_LABEL: Record<SchoolYear, string> = {
@@ -86,6 +92,9 @@ export function gradYearFor(year: SchoolYear, now = new Date()): number {
 }
 
 /** The cycles still ahead of you: summers before graduation that haven't started, then full-time. */
+/** Your cycles without the sophomore one when you've said you already have that internship. */
+export const activeCycles = <C extends { kind: CycleKind }>(cycles: C[], r?: Pick<RecruitingProfile, "sophomore">): C[] => (r?.sophomore === "found" ? cycles.filter((c) => c.kind !== "sophomore") : cycles);
+
 export function cyclesFor(year: SchoolYear, gradYear: number, now = new Date()): { summer: number; kind: CycleKind }[] {
   const all: { summer: number; kind: CycleKind }[] =
     year === "masters"

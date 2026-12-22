@@ -4,17 +4,15 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Star } from "lucide-react";
 import Link from "./Link";
 import { useStore } from "@/lib/store";
-import { canonBank } from "@/lib/banks";
 import { healthColor } from "@/lib/bankHealth";
-import { BANK_TYPE_SHORT, bankTypeOf } from "@/lib/bankTypes";
-import { bankActivity, bankStages, focusStep, nextAction, type BankStep, type StepState } from "@/lib/bankStages";
-import type { TodoItem } from "@/lib/todoList";
+import { BANK_TYPE_SHORT } from "@/lib/bankTypes";
+import { bankActivity, focusStep, nextAction, type BankStep, type StepState } from "@/lib/bankStages";
 import { columnsOf } from "@/lib/processTracker";
 import { cn } from "@/lib/util";
 import { Button, Card } from "./ui";
 import { PATH_FIRST, PATH_LAST, PATH_MID } from "./crm";
 import type { BankView } from "./useBankViews";
-import { useStageData } from "./useStageData";
+import { useBankSteps } from "./useBankSteps";
 
 /**
  * Process → By bank (owner, 2026-12-21; 6 steps in the bar's order since the same day: "all the 7-step process is integrated together, per bank. that's what
@@ -23,10 +21,10 @@ import { useStageData } from "./useStageData";
  * stepper; opening a bank shows the record layout. The steps adjust to the kind of firm (lib/bankStages.ts).
  */
 
-const STATE_WORD: Record<StepState, string> = { done: "Done", now: "Needs you", active: "In progress", todo: "Not started", na: "Not used here" };
+export const STATE_WORD: Record<StepState, string> = { done: "Done", now: "Needs you", active: "In progress", todo: "Not started", na: "Not used here" };
 
 /** Colors per state: done = accent-soft with a check, needs you = amber, in progress = blue, not started = neutral. */
-const tone = (s: StepState, picked?: boolean) =>
+export const tone = (s: StepState, picked?: boolean) =>
   cn(
     s === "done" && "bg-brass-soft text-brass-ink",
     s === "now" && "bg-amber-soft text-amber font-semibold",
@@ -37,37 +35,8 @@ const tone = (s: StepState, picked?: boolean) =>
   );
 
 export function ProcessByBank({ views }: { views: BankView[] }) {
-  const coverage = useStore((s) => s.coverage);
-  const { items, now } = useStageData();
+  const { rows, now } = useBankSteps(views);
   const [open, setOpen] = useState<string | null>(null);
-  const rows = useMemo(() => {
-    const byBank = new Map<string, TodoItem[]>();
-    for (const i of items) {
-      if (!i.c?.bank) continue;
-      const k = canonBank(i.c.bank);
-      byBank.set(k, [...(byBank.get(k) ?? []), i]);
-    }
-    return views
-      .map((v) => {
-        const type = bankTypeOf(v.r, coverage);
-        const o = coverage.opened?.[v.r.key];
-        const steps = bankStages({
-          key: v.r.key,
-          name: v.r.name,
-          type,
-          column: v.column.id,
-          openedAt: o && !o.by ? `${o.at}T12:00:00` : undefined,
-          app: v.app,
-          contacts: v.r.allContacts,
-          items: byBank.get(v.r.key) ?? [],
-          tally: v.tally,
-          health: v.health,
-          now,
-        });
-        return { v, type, steps, needs: steps.filter((s) => s.state === "now").length };
-      })
-      .sort((a, b) => a.v.topRank - b.v.topRank || b.needs - a.needs || b.v.u.score - a.v.u.score || a.v.r.name.localeCompare(b.v.r.name));
-  }, [views, items, coverage, now]);
 
   if (!rows.length) return <Card className="px-4 py-8 text-center text-[13px] text-muted">No banks match these filters.</Card>;
   const needing = rows.filter((r) => r.needs).length;

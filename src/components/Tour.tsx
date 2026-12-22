@@ -50,10 +50,9 @@ export const TOURS: Record<TourId, TourDef> = {
     stops: [
       { path: "/", title: "Welcome to Coverage", body: "A quick look at where things are. After this, each section has its own tour (Home → Learn each section) that sets it up with you and has you try it." },
       { path: "/", target: "cat-Home", title: "Home", body: ({ cycles }) => `Your recruiting in charts: where every bank is, who's replied, what you sent each week${cycles.length ? `, and your cycles (${cycles.join("; ")})` : ""}.` },
-      { target: "cat-Today", title: "Today", body: "Every step at a glance: what needs you in each and how it's going." },
-      { target: "cat-Process", title: "Process: the 6 steps", body: "Recruiting in order: Cold outreach, Follow-ups, Replies, Status updates, Applications, Interview prep. Hover to see each step's tools in a column; click to keep it open." },
-      { target: "cat-Overview", title: "Overview", body: "Where every firm and application stands: the Process tracker (a board, or each bank's steps), application status and analytics." },
-      { target: "cat-More", title: "More", body: "Everything else: the coverage map, Rolodex and spreadsheet, email tracking and reminders." },
+      { target: "cat-Pipeline", title: "Pipeline", body: "How far each step has got: where your banks stand in each and the next thing to do there." },
+      { target: "cat-Process", title: "Process: the 6 steps", body: "Recruiting in order: Cold outreach, Follow-ups, Replies, Status updates, Applications, Interview prep. Hover to see each step's tools; click a step's name for its dashboard of every bank." },
+      { target: "cat-More", title: "More", body: "Everything else: Sophomore summer (bulk applications), the coverage map, Rolodex and spreadsheet, email tracking, reminders and analytics." },
       { target: "new", title: "+ New", body: "Add a person, a chat log, a reminder or a calendar invite from any page." },
       { target: "help", title: "Lost? Press ?", body: "Replays any tour, reopens your setup (it's saved) and shows the checklist." },
       { target: "profile", title: "Settings", body: "Profile, email settings (templates, signature, send times), keys and reminders." },

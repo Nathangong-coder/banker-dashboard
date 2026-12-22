@@ -529,3 +529,10 @@ thead th {
     animation: none;
   }
 }
+
+/* View 2 (lib/navLayout.ts) has no category bar: things that stick under it at 92 px stick under the 48 px header. */
+@media (min-width: 768px) {
+  [data-nav="2"] .md\:top-\[92px\] {
+    top: 48px;
+  }
+}

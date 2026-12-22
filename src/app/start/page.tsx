@@ -20,6 +20,7 @@ import {
   YEAR_LABEL,
   boardsFrom,
   cycleName,
+  activeCycles,
   cyclesFor,
   defaultTimeline,
   desksFrom,
@@ -144,12 +145,12 @@ export default function StartPage() {
   const rp = a.recruiting;
   const setRp = (f: (r: RecruitingProfile) => RecruitingProfile) => setA((x) => ({ ...x, recruiting: f(x.recruiting) }));
   const setCycle = (i: number, f: (c: RecruitingCycle) => RecruitingCycle) => setRp((r) => ({ ...r, cycles: r.cycles.map((c, j) => (j === i ? f(c) : c)) }));
-  const options = useMemo(() => cyclesFor(rp.year, rp.gradYear), [rp.year, rp.gradYear]);
+  const options = useMemo(() => activeCycles(cyclesFor(rp.year, rp.gradYear), rp), [rp]);
 
   /** Moving on from step 1 / 2: build the cycles the first time (or when the year changed), with suggested firms. */
   const ensureCycles = () =>
     setRp((r) => {
-      const opts = cyclesFor(r.year, r.gradYear);
+      const opts = activeCycles(cyclesFor(r.year, r.gradYear), r);
       const valid = r.cycles.filter((c) => opts.some((o) => o.summer === c.summer && o.kind === c.kind));
       if (valid.length) return { ...r, cycles: valid, focus: valid.some((c) => c.summer === r.focus) ? r.focus : valid[0].summer };
       const picks = opts.filter((o) => o.kind !== "freshman").slice(0, 2);
@@ -392,6 +393,18 @@ function AboutYou({ a, setA }: { a: SetupAnswers; setA: (f: (x: SetupAnswers) =>
         <Field label="Graduation year" hint="Change it if you're graduating early or late.">
           <Input type="number" min={2025} max={2035} value={rp.gradYear} onChange={(e) => setA((x) => ({ ...x, recruiting: { ...x.recruiting, gradYear: Number(e.target.value) || x.recruiting.gradYear, cycles: [] } }))} />
         </Field>
+        {cyclesFor(rp.year, rp.gradYear).some((c) => c.kind === "sophomore") && (
+          <Field label="Sophomore internship" hint="It recruits on its own, earlier and lighter timeline, so Coverage keeps it apart from the junior summer analyst process.">
+            <Select
+              className="w-full"
+              value={rp.sophomore ?? "looking"}
+              onChange={(e) => setA((x) => ({ ...x, recruiting: { ...x.recruiting, sophomore: e.target.value as "looking" | "found", cycles: [] } }))}
+            >
+              <option value="looking">Still looking for one</option>
+              <option value="found">I&apos;ve found one already</option>
+            </Select>
+          </Field>
+        )}
         <Field label="Major">
           <Input value={a.major} onChange={set("major")} placeholder="Economics" />
         </Field>
