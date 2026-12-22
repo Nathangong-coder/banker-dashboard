@@ -3,8 +3,8 @@
  *
  * Order: an attendee's email is one of your contacts' → their full name in the title/description ("Nathan<>Elixa
  * Kim Coffee Chat") → a first name that only one of them has ("Nathan<>Elixa Coffee Chat", the title the dashboard's
- * own invites use). Names only count when the guest list doesn't rule the person out (`couldBeWith`). An event with no match that still looks like a chat ("coffee", "call", "A<>B") is kept by its
- * title, so a chat with someone not in the tracker yet is still on the list.
+ * own invites use). Names only count when the guest list doesn't rule the person out (`couldBeWith`). Whether the event is a chat at all is
+ * lib/meetingKind.ts.
  */
 
 export interface MatchPerson {
@@ -29,8 +29,6 @@ export interface MatchEvent {
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9@.]+/g, " ").trim();
 const hasWord = (text: string, w: string) => !!w && ` ${text} `.includes(` ${w} `);
-
-export const looksLikeChat = (title: string) => /coffee|chat|call|catch ?up|intro|<>|\bx\b|zoom|teams|meet(ing)?\b|connect/i.test(title);
 
 /**
  * Could this event be with them? An event with guests is only with a contact whose email is one of the guests, or whose

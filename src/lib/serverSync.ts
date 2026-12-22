@@ -7,7 +7,7 @@ import { warmByBank } from "./followupsOverview";
 import { create } from "zustand";
 import { useStore } from "./store";
 import { requireAccount, useSession } from "./session";
-import { latestIso } from "./util";
+import { latestIso, uid } from "./util";
 import { appliedWatch } from "./appliedWatch";
 import { openedPatch, openingsWatch, type FoundOpening } from "./openingsWatch";
 import { sectorsOf } from "./sectors";
@@ -33,6 +33,8 @@ import { matchTrackedSends, refreshMx, registerSwept } from "./trackingActions";
 import type { SweptWire } from "./trackingView";
 import { trackingArmOf } from "./outreach";
 import { ntfyFor } from "./nightChannels";
+import { telegramFor } from "./telegram";
+import { applyStages, stageTodos, type SeenStage } from "./stageWatch";
 
 /**
  * The browser half of automatic sending (server half: app/api/server). The browser keeps the source of truth and
@@ -45,6 +47,7 @@ export interface ServerStatus {
   whatsapp: boolean;
   /** The server pushes the 9 PM text to your ntfy topic too. */
   ntfy?: boolean;
+  telegram?: boolean;
   /** The server may read your Google Calendar (for the 9 PM thank-you reminders). False = reconnect to add it. */
   calendar?: boolean;
   /** The server may read Gmail (hourly reply / thank-you / referral tracking). False = reconnect to add it. */
@@ -58,7 +61,7 @@ export interface ServerStatus {
   /** Opening alerts: when the server last read Adventis' emails / the career boards, and how many banks it saw open. */
   openings?: { found: number; mailAt?: string; boardsAt?: string; error?: string };
   /** "You applied" texts: when the server last read application emails, and the newest confirmation it found. */
-  applied?: { at?: string; error?: string; last?: { firm: string; at: string } };
+  applied?: { at?: string; error?: string; last?: { firm: string; at: string }; lastNews?: { firm: string; kind: string; at: string } };
   syncedAt?: string;
   error?: string;
 }
@@ -66,6 +69,7 @@ export const useServerStatus = create<{ status: ServerStatus | null }>(() => ({ 
 
 const rand = (n: number) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
+type AppliedWire = Omit<NonNullable<ServerStatus["applied"]>, "lastNews"> & { stages?: (SeenStage & { firm: string })[] };
 type OpeningsWire = { found: FoundOpening[]; mailAt?: string; boardsAt?: string; error?: string };
 
 /** This browser's server account, made on first use. */
@@ -263,18 +267,34 @@ export function progressFor(st: ReturnType<typeof useStore.getState>, opts: { al
 function watchesFor(st: ReturnType<typeof useStore.getState>) {
   const openings = st.settings.alerts?.openings !== false;
   const text = st.settings.alerts?.applied !== false;
-  if (!openings && !text) return { openings: null, applied: null };
+  const news = st.settings.alerts?.news !== false;
+  if (!openings && !text && !news) return { openings: null, applied: null };
   try {
     const rows = buildCoverage({ contacts: st.contacts, tables: st.tables, targets: st.targets, coverage: { ...st.coverage, plan: undefined }, banks: st.banks, followUp: st.settings.followUp });
     const summer = targetSummer([st.apply.profile.gradDate, st.settings.profile.year]);
     const mine = { rows, coverage: st.coverage, contacts: st.contacts, jobs: st.apply.jobs, summer };
     return {
       openings: openings ? openingsWatch({ ...mine, boards: st.apply.finder?.boards ?? [], taste: tasteOf(st), sectors: sectorsOf(st.settings.recruiting) }) : null,
-      applied: appliedWatch({ ...mine, text }),
+      applied: appliedWatch({ ...mine, text, news }),
     };
   } catch {
     return { openings: undefined, applied: undefined };
   }
+}
+
+/** Application news the server read (interview, test, offer, no) → your tracked jobs, the Process board and To-do (lib/stageWatch.ts). */
+function applyNews(news: (SeenStage & { firm: string })[]) {
+  const st = useStore.getState();
+  const jobs = applyStages(st.apply.jobs, news, () => uid("job"));
+  if (jobs !== st.apply.jobs) {
+    st.setApply((a) => ({ ...a, jobs: applyStages(a.jobs, news, () => uid("job")) }));
+    void import("./jobReviewRun").then((m) => m.assignSheetRows()).catch(() => undefined);
+  }
+  const todos = stageTodos(news, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const have = st.coverage.reminders ?? {};
+  const add = todos.filter((t) => (have[t.id] ? t.done && !have[t.id].done : !t.done));
+  if (add.length)
+    st.setCoverage((c) => ({ ...c, reminders: { ...(c.reminders ?? {}), ...Object.fromEntries(add.map((t) => [t.id, c.reminders?.[t.id] ? { ...c.reminders[t.id], done: t.done } : { ...t, source: "manual" as const }])) } }));
 }
 
 /** Banks the server saw open → their "SA opened" dates (a date you set stays). */
@@ -297,12 +317,14 @@ export function syncServer(): Promise<ServerStatus | null> {
     const k = st.settings.keys;
     const whatsappOn = !!(k.whatsappPhone && k.whatsappApiKey) && st.settings.alerts?.whatsappDaily !== false;
     const ntfy = ntfyFor(st.settings);
-    // The 9 PM text goes out when either channel is on (owner, 2026-12-18: ntfy, since CallMeBot ran out).
-    const textOn = whatsappOn || !!ntfy;
+    // The 9 PM text goes out when any channel is on (owner, 2026-12-18: ntfy, since CallMeBot ran out).
+    const telegram = telegramFor(st.settings);
+    const textOn = whatsappOn || !!ntfy || !!telegram;
     const body = {
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Los_Angeles",
       whatsapp: whatsappOn ? { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } : null,
       ntfy,
+      telegram,
       digests: textOn ? withOfficeGaps(nightPlan(st.contacts, st.banks, st.settings.followUp, 14, reminderRows(st.contacts, st.coverage.reminders)), st) : {},
       progress: textOn ? progressFor(st) : undefined,
       // Your top 10 (kept on the server for notifications).
@@ -336,7 +358,7 @@ export function syncServer(): Promise<ServerStatus | null> {
       sweepAck: pendingSweepAck,
     };
     try {
-      let r = await callWithOpens<ServerStatus & OpensWire & { sends: Finished[]; tracking?: Record<string, TrackStateWire>; swept?: SweptWire[]; openings?: OpeningsWire; applied?: ServerStatus["applied"] }>(body);
+      let r = await callWithOpens<ServerStatus & OpensWire & { sends: Finished[]; tracking?: Record<string, TrackStateWire>; swept?: SweptWire[]; openings?: OpeningsWire; applied?: AppliedWire }>(body);
       pendingAck = [];
       pendingSweepAck = registerSwept(r.swept ?? []);
       if (r.tracking) {
@@ -345,7 +367,10 @@ export function syncServer(): Promise<ServerStatus | null> {
         void readReplies(r.tracking).then((ack) => (pendingAck = [...pendingAck, ...ack]));
       }
       const seenOpen = r.openings;
-      const seenApplied = r.applied;
+      const newsWire = r.applied?.stages ?? [];
+      const latest = [...newsWire].filter((x) => x.kind !== "done").sort((x, y) => y.at.localeCompare(x.at))[0];
+      const seenApplied = r.applied && { at: r.applied.at, error: r.applied.error, last: r.applied.last, ...(latest ? { lastNews: { firm: latest.firm, kind: latest.kind, at: latest.at } } : {}) };
+      if (newsWire.length) applyNews(newsWire);
       if (seenOpen?.found.length) applyOpenings(seenOpen.found);
       const { ack, problems } = applyFinished(r.sends);
       if (ack.length) {
@@ -357,7 +382,7 @@ export function syncServer(): Promise<ServerStatus | null> {
         await drainOpens(r);
         await trackingUpkeep();
       }
-      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, ntfy: r.ntfy, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, openings: seenOpen && { ...seenOpen, found: seenOpen.found.length }, applied: seenApplied, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
+      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, ntfy: r.ntfy, telegram: r.telegram, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, openings: seenOpen && { ...seenOpen, found: seenOpen.found.length }, applied: seenApplied, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
       useServerStatus.setState({ status });
       return status;
     } catch (e) {

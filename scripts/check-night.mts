@@ -19,7 +19,7 @@ import { buildLedger, otherPersonOnAddress } from "../src/lib/mailLedger";
 import type { MailMsg } from "../src/lib/replyTracking";
 import { earliestSend, nextAction } from "../src/lib/followups";
 import { DEFAULT_SEND_WINDOW, planBatch, planSends, zonedDate } from "../src/lib/sendWindow";
-import { matchEvent, looksLikeChat } from "../src/lib/calendarMatch";
+import { matchEvent } from "../src/lib/calendarMatch";
 import { latestIso } from "../src/lib/util";
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { TEXT_PRESETS, pickBanks, type TextLayout } from "../src/lib/textLayout";
@@ -279,7 +279,6 @@ check("first name in the dashboard's invite title", matchEvent(ev("Nathan<>Elixa
 check("full name in the title", matchEvent(ev("Call w/ Michael Bender (MS)"), people)?.contactId === "2");
 check("ambiguous first name → no match", matchEvent(ev("Call with Michael"), people) === null);
 check("unrelated event → no match", matchEvent(ev("Econ 101 midterm"), people) === null);
-check("chat-like titles", looksLikeChat("Nathan<>Sam") && looksLikeChat("Coffee chat") && !looksLikeChat("Econ 101 midterm"));
 
 // Scheduling. "Now" = Mon 10/19/2026 noon PT; window 9–11 AM their time, Tue–Thu.
 const ET = "America/New_York";
@@ -456,6 +455,8 @@ function addDaysIso(iso: string, n: number) {
   check("sync body accepts an ntfy topic", SyncBody.safeParse({ ...body(0), ntfy: { server: "https://ntfy.sh", topic: "coverage-abcdefghijkl" } }).success);
   check("…refuses a topic ntfy wouldn't take", !SyncBody.safeParse({ ...body(0), ntfy: { server: "https://ntfy.sh", topic: "my topic" } }).success);
   check("…and null (ntfy off)", SyncBody.safeParse({ ...body(0), ntfy: null }).success);
+  const bot = { token: `123456789:${"A".repeat(35)}`, chat: "42" };
+  check("sync body: a Telegram bot, null, and not a half token", SyncBody.safeParse({ ...body(0), telegram: bot }).success && SyncBody.safeParse({ ...body(0), telegram: null }).success && !SyncBody.safeParse({ ...body(0), telegram: { token: "abc", chat: "42" } }).success);
 }
 
 {
@@ -476,6 +477,26 @@ function addDaysIso(iso: string, n: number) {
   const { channelsOf, plainForNtfy, ntfyTitle, sendEverywhere, channelNote, redact, ntfyFor } = await import("../src/lib/nightChannels");
   check("channels: ntfy first, then WhatsApp", JSON.stringify(channelsOf({ ntfy: {}, whatsapp: {} })) === '["ntfy","whatsapp"]');
   check("channels: none without either", channelsOf({}).length === 0);
+  check("channels: Telegram before both", JSON.stringify(channelsOf({ telegram: {}, ntfy: {}, whatsapp: {} })) === '["telegram","ntfy","whatsapp"]');
+  {
+    // Telegram (owner, 2026-12-22: the CallMeBot limit). Made-up token.
+    const { telegramFor, telegramHtml, chatFrom, telegramProblem, telegramCall } = await import("../src/lib/telegram");
+    const token = `123456789:${"A".repeat(35)}`;
+    const tg = { token, chat: "42" };
+    check("telegram: token + chat → on; off when turned off or half set up", JSON.stringify(telegramFor({ keys: { telegramToken: ` ${token} `, telegramChat: "42" } })) === JSON.stringify(tg) && telegramFor({ keys: { telegramToken: token, telegramChat: "42" }, alerts: { telegramNight: false } }) === null && telegramFor({ keys: { telegramToken: token } }) === null && telegramFor({ keys: {} }) === null);
+    const html = telegramHtml("📊 *Big banks*\n• AT&T <x>: _Due soon_, 2*3*4 a_b_c https://x.com/person?id=s_a_b");
+    check("telegram: bold / italic only for our markers, the rest escaped", html === "📊 <b>Big banks</b>\n• AT&amp;T &lt;x&gt;: <i>Due soon</i>, 2*3*4 a_b_c https://x.com/person?id=s_a_b", html);
+    check("telegram: the private chat you pressed Start in, never a group", chatFrom([{ message: { chat: { id: -5, type: "group" }, date: 9 } }, { message: { chat: { id: 42, type: "private" }, date: 5 } }]) === "42" && chatFrom([]) === undefined);
+    check("telegram: errors say what to do", /BotFather/.test(telegramProblem(401)) && /press Start/.test(telegramProblem(400, "Bad Request: chat not found")) && /Restart/.test(telegramProblem(403, "Forbidden: bot was blocked by the user")));
+    const real = globalThis.fetch;
+    const calls: { url: string; body: { chat_id?: string; text?: string } }[] = [];
+    globalThis.fetch = (async (u: string, i: RequestInit) => (calls.push({ url: u, body: JSON.parse(String(i.body)) }), new Response(JSON.stringify(calls.length === 1 ? { ok: true, result: {} } : { ok: false, description: "Unauthorized" }), { status: calls.length === 1 ? 200 : 401 }))) as typeof fetch;
+    const { telegramSend } = await import("../src/lib/telegram");
+    await telegramSend(tg, "*Hi*");
+    const err = await telegramCall(token, "getMe").then(() => "", (e: Error) => e.message);
+    globalThis.fetch = real;
+    check("telegram: sent to your chat; a refusal throws without the token", calls[0].body.chat_id === "42" && calls[0].body.text === "<b>Hi</b>" && !!err && !err.includes("AAAA"), err);
+  }
   check("channels: ntfy alone", JSON.stringify(channelsOf({ ntfy: {} })) === '["ntfy"]');
   const plain = plainForNtfy("📊 *Big banks*\n• *Follow-up #2* (3): Jane Doe\n2*3*4 stays\n_Due_ soon");
   check("ntfy text: *bold* / _italic_ markers come off, the words stay", plain === "📊 Big banks\n• Follow-up #2 (3): Jane Doe\n2*3*4 stays\nDue soon", plain);
@@ -483,7 +504,7 @@ function addDaysIso(iso: string, n: number) {
   check("errors lose the topic", !redact("403 forbidden for coverage-abc123xyz", ["coverage-abc123xyz"]).includes("abc123xyz"));
 
   // WhatsApp out of messages, ntfy fine: every message counts as sent; the note names both, never the text.
-  type Ch = "ntfy" | "whatsapp";
+  type Ch = "telegram" | "ntfy" | "whatsapp";
   const tallies = new Map();
   const sentVia: string[] = [];
   let all = true;

@@ -66,7 +66,7 @@ export default function PrivacyPage() {
           email text.
         </li>
         <li>
-          If you use WhatsApp or ntfy reminders: your WhatsApp number and CallMeBot key, or your ntfy topic and ntfy server address (encrypted), and the next two weeks of reminder lists (names, email addresses
+          If you use Telegram, ntfy or WhatsApp reminders: your Telegram bot&apos;s token and your chat ID with it, your ntfy topic and server address, or your WhatsApp number and CallMeBot key (encrypted), and the next two weeks of reminder lists (names, email addresses
           and labels such as &ldquo;Follow-up #1&rdquo;, and the text of reminders you set), plus the names, email addresses, firms, LinkedIn profile links, last-emailed dates and
           last-logged-conversation dates of people who replied to you, have a call with you or met you at an info session (to recognize them on your
           calendar and link their profile in the evening text).
@@ -90,6 +90,11 @@ export default function PrivacyPage() {
           If you use <b>applied texts</b> (on with automatic sending unless you turn it off): the firms on your list, which ones you&apos;ve applied to, and
           the names of up to 8 people you&apos;ve talked to at each. When a firm&apos;s email confirms your application, the server texts you who to tell. It
           keeps the firm, role and date for 30 days and the ids of the emails it has read, not their text.
+        </li>
+        <li>
+          If you use <b>application news</b> (on with automatic sending unless you turn it off): the same list of firms, plus others you&apos;ve applied to.
+          When one of them emails you about an interview, an online test, an offer or a no, the server texts you. It keeps the firm, which of those it is,
+          the role, and the interview time or test deadline for 30 days, not the email&apos;s text.
         </li>
         <li>
           If you use <b>info-session capture</b>: the photos, screenshots and text you send from your phone (the capture page, your phone&apos;s share
@@ -125,12 +130,12 @@ export default function PrivacyPage() {
         mail for chat thank-you wording and reads the text of those emails you wrote (not the quoted history) to check it really is a
         thank-you; that text isn&apos;t stored, only the date and which person it went to. With opening alerts on, it also reads the recruiting updates Adventis
         (adventiscg.com) emails you, to see which banks opened applications; it keeps the bank, posting title, office and date, and the ids of the
-        emails it has read, not their text. With applied texts or opening alerts on, it also searches the last few days for emails from application systems and
-        recruiting teams and reads them, to see which firms confirmed your application; it keeps the firm, role and date and the ids of the emails it
+        emails it has read, not their text. With applied texts, application news or opening alerts on, it also searches the last few days for emails from application systems and
+        recruiting teams and reads them, to see which firms confirmed your application, invited you to interview, sent a test, made an offer or said no; it keeps the firm, role, date, interview time or deadline, and the ids of the emails it
         has read, not their text. It reads nothing else in your mailbox, and keeps only what
         section 2 lists. If an AI model is set up in your dashboard, your browser sends those reply texts to it to spot referrals and promises, and those recent emails to decide which conversations still need an email from you. If you also allow read-only Calendar access
         (<code>calendar.events.readonly</code>), the server reads that day&apos;s events once in the evening (9 PM your time), only
-        to list the people you met so you remember to thank them, log the conversation and connect on LinkedIn. With WhatsApp or ntfy reminders on, it also reads the next few hours of your calendar
+        to list the people you met so you remember to thank them, log the conversation and connect on LinkedIn. With Telegram, ntfy or WhatsApp reminders on, it also reads the next few hours of your calendar
         every hour to find info sessions (events titled like &ldquo;… Info Session&rdquo;) and text you before and after each one, and it lists
         your info sessions for the dashboard&apos;s Info sessions page and your phone&apos;s capture page. When you open the dashboard&apos;s Calendar
         page (or press Sync), it reads your events from three weeks back to six weeks ahead and sends them to your browser, which picks out
@@ -200,7 +205,7 @@ export default function PrivacyPage() {
           background and interests you wrote, your answer library and your writing samples, to draft answers in your voice. Your address, phone,
           email, work authorization and self-identification answers are never sent to the AI.
         </li>
-        <li>CallMeBot (WhatsApp), ntfy, Twilio: the reminder text, to send it to you. Twilio also delivers the texts and photos you send to your own Twilio number.</li>
+        <li>Telegram, ntfy, CallMeBot (WhatsApp), Twilio: the reminder text, to send it to you. Twilio also delivers the texts and photos you send to your own Twilio number.</li>
       </ul>
       <p>Each of these services handles data under its own privacy policy.</p>
 

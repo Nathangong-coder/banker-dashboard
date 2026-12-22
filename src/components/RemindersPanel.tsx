@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "@/components/Link";
-import { Bell, CalendarPlus, DoorOpen, MailCheck, MessageSquare, Smartphone } from "lucide-react";
+import { Bell, CalendarPlus, DoorOpen, MailCheck, MailSearch, MessageSquare, Send, Smartphone } from "lucide-react";
 import { bankKey, useStore } from "@/lib/store";
 import { nextAction } from "@/lib/followups";
 import { callApi } from "@/lib/api";
@@ -13,6 +13,7 @@ import { download, fmtDate } from "@/lib/util";
 import { Badge, Button, Card, CardHeader, Checkbox, toast } from "@/components/ui";
 import { progressFor, useServerStatus } from "@/lib/serverSync";
 import { AutoSendCard } from "@/components/AutoSend";
+import { TelegramSetup, removeTelegram } from "@/components/TelegramSetup";
 
 
 export function Reminders() {
@@ -23,7 +24,7 @@ export function Reminders() {
   const digests = useMemo(() => upcomingDigests(contacts, banks, settings.followUp, 35), [contacts, banks, settings.followUp]);
   const todayDigest = digests[0]?.date === new Date().toLocaleDateString("en-CA") ? digests[0] : undefined;
 
-  const send = async (channel: "ntfy" | "twilio" | "whatsapp", message: string, at?: Date, title = "Follow-ups due") =>
+  const send = async (channel: "telegram" | "ntfy" | "twilio" | "whatsapp", message: string, at?: Date, title = "Follow-ups due") =>
     callApi(
       "/api/notify",
       {
@@ -31,6 +32,7 @@ export function Reminders() {
         title,
         message,
         at: at?.toISOString(),
+        telegram: k.telegramToken && k.telegramChat ? { token: k.telegramToken, chat: k.telegramChat } : undefined,
         ntfy: k.ntfyTopic ? { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } : undefined,
         twilio: k.twilioSid
           ? { sid: k.twilioSid, token: k.twilioToken, from: k.twilioFrom || undefined, messagingServiceSid: k.twilioMessagingServiceSid || undefined, to: k.twilioTo }
@@ -62,12 +64,12 @@ export function Reminders() {
     if (n) toast.ok(`Scheduled ${n} daily reminder${n > 1 ? "s" : ""} via ${channel === "ntfy" ? "push" : "SMS"}.`);
   };
 
-  const test = async (channel: "ntfy" | "twilio" | "whatsapp") => {
+  const test = async (channel: "telegram" | "ntfy" | "twilio" | "whatsapp") => {
     setBusy(`test-${channel}`);
     try {
-      const wa = channel === "whatsapp" ? whatsappDigest(contacts, banks, settings.followUp, { progress: progressFor(useStore.getState()), layout: settings.textLayout }) : null;
+      const wa = channel === "whatsapp" || channel === "telegram" ? whatsappDigest(contacts, banks, settings.followUp, { progress: progressFor(useStore.getState()), layout: settings.textLayout }) : null;
       if (wa) {
-        const n = await sendWhatsAppDigest(wa, (title, message) => send("whatsapp", message, undefined, title));
+        const n = await sendWhatsAppDigest(wa, (title, message) => send(channel, message, undefined, title));
         toast.ok(`Sent${n > 1 ? ` as ${n} messages` : ""}. Check your phone.`);
       } else {
         await send(channel, todayDigest ? digestText(todayDigest) : "Test from your networking dashboard ✔ (nothing due today)", undefined, "Coverage test");
@@ -99,6 +101,7 @@ export function Reminders() {
     toast.ok(`Exported ${events.length} reminders. Open the file to add them to Google or Apple Calendar.`);
   };
 
+  const telegramReady = !!(k.telegramToken && k.telegramChat);
   const ntfyReady = !!k.ntfyTopic;
   const twilioReady = !!(k.twilioSid && k.twilioToken && k.twilioTo && (k.twilioFrom || k.twilioMessagingServiceSid));
   const whatsappReady = !!(k.whatsappPhone && k.whatsappApiKey);
@@ -144,6 +147,38 @@ export function Reminders() {
                 <Button size="sm" onClick={async () => setPerm(await Notification.requestPermission())}>
                   Enable
                 </Button>
+              )}
+            </Channel>
+
+            <Channel
+              icon={<Send />}
+              title="Telegram"
+              sub={
+                telegramReady ? (
+                  <>
+                    Free, through your own bot{k.telegramBot ? <> (<span className="font-mono">@{k.telegramBot}</span>)</> : null}. {settings.alerts?.telegramNight !== false ? "The server sends your 9 PM text and alerts here when automatic sending is on." : "The server's 9 PM text and alerts aren't sent here."}
+                  </>
+                ) : (
+                  <>
+                    <span className="mb-1.5 block">Free and no message limit you&apos;d reach: the replacement for CallMeBot.</span>
+                    <TelegramSetup />
+                  </>
+                )
+              }
+            >
+              {telegramReady && (
+                <>
+                  <label className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap">
+                    <Checkbox checked={settings.alerts?.telegramNight !== false} onChange={(on) => setSettings((x) => ({ ...x, alerts: { ...x.alerts, telegramNight: on } }))} />
+                    9 PM text and alerts
+                  </label>
+                  <Button size="sm" variant="ghost" loading={busy === "test-telegram"} onClick={() => test("telegram")}>
+                    Send me tonight&apos;s list
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={removeTelegram}>
+                    Remove
+                  </Button>
+                </>
               )}
             </Channel>
 
@@ -206,7 +241,7 @@ export function Reminders() {
               sub={
                 whatsappReady ? (
                   <span title="With automatic sending on, the server sends it even when the dashboard is closed; otherwise it goes out the first time the dashboard is open after 9 PM.">
-                    Free. Your list at 9 PM every night: today&apos;s thank-yous, replies and check-ins owed, and follow-ups due before the next text. The server sends it when automatic sending is on.
+                    Your list at 9 PM every night (CallMeBot limits its free messages): today&apos;s thank-yous, replies and check-ins owed, and follow-ups due before the next text. The server sends it when automatic sending is on.
                   </span>
                 ) : (
                   <SetupHint text="Message +34 694 23 41 84 on WhatsApp: “I allow callmebot to send me messages”, then paste the API key it replies with into" />
@@ -228,6 +263,8 @@ export function Reminders() {
             </Channel>
 
             <AppliedTexts />
+
+            <NewsTexts />
 
             <OpeningAlerts />
 
@@ -266,13 +303,49 @@ function AppliedTexts() {
       title="Applied texts"
       sub={
         <>
-          A text through ntfy or WhatsApp when a firm confirms your application, with who you&apos;ve talked to there so you can tell them.
+          A text when a firm confirms your application, with who you&apos;ve talked to there so you can tell them.
           {on && <span className={`mt-0.5 block ${a?.error ? "text-amber" : ""}`}>{line}</span>}
         </>
       }
     >
       <label className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap">
         <Checkbox checked={on} onChange={(v) => setSettings((x) => ({ ...x, alerts: { ...x.alerts, applied: v } }))} />
+        Text me
+      </label>
+    </Channel>
+  );
+}
+
+const NEWS_WORD: Record<string, string> = { interview: "interview", assessment: "online test", offer: "offer", rejection: "not moving forward" };
+/** A text for application news read in Gmail: interview, test to do, offer, a no (lib/stageWatch.ts). */
+function NewsTexts() {
+  const on = useStore((s) => s.settings.alerts?.news !== false);
+  const connected = useStore((s) => !!s.settings.server?.email);
+  const setSettings = useStore((s) => s.setSettings);
+  const status = useServerStatus((s) => s.status);
+  const a = status?.applied;
+  const line = !connected
+    ? "Needs automatic sending: the server reads the emails."
+    : status && !status.gmailRead
+      ? "Reconnect Google with Gmail read access to turn this on."
+      : a?.error
+        ? `Last check had a problem: ${a.error}`
+        : a?.at
+          ? `Last checked ${fmtDate(a.at)}${a.lastNews ? ` · newest: ${a.lastNews.firm}, ${NEWS_WORD[a.lastNews.kind] ?? a.lastNews.kind}, ${fmtDate(a.lastNews.at)}` : ""}.`
+          : "First check runs within the hour, 8 AM – 10 PM.";
+  return (
+    <Channel
+      icon={<MailSearch />}
+      title="Application news"
+      sub={
+        <>
+          A text within the hour when a firm invites you to interview, sends an online test (and again the day before it&apos;s due), makes an offer or says no. Your applications and To-do update the next time Coverage opens.
+          {on && <span className={`mt-0.5 block ${a?.error ? "text-amber" : ""}`}>{line}</span>}
+        </>
+      }
+    >
+      <label className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap">
+        <Checkbox checked={on} onChange={(v) => setSettings((x) => ({ ...x, alerts: { ...x.alerts, news: v } }))} />
         Text me
       </label>
     </Channel>

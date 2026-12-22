@@ -13,6 +13,8 @@
  */
 import { STARTER_TARGETS, canonBank } from "./banks";
 import { SECTOR_TARGETS } from "./sectors";
+import { stageOf } from "./appStage";
+import { programKind } from "./programs";
 import type { JobApplication, JobStatus } from "./apply";
 
 export type AppEmailKind = "confirmation" | "interview" | "assessment" | "rejection" | "offer" | "other";
@@ -35,8 +37,14 @@ export interface AppEmailRead {
   summer?: number;
 }
 
-/** The Gmail search for application emails (≤ 180 days; never your sent mail). */
-export function applicationQuery(days = 180): string {
+/** Words in the email itself, for news whose subject and sender say nothing ("BMO Financial Group - U.S. Banking … - R260030865"). */
+const NEWS_PHRASES = ["not be moving forward", "not be proceeding", "with other candidates", "regret to inform", "unable to offer you", "pleased to offer you", "round interview", "your candidacy"];
+
+/**
+ * The Gmail search for application emails (≤ 180 days; never your sent mail). `news` also searches the text for a no /
+ * an offer / a round (the server's scan, which only believes a firm on your list).
+ */
+export function applicationQuery(days = 180, news = false): string {
   const subjects = [
     "thank you for applying",
     "thanks for applying",
@@ -73,8 +81,14 @@ export function applicationQuery(days = 180): string {
     "hirevue.com",
     "tal.net",
     "joinhandshake.com",
+    // Test and scheduling systems.
+    "yello.co",
+    "recsolu.com",
+    "modernhire.com",
+    "criteriacorp.com",
+    "shl.com",
   ];
-  return `newer_than:${days}d -in:sent -in:chats (${[...subjects.map((s) => `subject:"${s}"`), ...senders.map((d) => `from:${d}`)].join(" OR ")})`;
+  return `newer_than:${days}d -in:sent -in:chats (${[...subjects.map((s) => `subject:"${s}"`), ...senders.map((d) => `from:${d}`), ...(news ? NEWS_PHRASES.map((s) => `"${s}"`) : [])].join(" OR ")})`;
 }
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -99,13 +113,11 @@ export function summerOf(text: string, now = new Date()): number | undefined {
   return undefined;
 }
 
-/** What kind of email it is, by fixed phrases (used when there's no AI key; the AI does this better). */
+/** What kind of email it is, by fixed rules (used when there's no AI key; the AI does this better). News = lib/appStage.ts, the same rules the server texts by. */
 export function kindOf(subject: string, text: string): AppEmailKind {
+  const news = stageOf(subject, text);
+  if (news) return news === "done" ? "other" : news;
   const t = `${subject}\n${text}`.toLowerCase();
-  if (/\b(unfortunately|regret to inform|not (?:be )?(?:moving|move) forward|decided to (?:move forward|pursue) (?:with )?other|no longer under consideration|will not be (?:moving|proceeding))\b/.test(t)) return "rejection";
-  if (/\b(pleased to (?:offer|extend)|offer of (?:employment|internship)|congratulations[^.]{0,60}offer)\b/.test(t)) return "offer";
-  if (/\b(invite you to (?:an? )?(?:interview|superday)|schedule (?:an? |your )?interview|superday|first[- ]round interview)\b/.test(t)) return "interview";
-  if (/\b(hirevue|online assessment|complete (?:the|an|your) (?:assessment|test|video interview)|pymetrics|codesignal|aptitude test)\b/.test(t)) return "assessment";
   if (/\b(thank(?:s| you) for (?:applying|your application|submitting)|(?:we(?:'ve| have)? )?received your application|application (?:has been )?(?:received|submitted|complete)|successfully (?:applied|submitted))\b/.test(t)) return "confirmation";
   return "other";
 }
@@ -203,7 +215,10 @@ const words = (s: string) => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter(
 export function matchJob(r: AppEmailRead, jobs: JobApplication[]): JobApplication | undefined {
   const firm = canonBank(r.company);
   if (!firm) return undefined;
-  const same = jobs.filter((j) => canonBank(j.company) === firm || (j.company.length > 3 && r.company.toLowerCase().includes(j.company.toLowerCase())));
+  const same = jobs
+    .filter((j) => canonBank(j.company) === firm || (j.company.length > 3 && r.company.toLowerCase().includes(j.company.toLowerCase())))
+    // A no ends only the application it's about: an insight day's, or another summer's, isn't the Summer Analyst one's.
+    .filter((j) => r.kind !== "rejection" || !((r.role && j.role && (programKind({ role: r.role }) === "insight") !== (programKind(j) === "insight")) || (r.summer && j.summer && r.summer !== j.summer)));
   if (same.length <= 1) return same[0];
   const want = words(r.role);
   const score = (j: JobApplication) => {

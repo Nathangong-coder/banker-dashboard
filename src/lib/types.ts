@@ -499,6 +499,10 @@ export interface Settings {
     twilioTo: string;
     whatsappPhone: string;
     whatsappApiKey: string;
+    /** Your own Telegram bot (lib/telegram.ts): its token, your chat with it, its @name. */
+    telegramToken?: string;
+    telegramChat?: string;
+    telegramBot?: string;
   };
   /** Services that accept several keys. Order = priority; the next key is tried when one is invalid or out of credits. */
   vault: Record<VaultService, ApiKeyEntry[]>;
@@ -530,7 +534,7 @@ export interface Settings {
     draftFromDays?: number;
     warnFromDays?: number;
     /** Where the "follow-ups due today" alert goes (lib/followUpAlerts.ts). undefined = on for the channels you set up. */
-    alerts?: { browser?: boolean; ntfy?: boolean; whatsapp?: boolean };
+    alerts?: { browser?: boolean; ntfy?: boolean; whatsapp?: boolean; telegram?: boolean };
   };
   prospect: {
     criteria: string;
@@ -581,7 +585,7 @@ export interface Settings {
   /** Automatic reminders. `whatsappDaily` / `ntfyNight` undefined = on once WhatsApp / an ntfy topic is set (the 9 PM text). */
   /** `openings` undefined = on: a text when a bank on your list opens and you haven't applied (lib/openings.ts). */
   /** `applied` undefined = on: a text when a firm confirms your application, with who to tell (lib/appliedWatch.ts). */
-  alerts?: { whatsappDaily?: boolean; ntfyNight?: boolean; openings?: boolean; applied?: boolean };
+  alerts?: { whatsappDaily?: boolean; ntfyNight?: boolean; openings?: boolean; applied?: boolean; news?: boolean; telegramNight?: boolean };
   /**
    * This browser's account on the dashboard's server (api/server): random id + secret token, made in the browser.
    * The server keeps Gmail access (to send queued drafts) and the 9am WhatsApp text for it. Never exported.

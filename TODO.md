@@ -4,15 +4,15 @@
    again". Owner wants smart re-approach for a firm that isn't answering: campaigns (3–4 people at a time), new
    angles, other teams, timing. Bank coverage should show the best team per bank, and at first all teams flagged as
    needing outreach.
-2. **Meeting detection: signal vs noise test.** Chats found from the calendar / thank-yous are often wrong. Build a
-   labelled test set (real events marked chat / not chat) and measure the rules + AI filter before trusting them.
+2. **Meeting detection:** done 2026-12-22 (`lib/meetingKind.ts`, `check:meetings`): 28 real chats of 1,214 events, none false, none lost. Left: look
+   at the calendar page's "Not counted as chats" list on the owner's account and turn any wrong one into a test case.
 3. **Smart replies** (step 3): auto-draft replies to bankers. Not trusted yet; build with review, never auto-send.
 4. **Interview prep / post-chat subtab** (step 7): decide whether post-coffee-chat needs its own page.
 5. **Tech recruiting** (after the sectors work): needs its own flow, integrated with the leading models through MCP
    (people bulk-apply to tech roles); not just another firm list.
 6. **Background role search (cron).** A scheduled job that keeps searching for new relevant roles for your sectors
    (most useful for PE / VC, where postings are rare), with a text when one appears. Uses Vercel Schedules / QStash.
-7. **Interview rounds input** (step 5): type first / second round dates directly (probably on Process), alongside the
+7. **Interview rounds input** (step 5; the scan reads rounds and times since 2026-12-22, `lib/appStage.ts`): type first / second round dates directly (probably on Process), alongside the
    automatic Gmail scan; the coordinator re-prioritizes outreach from them.
 
 ## Tailored first emails from their LinkedIn (owner, 2026-12-04: "a gpt feature where you can custom-tailor emails a bit more … looks at their linkedin, pulls out some interesting things, and asks them about it")

@@ -48,6 +48,8 @@ npm run check:flow                            # find → bank offices → draft 
 npm run check:emailfind                       # email lookup: Apollo / Hunter answers (mocked) → steps, candidates, actions, the Find emails box's lines
 npm run check:applied                         # "you applied" texts from the server: which emails count, firm, role, the text, what the dashboard pushes
 npm run check:openings                        # opening alerts: Adventis layouts, career boards, roles / offices, the text, what the dashboard pushes
+npm run check:meetings                        # calendar events: coffee chat, interview, info session, group event or neither
+npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
 ```
@@ -840,6 +842,24 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   the reply says "Message queued / sent" (else it throws and the next hour retries); `digestnote:<id>` keeps the last
   outcome (N messages + CallMeBot's reply with digits masked, or "nothing to send tonight") → sync `lastDigestNote` →
   Reminders' "Last text" line. `api/notify` (Send me a test) uses the same rule. Not yet seen live (needs a deploy).
+
+## Application news, Telegram, which meetings count (owner, 2026-12-22; `check:stages`, `check:meetings`, `check:night`)
+
+- **Application news:** the hourly read that finds confirmations (`lib/server/applied.ts#readMail`) also reads each email for an interview, a test to do
+  (+ deadline), an offer, a no or "you finished it" (`lib/appStage.ts#readStage`, fixed rules, no AI on the server; only firms on the watch list, which now also has
+  firms you applied to outside your coverage list). `lib/server/stages.ts` texts it once per piece of news (`stageWatch.ts#isNews`: a repeat of the same round
+  is silent unless the time is set or moves) and again within 26 h of a test's deadline unless the "finished" email came. Kept 30 days in `applied:<id>` `stages`, no email
+  text. First run marks anything older than a day as told. Switch: Reminders → Application news (`alerts.news`, undefined = on). Only the server sends these.
+- The sync answer carries them back: `applyStages` moves the tracked job on (a no for an insight day / another summer never ends the SA application, `appEmails.ts#matchJob`),
+  `stageTodos` adds To-do reminders (`stage:<message id>`). `appEmails.ts#kindOf` (the dashboard's scan without an AI key) uses the same rules.
+- Traps in real emails: "this is not an offer of employment" in every confirmation; a no that goes on to name what to apply for next; "Skills Insight Assessment" is not Insight Partners.
+- **Telegram** (`lib/telegram.ts`, `lib/server/telegram.ts`, `components/TelegramSetup.tsx`; CallMeBot hit its message limit): the user's own @BotFather bot; `api/notify` finds the chat
+  after they press Start; saved only after a test went through; sealed in `account.telegram`. Order everywhere: Telegram, ntfy, WhatsApp. The server sends to every channel on; the browser
+  (`lib/phone.ts#textMe`) uses the first that takes it. New text senders go through `textMe` / `sendEverywhere`, never one channel.
+- **Meetings** (`lib/meetingKind.ts#meetingReader`): one reading of an event for the calendar page, chat counts and the 9 PM text. More than 5 guests = group event; an interview is
+  not a chat (it gets a thank-you in the text, never `contact.call`); a name in the title counts only with talk / meet wording. The calendar page folds "Not counted as chats" with the reason.
+- Tested 2026-12-22 on real data kept out of the repo (148 application emails → 34 texts, none wrong; 1,214 events: 92 "chats" before, 28 now), a fake store + Gmail harness, the demo at 1400 / 390 px.
+  **Not run:** a deployed tick, a real Telegram bot, the calendar page's interview / "not counted" rows with real data in the browser.
 
 ## One office per bank, Drafts in three steps, guessed emails (owner, 2026-12-16; `check:outreachhome`, `check:emailfind`)
 
