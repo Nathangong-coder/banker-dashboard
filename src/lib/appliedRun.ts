@@ -116,4 +116,6 @@ async function run() {
   toast.ok(`${title}. ${people ? `${people} ${people === 1 ? "person" : "people"} to tell you applied (on your To-do).` : "Nobody you've talked to there yet."}`);
   const ids = new Set(fresh.map((j) => j.id));
   useStore.getState().setApply((a) => ({ ...a, jobs: a.jobs.map((j) => (ids.has(j.id) ? { ...j, appliedNoticeAt: now } : j)) }));
+  // Tell the server now, so an opening alert doesn't say you haven't applied there (lib/openings.ts).
+  void import("./serverSync").then((m) => m.syncServer()).catch(() => undefined);
 }

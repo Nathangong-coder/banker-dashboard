@@ -47,15 +47,9 @@ every change vs big ones, which page showed Deutsche's status.
 Built the same day: when you apply (the firm's "thank you for applying" email, the extension, a status you set),
 Coverage texts you who to tell, adds To-do reminders, moves the bank to Applied and records "SA opened"
 (`lib/applied.ts`, `lib/appliedRun.ts`). Still to build:
-- **Detect openings you haven't applied to** and text right away ("Piper Sandler opened its Summer 2028 SA: you
-  haven't applied. You've talked to Marlene, Kevin"), and set the bank's `coverage.opened` date (source "posting").
-  Sources found in the owner's inbox: Adventis (info@adventiscg.com) single-firm alerts ("Barclays Opens Summer 2028
-  Positions") and digests ("November 16 Recruiting Update: 13 Firms Post 18 New Opportunities", the firms listed in
-  the body); Find jobs' career boards (Workday / Greenhouse / Lever) checked on a schedule for a new SA posting at a
-  tracked bank. Only your tracked / starred banks, only your target summer, once per bank per cycle.
-- **Send from the server** so the text goes out with Coverage closed (today it needs an open tab: the scan runs on
-  load and every 15 min while visible). The hourly tick already reads Gmail with `gmail.readonly`; add a
-  confirmations / openings query there and push the matching people with the plan.
+- ~~Detect openings you haven't applied to and text right away~~: built 2026-12-22, sent by the server (CLAUDE.md "Opening alerts").
+- **Read application confirmations on the server** too, so "you applied" texts go out with Coverage closed (today that scan needs an open
+  tab: on load and every 15 min while visible). The hourly tick already reads Gmail with `gmail.readonly`.
 
 ## Demo videos to record (owner, 2026-11-30: "remind me to have you click & record videos")
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BoardZ } from "./boardSchema";
 
 /** Body of POST /api/server/sync (its own module so checks can parse it without the server). */
 const Item = z.object({ contactId: z.string().max(200), name: z.string().max(200), email: z.string().max(320).optional(), label: z.string().max(60) });
@@ -102,6 +103,27 @@ export const SyncBody = z.object({
     .optional(),
   /** The "press Search" reminder: null = off. */
   jobRun: z.object({ lastAt: z.string().max(40).optional(), everyDays: z.number().int().min(1).max(14) }).nullable().optional(),
+  /** Opening alerts: what to watch (lib/openingsWatch.ts). null = off; undefined = leave as is. */
+  openings: z
+    .object({
+      summer: z.number().int().min(2024).max(2040),
+      sectors: z.array(z.enum(["ib", "pe", "vc", "hf", "am", "quant"])).min(1).max(6),
+      offices: z.array(z.string().max(60)).max(40),
+      banks: z
+        .array(
+          z.object({
+            key: z.string().min(1).max(200),
+            name: z.string().max(200),
+            applied: z.boolean().optional(),
+            offices: z.array(z.string().max(60)).max(20).optional(),
+            people: z.array(z.string().max(80)).max(4).optional(),
+          }),
+        )
+        .max(200),
+      boards: z.array(z.object({ key: z.string().min(1).max(200), board: BoardZ })).max(40),
+    })
+    .nullable()
+    .optional(),
   /** Reply texts the dashboard has read (dropped from the server). */
   trackAck: z.array(z.object({ contactId: z.string().max(200), ids: z.array(z.string().max(100)).max(50) })).max(400).default([]),
   /** Every send the dashboard wants queued. Queued sends missing from this list are cancelled. */

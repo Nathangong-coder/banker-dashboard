@@ -69,6 +69,8 @@ export interface Account {
   twilio?: { sid: string; token: string; number: string; myPhone: string };
   /** Open tracking (pushed by the dashboard): `sweep` = add the image to drafts written in Gmail (lib/server/draftSweep.ts). */
   tracking?: { on: boolean; sweep: boolean; skip?: string[] };
+  /** Opening alerts (pushed by the dashboard): the banks, offices and career boards to watch (lib/openingsWatch.ts). */
+  openings?: import("../openingsWatch").OpeningsWatch;
 }
 
 export interface TrackedPerson {
@@ -151,7 +153,7 @@ export async function deleteAccount(id: string) {
   const itemIds = ((await db().hkeys(INBOX(id))) ?? []) as string[];
   if (itemIds.length) await db().del(...itemIds.map((i) => CAPIMG(id, i)));
   if (a?.twilio && (await db().get<string>(TWNUM(a.twilio.number))) === id) await db().del(TWNUM(a.twilio.number));
-  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`);
+  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id));
   // Claude connector tokens (lib/server/oauth.ts keeps their keys in this set).
   const tokens = ((await db().smembers(`oauthtok:${id}`)) ?? []) as string[];
   if (tokens.length) await db().del(...tokens);
@@ -179,6 +181,7 @@ export async function mergeAccounts(keepId: string, dropId: string) {
     twilio: keep.twilio ?? drop.twilio,
     people: keep.people ?? drop.people,
     track: keep.track ?? drop.track,
+    openings: keep.openings ?? drop.openings,
     tz: keep.google ? keep.tz : drop.google ? drop.tz : keep.tz,
   };
   await saveAccount(merged);
@@ -188,6 +191,9 @@ export async function mergeAccounts(keepId: string, dropId: string) {
   if (Object.keys(sends).length) await r.hset(SENDS(keepId), sends);
   const track = (await r.hgetall<Record<string, unknown>>(TRACK(dropId))) ?? {};
   if (Object.keys(track).length && !(await r.hlen(TRACK(keepId)))) await r.hset(TRACK(keepId), track);
+  // Which openings were already texted moves too, so none is texted twice.
+  const openings = await r.get(OPENINGS(dropId));
+  if (openings) await r.set(OPENINGS(keepId), openings, { nx: true });
   const inbox = (await r.hgetall<Record<string, unknown>>(INBOX(dropId))) ?? {};
   for (const [itemId, item] of Object.entries(inbox)) {
     const img = await r.get<string>(CAPIMG(dropId, itemId));
@@ -204,6 +210,8 @@ export async function mergeAccounts(keepId: string, dropId: string) {
 // and a whole-record read-modify-write would let one undo the other.
 const SENDS = (id: string) => `sends:${id}`;
 export const DIGEST_DAY = (id: string) => `digestday:${id}`;
+/** Opening alerts: what was found and texted (lib/server/openings.ts). */
+export const OPENINGS = (id: string) => `openings:${id}`;
 /** Hash: contactId → TrackState (lib/server/gmailTrack.ts). */
 export const TRACK = (id: string) => `track:${id}`;
 export const DIGEST_ERR = (id: string) => `digesterr:${id}`;

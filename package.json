@@ -56,7 +56,8 @@
     "check:draftslots": "tsx scripts/check-draftslots.mts",
     "check:apprecords": "tsx scripts/check-apprecords.mts",
     "check:bulkcontacts": "tsx scripts/check-bulkcontacts.mts",
-    "check:emailfind": "tsx scripts/check-emailfind.mts"
+    "check:emailfind": "tsx scripts/check-emailfind.mts",
+    "check:openings": "tsx scripts/check-openings.mts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.62",

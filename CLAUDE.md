@@ -46,6 +46,7 @@ npm run check:rolodex                         # Rolodex: who replied / talked / 
 npm run check:pageviews                       # bank page desk sections (everyone once), Cold outreach + Outreach home sections
 npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
 npm run check:emailfind                       # email lookup: Apollo / Hunter answers (mocked) → steps, candidates, actions, the Find emails box's lines
+npm run check:openings                        # opening alerts: Adventis layouts, career boards, roles / offices, the text, what the dashboard pushes
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
 ```
@@ -2506,3 +2507,22 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Checked 2026-12-21 on the 127.0.0.1 demo in headless Chromium: hover opens / leave closes, click pins (stays after
   leaving and while hovering Overview), click again closes, picking a link navigates and closes; 6 columns at 1400 px;
   Steps by bank, Today, the phone menu; 390 px no horizontal scroll; console clean.
+
+## Opening alerts (owner, 2026-12-22; `check:openings`)
+
+- **What:** a text (ntfy / WhatsApp) when a bank on your list opens its SA for your summer and you haven't applied, sent by the hourly tick with
+  Coverage closed. Once per bank per summer; "just opened" = ≤ 4 days (`FRESH_DAYS`), older ones share one "Already open, not applied yet"
+  line (so the first run is one text, not a flood). 8 AM – 10 PM only (`quietHour`): at night nothing is read or sent.
+- **Rules** (`lib/openings.ts`, pure): `parseDigest` reads Adventis' plain-text body (three bullet layouts seen Oct–Dec 2026; only bullets count, so
+  stories and "expected to open" don't; "Class of 2029" = Summer 2028); `postingFromBoard` needs the summer in the title. `wanted` = your summer +
+  `programKind` sa + `isOpeningRole` (stricter than Find jobs: no valuation, S&T, corporate banking, research…). Offices: `deskPick` for that bank,
+  else your usual ones; "Multiple Cities" counts. `bookKey` maps names canonBank keeps apart (Citibank, Financial Technology Partners, SMBC).
+- **Dashboard** (`lib/openingsWatch.ts`): every sync pushes the watch list (Process board banks, applied or further = `applied`, first names of who you've
+  talked to, offices, ≤ 40 boards: `WORKDAY_SITES`, careers links, tracked jobs, Find jobs' learned boards) → `account.openings`; the answer fills
+  `coverage.opened` (yours is never replaced). Applying syncs right away. Switch: Reminders → Opening alerts (`alerts.openings`, undefined = on).
+- **Server** (`lib/server/openings.ts`, state `openings:<id>`): Adventis hourly (needs Gmail read; 90 days back the first time), boards every 3 h
+  (`lib/server/boards.ts#listBoard`, shared with api/jobs/search; host-checked by `lib/boardSchema.ts`). A quiet hour of the day = 1 store read.
+  Banks are marked texted before sending and unmarked when no channel took it.
+- `programKind`: "… Summer Internship – Early Careers" (Wells Fargo) is an SA, not an insight program. Greenhouse dates = `first_published`.
+- Tested 2026-12-22 with a scratch harness (fake store + Gmail serving five real Adventis emails, live Workday boards). **Not run:** a deployed
+  tick, a real text. Most boutiques / Oleeo / Oracle banks (Evercore, GS, JPM…) have no readable board: Adventis only.

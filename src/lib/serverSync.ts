@@ -8,6 +8,8 @@ import { create } from "zustand";
 import { useStore } from "./store";
 import { requireAccount, useSession } from "./session";
 import { latestIso } from "./util";
+import { openedPatch, openingsWatch, type FoundOpening } from "./openingsWatch";
+import { sectorsOf } from "./sectors";
 import { nightPlan } from "./reminders";
 import { reminderRows } from "./thinkAbout";
 import { earliestSend, pendingFollowUpDraft, pendingSend } from "./followups";
@@ -52,12 +54,16 @@ export interface ServerStatus {
   lastDigestError?: string | null;
   /** The last 9 PM text: how many messages and CallMeBot's reply, or "nothing to send tonight". */
   lastDigestNote?: string | null;
+  /** Opening alerts: when the server last read Adventis' emails / the career boards, and how many banks it saw open. */
+  openings?: { found: number; mailAt?: string; boardsAt?: string; error?: string };
   syncedAt?: string;
   error?: string;
 }
 export const useServerStatus = create<{ status: ServerStatus | null }>(() => ({ status: null }));
 
 const rand = (n: number) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+type OpeningsWire = { found: FoundOpening[]; mailAt?: string; boardsAt?: string; error?: string };
 
 /** This browser's server account, made on first use. */
 function account() {
@@ -246,6 +252,31 @@ export function progressFor(st: ReturnType<typeof useStore.getState>, opts: { al
   }
 }
 
+/** What the server watches for opening alerts (lib/openingsWatch.ts); null = off. Never fails the sync. */
+function openingsFor(st: ReturnType<typeof useStore.getState>) {
+  if (st.settings.alerts?.openings === false) return null;
+  try {
+    return openingsWatch({
+      rows: buildCoverage({ contacts: st.contacts, tables: st.tables, targets: st.targets, coverage: { ...st.coverage, plan: undefined }, banks: st.banks, followUp: st.settings.followUp }),
+      coverage: st.coverage,
+      contacts: st.contacts,
+      jobs: st.apply.jobs,
+      boards: st.apply.finder?.boards ?? [],
+      taste: tasteOf(st),
+      sectors: sectorsOf(st.settings.recruiting),
+      summer: targetSummer([st.apply.profile.gradDate, st.settings.profile.year]),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Banks the server saw open → their "SA opened" dates (a date you set stays). */
+function applyOpenings(found: FoundOpening[]) {
+  const patch = openedPatch(useStore.getState().coverage.opened, found);
+  if (Object.keys(patch).length) useStore.getState().setCoverage((c) => ({ ...c, opened: { ...(c.opened ?? {}), ...patch } }));
+}
+
 export function syncServer(): Promise<ServerStatus | null> {
   if (inflight) return inflight;
   inflight = (async () => {
@@ -277,6 +308,8 @@ export function syncServer(): Promise<ServerStatus | null> {
       // Everyone the server should watch in Gmail for replies, thank-yous and intros (used only with read access).
       track: trackList(st.contacts),
       jobRun: jobRunOf(st.apply),
+      // Banks to text you about the day they open (and their career boards).
+      openings: openingsFor(st),
       trackAck: pendingAck,
       sends: queuedSends(st.contacts),
       handoff: handoffItems(st.contacts),
@@ -297,7 +330,7 @@ export function syncServer(): Promise<ServerStatus | null> {
       sweepAck: pendingSweepAck,
     };
     try {
-      let r = await callWithOpens<ServerStatus & OpensWire & { sends: Finished[]; tracking?: Record<string, TrackStateWire>; swept?: SweptWire[] }>(body);
+      let r = await callWithOpens<ServerStatus & OpensWire & { sends: Finished[]; tracking?: Record<string, TrackStateWire>; swept?: SweptWire[]; openings?: OpeningsWire }>(body);
       pendingAck = [];
       pendingSweepAck = registerSwept(r.swept ?? []);
       if (r.tracking) {
@@ -305,17 +338,19 @@ export function syncServer(): Promise<ServerStatus | null> {
         // Not awaited by the status: the AI read can take a few seconds.
         void readReplies(r.tracking).then((ack) => (pendingAck = [...pendingAck, ...ack]));
       }
+      const seenOpen = r.openings;
+      if (seenOpen?.found.length) applyOpenings(seenOpen.found);
       const { ack, problems } = applyFinished(r.sends);
       if (ack.length) {
         const after = useStore.getState().contacts.filter((c) => c.serverSend);
-        r = await callWithOpens({ ...body, trackAck: [], sweepAck: pendingSweepAck, sends: queuedSends(after), ack });
+        r = await callWithOpens({ ...body, trackAck: [], openings: undefined, sweepAck: pendingSweepAck, sends: queuedSends(after), ack });
         pendingSweepAck = [];
       }
       if (opens) {
         await drainOpens(r);
         await trackingUpkeep();
       }
-      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, ntfy: r.ntfy, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
+      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, ntfy: r.ntfy, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, openings: seenOpen && { ...seenOpen, found: seenOpen.found.length }, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
       useServerStatus.setState({ status });
       return status;
     } catch (e) {
