@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "@/components/Link";
-import { Bell, CalendarPlus, MessageSquare, Smartphone } from "lucide-react";
+import { Bell, CalendarPlus, DoorOpen, MailCheck, MessageSquare, Smartphone } from "lucide-react";
 import { bankKey, useStore } from "@/lib/store";
 import { nextAction } from "@/lib/followups";
 import { callApi } from "@/lib/api";
@@ -11,7 +11,7 @@ import { digestText, nightPlan, sendWhatsAppDigest, textTime, upcomingDigests, w
 import { officeGapItems, officeGaps } from "@/lib/officeGaps";
 import { download, fmtDate } from "@/lib/util";
 import { Badge, Button, Card, CardHeader, Checkbox, toast } from "@/components/ui";
-import { progressFor } from "@/lib/serverSync";
+import { progressFor, useServerStatus } from "@/lib/serverSync";
 import { AutoSendCard } from "@/components/AutoSend";
 
 
@@ -227,6 +227,10 @@ export function Reminders() {
               )}
             </Channel>
 
+            <AppliedTexts />
+
+            <OpeningAlerts />
+
             <Channel icon={<CalendarPlus />} title="Calendar" sub="Each follow-up becomes an all-day event with a 9am alert on your phone">
               <Button size="sm" onClick={ics} icon={<CalendarPlus className="size-3.5" />}>
                 Download .ics
@@ -240,6 +244,77 @@ export function Reminders() {
 }
 
 /** One alert channel: icon, name, one muted line, its status and buttons on the right. */
+/** A text when a firm confirms your application, with who to tell there (lib/appliedWatch.ts). */
+function AppliedTexts() {
+  const on = useStore((s) => s.settings.alerts?.applied !== false);
+  const connected = useStore((s) => !!s.settings.server?.email);
+  const setSettings = useStore((s) => s.setSettings);
+  const status = useServerStatus((s) => s.status);
+  const a = status?.applied;
+  const line = !connected
+    ? "Only while Coverage is open. Turn on automatic sending to get it with Coverage closed too."
+    : status && !status.gmailRead
+      ? "Only while Coverage is open. Reconnect Google with Gmail read access to get it with Coverage closed too."
+      : a?.error
+        ? `Last check had a problem: ${a.error}`
+        : a?.at
+          ? `Last checked ${fmtDate(a.at)}${a.last ? ` · newest: ${a.last.firm}, ${fmtDate(a.last.at)}` : ""}.`
+          : "First check runs within the hour, 8 AM – 10 PM.";
+  return (
+    <Channel
+      icon={<MailCheck />}
+      title="Applied texts"
+      sub={
+        <>
+          A text through ntfy or WhatsApp when a firm confirms your application, with who you&apos;ve talked to there so you can tell them.
+          {on && <span className={`mt-0.5 block ${a?.error ? "text-amber" : ""}`}>{line}</span>}
+        </>
+      }
+    >
+      <label className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap">
+        <Checkbox checked={on} onChange={(v) => setSettings((x) => ({ ...x, alerts: { ...x.alerts, applied: v } }))} />
+        Text me
+      </label>
+    </Channel>
+  );
+}
+
+/** A text when a bank on your list opens its application and you haven't applied (lib/openings.ts). */
+function OpeningAlerts() {
+  const on = useStore((s) => s.settings.alerts?.openings !== false);
+  const connected = useStore((s) => !!s.settings.server?.email);
+  const setSettings = useStore((s) => s.setSettings);
+  const status = useServerStatus((s) => s.status);
+  const o = status?.openings;
+  const last = [o?.mailAt, o?.boardsAt].filter(Boolean).sort().pop();
+  const line = !connected
+    ? "Needs automatic sending: the server does the checking."
+    : status && !status.gmailRead
+      ? "Reading career sites only. Reconnect Google with Gmail read access to add Adventis' emails."
+      : o?.error
+        ? `Last check had a problem: ${o.error}`
+        : last
+          ? `Last checked ${fmtDate(last)} · ${o!.found} ${o!.found === 1 ? "bank" : "banks"} on your list open at your offices.`
+          : "First check runs within the hour, 8 AM – 10 PM.";
+  return (
+    <Channel
+      icon={<DoorOpen />}
+      title="Opening alerts"
+      sub={
+        <>
+          A text through ntfy or WhatsApp when a bank on your list opens for your summer and you haven&apos;t applied, once per bank.
+          {on && <span className={`mt-0.5 block ${o?.error ? "text-amber" : ""}`}>{line}</span>}
+        </>
+      }
+    >
+      <label className="flex items-center gap-1.5 text-[12.5px] whitespace-nowrap">
+        <Checkbox checked={on} onChange={(v) => setSettings((x) => ({ ...x, alerts: { ...x.alerts, openings: v } }))} />
+        Text me
+      </label>
+    </Channel>
+  );
+}
+
 function Channel({ icon, title, sub, status, children }: { icon: React.ReactNode; title: string; sub: React.ReactNode; status?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 px-5 py-3.5">

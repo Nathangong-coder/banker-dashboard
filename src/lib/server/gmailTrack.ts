@@ -31,7 +31,14 @@ type RawPart = { mimeType?: string; body?: { data?: string }; parts?: RawPart[] 
 
 const header = (m: RawMsg, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value;
 const decode = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
-const unescape = (s: string) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+const NAMED: Record<string, string> = { nbsp: " ", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”", ndash: "–", mdash: "—", bull: "•", hellip: "…", apos: "'", quot: '"', lt: "<", gt: ">", zwnj: "", shy: "" };
+const char = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
+const unescape = (s: string) =>
+  s
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_, h: string) => char(parseInt(h, 16)))
+    .replace(/&#(\d{1,7});/g, (_, n: string) => char(Number(n)))
+    .replace(/&([a-z]+);/g, (all, n: string) => NAMED[n] ?? all)
+    .replace(/&amp;/g, "&");
 
 export function toMsg(m: RawMsg): MailMsg {
   return {
@@ -53,12 +60,14 @@ export function plainText(p: RawPart | undefined): string {
   if (p.mimeType === "text/plain" && p.body?.data) return decode(p.body.data);
   for (const c of p.parts ?? []) {
     const t = plainText(c);
-    if (t) return t;
+    if (t.trim()) return t;
   }
   if (p.mimeType === "text/html" && p.body?.data)
     return unescape(
       decode(p.body.data)
-        .replace(/<(br|\/div|\/p)[^>]*>/gi, "\n")
+        .replace(/<(style|script|title)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, "")
+        .replace(/<(br|\/div|\/p|\/li|\/tr|\/h\d)\b[^>]*>/gi, "\n")
+        .replace(/<\/td>/gi, " ")
         .replace(/<blockquote[\s\S]*$/i, "")
         .replace(/<[^>]+>/g, ""),
     );

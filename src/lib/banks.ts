@@ -68,6 +68,18 @@ export function canonBank(name: string): string {
   return ALIASES[s] ?? (s || name.toLowerCase().trim());
 }
 
+/** Firm names Adventis, boards and application emails write that canonBank keeps apart from the bank on your list. */
+const SAME_FIRM: Record<string, string> = {
+  citibank: "citi",
+  // canonBank drops "Financial" and "Partners": Financial Technology Partners = FT Partners.
+  technology: "ft",
+  "financial technology": "ft",
+  "sumitomo mitsui banking corporation": "smbc",
+  "sumitomo mitsui": "smbc",
+};
+/** A bank's key wherever outside names are matched to your list (your list's key or a name's canonBank). */
+export const bookKey = (key: string) => SAME_FIRM[key] ?? key;
+
 /** Common misspellings of firm names, fixed wherever a name is shown (owner, 2026-12-16: "Jeffries"). */
 const SPELLING: [RegExp, string][] = [
   [/\bjeffries\b/gi, "Jefferies"],
