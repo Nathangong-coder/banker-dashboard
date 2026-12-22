@@ -86,11 +86,12 @@ function contact([name, bank, region, team, position, status, sent, extra]: P, i
   } as Contact;
 }
 
-const JOBS: Partial<JobApplication>[] = [
-  { company: "Goldman Sachs", role: "2027 Summer Analyst, Investment Banking", status: "submitted", location: "San Francisco, CA" },
-  { company: "Morgan Stanley", role: "2027 Investment Banking Summer Analyst", status: "applying", location: "New York, NY" },
+/** `junior` = the summer analyst summer (the Process board); the one before it is the Sophomore summer page. */
+const jobsFor = (junior: number): Partial<JobApplication>[] => [
+  { company: "Goldman Sachs", role: `${junior} Summer Analyst, Investment Banking`, status: "submitted", location: "San Francisco, CA" },
+  { company: "Morgan Stanley", role: `${junior - 1} Sophomore Analyst Program`, status: "applying", location: "New York, NY" },
   { company: "Evercore", role: "Summer Analyst, Advisory", status: "saved", location: "San Francisco, CA", deadline: ahead(9).slice(0, 10) },
-  { company: "J.P. Morgan", role: "2027 Investment Banking Summer Analyst Program", status: "interview", location: "San Francisco, CA" },
+  { company: "J.P. Morgan", role: `${junior} Investment Banking Summer Analyst Program`, status: "interview", location: "San Francisco, CA" },
 ];
 
 /** Made-up AI usage (Analytics → AI usage): the last 30 days by day, the last 2 by hour, a few tasks and models. */
@@ -128,16 +129,18 @@ function demoAiUsage(now = new Date()): AiUsageLog {
 
 export function demoState() {
   const contacts = PEOPLE.map(contact);
-  const jobs = JOBS.map((j, i) => ({ id: `demo_job_${i}`, url: "https://example.com/careers", createdAt: ago(20 - i * 3), ...j }) as JobApplication);
+  const gradYear = gradYearFor("sophomore");
+  const jobs = jobsFor(gradYear - 1).map((j, i) => ({ id: `demo_job_${i}`, url: "https://example.com/careers", createdAt: ago(20 - i * 3), ...j }) as JobApplication);
   const infoSessions: InfoSession[] = [
     { id: "demo_is_1", title: "Barclays Investment Banking Info Session", firm: "Barclays", start: ahead(3, 17), end: ahead(3, 18), allDay: false, source: "manual", people: [] },
     { id: "demo_is_2", title: "Houlihan Lokey Info Session", firm: "Houlihan Lokey", start: ago(4, 17), end: ago(4, 18), allDay: false, source: "manual", people: [], attended: true, pending: [{ name: "Jamie Rivera", firm: "Houlihan Lokey", note: "Talked about the TMT group", from: "manual" }] },
   ];
   // A sophomore's two cycles (sophomore internship now, junior summer analyst next), as the guided setup makes them.
-  const gradYear = gradYearFor("sophomore");
   const cycles = cyclesFor("sophomore", gradYear).map((c) => ({ ...newCycle(c.summer, c.kind), offices: ["NY", "SF"], teams: ["Generalist", "Tech"] }));
   const settings = {
     ...DEFAULT_SETTINGS,
+    // The class year says which summer the Process board is for (without it: next summer, an empty board).
+    profile: { ...DEFAULT_SETTINGS.profile, year: `Class of ${gradYear}` },
     recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
     onboarding: { doneAt: ago(1) },
   };
