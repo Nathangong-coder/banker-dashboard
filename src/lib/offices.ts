@@ -88,30 +88,38 @@ export interface CoverageSheet {
 export function findCoverageSheets(snapshots: SheetSnapshot[]): CoverageSheet[] {
   const out: CoverageSheet[] = [];
   for (const s of snapshots) {
-    const at = (r: number, c: number) => (s.cells[`${r}:${c}`]?.v ?? "").trim();
-    for (let r = 1; r <= Math.min(s.rows, 30); r++) {
-      const cols = new Map<string, number>();
-      for (let c = 1; c <= s.cols; c++) {
-        const h = norm(at(r, c));
-        if (h === "bank" || h === "firm" || h === "institution name") cols.set("bank", c);
-        else if (h === "office" || h === "location") cols.set("office", c);
-        else if (h === "tier") cols.set("tier", c);
-        else if (/sa seats|summer analyst seats|hires/.test(h)) cols.set("hires", c);
-        else if (/^teams|groups recruiting/.test(h)) cols.set("teams", c);
-        else if (/^# your contacts|^# contacts/.test(h)) cols.set("count", c);
-        else if (/^your contacts|^contacts$/.test(h)) cols.set("contacts", c);
-        else if (h === "status") cols.set("status", c);
-        else if (/offices.*apply|can apply/.test(h)) cols.set("apply", c);
-        else if (h === "confidence") cols.set("confidence", c);
-        else if (/^notes/.test(h)) cols.set("notes", c);
-      }
-      if (cols.has("bank") && cols.has("office") && cols.has("hires")) {
-        out.push({ sheet: s.name, header: r, cols });
-        break;
-      }
-    }
+    // Looked for once per tab (a changed tab is a new snapshot).
+    if (!coverageHeader.has(s)) coverageHeader.set(s, coverageSheetIn(s));
+    const hit = coverageHeader.get(s);
+    if (hit) out.push(hit);
   }
   return out;
+}
+
+const coverageHeader = new WeakMap<SheetSnapshot, CoverageSheet | undefined>();
+function coverageSheetIn(s: SheetSnapshot): CoverageSheet | undefined {
+  const at = (r: number, c: number) => (s.cells[`${r}:${c}`]?.v ?? "").trim();
+  for (let r = 1; r <= Math.min(s.rows, 30); r++) {
+    const cols = new Map<string, number>();
+    for (let c = 1; c <= s.cols; c++) {
+      const h = norm(at(r, c));
+      if (h === "bank" || h === "firm" || h === "institution name") cols.set("bank", c);
+      else if (h === "office" || h === "location") cols.set("office", c);
+      else if (h === "tier") cols.set("tier", c);
+      else if (/sa seats|summer analyst seats|hires/.test(h)) cols.set("hires", c);
+      else if (/^teams|groups recruiting/.test(h)) cols.set("teams", c);
+      else if (/^# your contacts|^# contacts/.test(h)) cols.set("count", c);
+      else if (/^your contacts|^contacts$/.test(h)) cols.set("contacts", c);
+      else if (h === "status") cols.set("status", c);
+      else if (/offices.*apply|can apply/.test(h)) cols.set("apply", c);
+      else if (h === "confidence") cols.set("confidence", c);
+      else if (/^notes/.test(h)) cols.set("notes", c);
+    }
+    if (cols.has("bank") && cols.has("office") && cols.has("hires")) {
+      return { sheet: s.name, header: r, cols };
+    }
+  }
+  return undefined;
 }
 
 /** Read the coverage map: per bank, per office (SF / LA / NY), whether it hires and which teams recruit there. */

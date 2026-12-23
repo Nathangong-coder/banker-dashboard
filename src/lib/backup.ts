@@ -1,7 +1,7 @@
 "use client";
 
 import { get as idbGet, keys as idbKeys, set as idbSet } from "idb-keyval";
-import { localKey, storeKeyFor, type StoreNamespace } from "./store";
+import { flushStore, localKey, storeKeyFor, writeNamespace, type StoreNamespace } from "./store";
 
 /**
  * Complete backups (owner, 2026-10-25): every saved field plus every file (workbook, parsed sheets, resumes, logo,
@@ -36,6 +36,7 @@ function unpack(v: unknown): unknown {
 }
 
 export async function fullBackup(ns: StoreNamespace) {
+  await flushStore();
   const raw = await idbGet<string>(storeKeyFor(ns));
   const files: Record<string, unknown> = {};
   const prefix = localKey("", ns);
@@ -66,7 +67,8 @@ export const isFullBackup = (j: unknown): j is Awaited<ReturnType<typeof fullBac
  * sync start from it. Returns the number of contacts restored.
  */
 export async function restoreFullBackup(ns: StoreNamespace, data: Awaited<ReturnType<typeof fullBackup>>) {
-  if (data.store) await idbSet(storeKeyFor(ns), JSON.stringify(data.store));
+  await flushStore();
+  if (data.store) await writeNamespace(ns, JSON.stringify(data.store));
   for (const [name, v] of Object.entries(data.files ?? {})) await idbSet(localKey(name, ns), unpack(v));
   return data.store?.state?.contacts?.length ?? 0;
 }

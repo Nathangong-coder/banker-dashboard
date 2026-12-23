@@ -10,6 +10,7 @@ import { DEFAULT_LABELS, placeLabels } from "./gmailLabels";
 import { draftMessage, ensureIds, labelsOf, rememberBankLabels, type Call } from "./gmailLabelsRun";
 import { batchLabel, batchTitle, batchUrl, makeBatch, withBatch } from "./outreachBatches";
 import type { BatchItem, Contact, OutreachBatch } from "./types";
+import { pool } from "./util";
 import { toast } from "@/components/ui";
 
 /**
@@ -87,17 +88,18 @@ export async function labelBatch(n: number, interactive = false): Promise<boolea
   rememberBankLabels([...ids.keys()]);
   let missed = 0;
   const items: BatchItem[] = [];
-  for (const it of b.items) {
+  // A few at a time, kept in the batch's order (this runs before the extension may touch the drafts, so you wait on it).
+  await pool([...b.items.entries()], 5, async ([i, it]) => {
     const found = await messagesFor(call, it, byId.get(it.contactId), b.at);
     if (!found.ids.length) {
       missed++;
-      items.push(it);
-      continue;
+      items[i] = it;
+      return;
     }
     const add = [batchLabel(n), ...place(it.contactId)].map((x) => ids.get(x)).filter((x): x is string => !!x);
     await call("/messages/batchModify", { method: "POST", body: JSON.stringify({ ids: found.ids, addLabelIds: add }) });
-    items.push({ ...it, messageId: found.ids[0], threadId: found.threadId ?? it.threadId });
-  }
+    items[i] = { ...it, messageId: found.ids[0], threadId: found.threadId ?? it.threadId };
+  });
   setBatch(n, (x) => ({ ...x, items, labeledAt: new Date().toISOString(), unlabeled: missed || undefined }));
   return true;
 }

@@ -21,6 +21,7 @@ import { canonBank } from "./banks";
 import { programKind, summerOf, type ProgramKind } from "./programs";
 import type { Application } from "./banks";
 import type { JobApplication, JobStatus } from "./apply";
+import { dateFormat } from "./util";
 
 export type AppStage = "to_apply" | "in_progress" | "submitted" | "confirmed" | "assessment" | "interview" | "superday" | "offer" | "rejected" | "withdrawn";
 export type AppSource = "you" | "email" | "portal" | "extension" | "sheet" | "board" | "tracker";
@@ -138,7 +139,8 @@ export function boardStage(column: string | undefined): AppStage | undefined {
   return ({ applied: "submitted", first: "interview", superday: "superday", offer: "offer", closed: "rejected" } as Record<string, AppStage>)[column ?? ""];
 }
 
-const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+const day = (iso?: string) => (iso ? shortDay(iso) : "");
+const shortDay = dateFormat("en-US", { month: "short", day: "numeric" });
 const sheetDate = (s: string) => {
   const t = Date.parse(s);
   return Number.isNaN(t) ? undefined : new Date(t).toISOString();

@@ -1,9 +1,11 @@
 "use client";
 
+import { addRace, readRace } from "./apply";
 import { useStore } from "./store";
 import { afterScheduleRun, handoffItems, type RunResult } from "./handoff";
-import { sendCommand } from "./applyBridge";
+import { sendCommand, useExtension } from "./applyBridge";
 import type { Contact } from "./types";
+import { pool } from "./util";
 import { toast } from "@/components/ui";
 
 /**
@@ -41,6 +43,15 @@ function keepLog(run: ScheduleRunLog) {
  * already on "To schedule in Gmail" (they show as "waiting for Gmail" under Scheduled), so nothing has to wait. One
  * run at a time: asking again while one runs re-runs once it ends (it picks up whatever is waiting then).
  */
+/**
+ * Opens the extension's Gmail window in the background the moment you press Schedule, so Gmail is loading while the
+ * drafts are checked and labelled. An older extension doesn't know the command: nothing happens. `off` = not needed.
+ */
+export function warmGmail(off = false) {
+  if (running || !useExtension.getState().features.gmailSchedule) return;
+  void sendCommand("warmGmail", { off }).catch(() => undefined);
+}
+
 let running: Promise<void> | null = null;
 let again = false;
 export function startGmailSchedule(n: number): string {
@@ -60,7 +71,7 @@ export function startGmailSchedule(n: number): string {
         running = null;
       }
     })();
-  return `Scheduling ${n === 1 ? "it" : `all ${n}`} in Gmail now (the extension works in its own window, ~15 s an email). You'll get a note when Gmail confirms.`;
+  return `Scheduling ${n === 1 ? "it" : `all ${n}`} in Gmail now (the extension works in its own window). You'll get a note when Gmail confirms.`;
 }
 
 export async function runGmailSchedule(): Promise<string> {
@@ -75,6 +86,7 @@ export async function runGmailSchedule(): Promise<string> {
   const model = agentModelOf(useStore.getState().settings);
   const agent = how !== "script" && model ? { agent: model, vision: ag?.vision, onlyAgent: how === "agent" } : {};
   const sent = items.map((i) => i.id);
+  const began = Date.now();
   const names = new Map(items.map((i) => [i.id, i.name]));
   let r: { results: Result[] };
   try {
@@ -96,6 +108,10 @@ export async function runGmailSchedule(): Promise<string> {
     throw e;
   }
   const results = Array.isArray(r?.results) ? r.results : [];
+  // Kept with the other timings (Applications → Speed & benchmark), next to what other tools took.
+  const did = results.filter((x) => x.ok).length;
+  const race = readRace({ tool: "Coverage", kind: "email", site: "mail.google.com", ms: Date.now() - began, firstMs: 0, done: did, total: items.length });
+  if (race) useStore.getState().setApply((a) => ({ ...a, races: addRace(a.races, race) }));
   {
     const st = useStore.getState();
     st.updateContacts(afterScheduleRun(st.contacts, sent, results));
@@ -160,15 +176,15 @@ async function prepare(): Promise<number> {
   const clientId = googleClientId(st.settings);
   const now = new Date().toISOString();
   const patches: { id: string; patch: Partial<Contact> }[] = [];
-  for (const c of waiting(st.contacts)) {
+  // All at once, a few at a time (one after the other, 10 emails took ~3 s of looking up).
+  await pool(waiting(st.contacts).filter((c) => !c.gmailSchedule!.threadId), 6, async (c) => {
     const g = c.gmailSchedule!;
-    if (g.threadId) continue;
     const ids = clientId ? await draftIds(clientId, g.draftId).catch(() => undefined) : undefined;
     if (ids === null) patches.push({ id: c.id, patch: { gmailSchedule: { ...g, state: "failed", error: "the Gmail draft is gone (sent or deleted)", updatedAt: now } } });
     else if (ids) patches.push({ id: c.id, patch: { gmailSchedule: { ...g, messageId: ids.messageId, threadId: ids.threadId } } });
     // Gmail not readable here: a follow-up sits in their thread; a first email's thread id is its message id.
     else if (g.step !== 0 && c.threadId) patches.push({ id: c.id, patch: { gmailSchedule: { ...g, threadId: c.threadId } } });
-  }
+  });
   if (patches.length) useStore.getState().updateContacts(patches);
   return moved;
 }

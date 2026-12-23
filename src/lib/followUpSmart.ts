@@ -2,6 +2,7 @@ import type { Contact } from "./types";
 import type { JobApplication } from "./apply";
 import { canonBank } from "./banks";
 import { lastEmailOf } from "./followups";
+import { dateFormat } from "./util";
 
 /**
  * Smart follow-ups (owner, 2026-12-15: "draft smart email replies to contacts who need a follow-up email"): your
@@ -18,7 +19,7 @@ export interface SmartLine {
 }
 
 const APPLIED = new Set<JobApplication["status"]>(["submitted", "confirmed", "interview"]);
-const md = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "numeric", day: "numeric" });
+const md = dateFormat("en-US", { month: "numeric", day: "numeric" });
 
 /** When you applied: the date you submitted, else the firm's first email about it. */
 function appliedAt(j: JobApplication) {

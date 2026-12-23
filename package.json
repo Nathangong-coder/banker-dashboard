@@ -14,6 +14,10 @@
     "check:opens": "tsx scripts/check-opens.mts",
     "check:aiusage": "tsx scripts/check-aiusage.mts",
     "check:taste": "tsx scripts/check-taste.mts",
+    "bench:site": "tsx scripts/bench/site.mts",
+    "bench:ui": "node scripts/bench/ui.mjs",
+    "bench:autofill": "node scripts/bench/autofill.mjs",
+    "bench:gmail": "node scripts/bench/gmail.mjs",
     "check:apply": "tsx scripts/check-apply.mts",
     "check:outreach": "tsx scripts/check-outreach.mts",
     "fix:workbook": "tsx scripts/fix-workbook.mts",
@@ -99,6 +103,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.3.6",
+    "react-select": "^5.10.2",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

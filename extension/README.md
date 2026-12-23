@@ -160,6 +160,16 @@ scans again without the aria check (size / position / clipping checks still keep
 what it saw. No new permissions;
 review answers same as 1.3.1. `npm run pack:extension` → `dist/coverage-extension-1.3.2.zip`.
 
+### 1.25.0: speed (owner, 2026-12-22)
+
+- Fields from My info are typed as soon as the page is read; AI answers follow as each is ready. Waits end when the page is
+  ready instead of after a fixed time. Workday dropdowns are no longer skipped when a page is read twice.
+- Options → **Speed**: fast (default) or careful (the cursor travels to each click, 3.5 s between AI calls).
+- Popup → **Time a tool here**: a stopwatch for any tool that fills the page (Coverage, Simplify, Claude in Chrome, you). It counts
+  fields; it never types or clicks. Numbers go to Applications → Speed & benchmark when you press Save.
+- No new permissions. Reviewer note for the store: the stopwatch runs only when clicked (activeTab) and sends the tool's
+  name, the site's hostname, two times and two counts to the user's own dashboard; no field values.
+
 ### 1.24.0: Gmail open tracking in the store build (owner, 2026-12-13)
 
 Gmail open tracking now ships in the store build (Gmail scheduling, `sites/gmailSchedule.js`, stays test-only and is still

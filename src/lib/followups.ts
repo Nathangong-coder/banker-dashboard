@@ -1,6 +1,6 @@
 import type { BankMeta, Contact, Settings } from "./types";
 import { FOLLOW_UP_SPREAD } from "./sendWindow";
-import { addDays, latestIso } from "./util";
+import { addDays, dateFormat, latestIso } from "./util";
 
 export type ActionKind = "reach_out" | "send" | "scheduled" | "follow_up" | "move_on" | "none";
 
@@ -138,7 +138,7 @@ export function moveOnDate(c: Pick<Contact, "followUps" | "lastEmailedAt" | "las
 }
 
 /** "Fri 10/30". */
-export const dayLabel = (d: Date | string) => new Date(d).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" });
+export const dayLabel = dateFormat("en-US", { weekday: "short", month: "numeric", day: "numeric" });
 
 /**
  * The earliest follow-up #`step` may go out: `firstAfterDays` (step 1) or `nextAfterDays`, minus FOLLOW_UP_SPREAD, after your last email to them

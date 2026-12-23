@@ -63,9 +63,23 @@ export function addDays(d: string | Date, n: number) {
   return new Date(new Date(d).getTime() + n * DAY);
 }
 
+/**
+ * `date.toLocaleDateString(…)` with its formatter kept: that call builds a new one every time (~50 µs), and the lists
+ * label hundreds of dates per change.
+ */
+export function dateFormat(locale: string | undefined, options: Intl.DateTimeFormatOptions) {
+  let f: Intl.DateTimeFormat | undefined;
+  return (d: string | number | Date) => {
+    const at = new Date(d);
+    if (Number.isNaN(at.getTime())) return "Invalid Date";
+    return (f ??= new Intl.DateTimeFormat(locale, options)).format(at);
+  };
+}
+
+const shortDay = dateFormat(undefined, { month: "short", day: "numeric" });
 export function fmtDate(d?: string | Date) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return shortDay(d);
 }
 
 export function relDays(d?: string | Date) {

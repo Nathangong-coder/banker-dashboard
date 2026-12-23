@@ -78,14 +78,6 @@ export function observePage(maxElements, maxText, formOnly = false) {
 export async function actPage(action) {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   // Real mouse / keyboard through the extension (test build: Chrome's debugging protocol); false = not available.
-  const wait = (ms) =>
-    new Promise((r) => {
-      try {
-        chrome.runtime.sendMessage({ type: "cov-sleep", ms }).then(() => r(), () => setTimeout(r, ms));
-      } catch {
-        setTimeout(r, ms);
-      }
-    });
   const realInput = async (type, payload) => {
     try {
       return (await chrome.runtime.sendMessage({ type, ...payload })) === true;
@@ -96,7 +88,6 @@ export async function actPage(action) {
   const realClickOn = async (node) => {
     if (window.top !== window) return false;
     node.scrollIntoView({ block: "center", behavior: "instant" });
-    await wait(100);
     const r = node.getBoundingClientRect();
     return realInput("cov-click", { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 });
   };
@@ -203,20 +194,30 @@ export async function actPage(action) {
       const realClick = async (node) => {
         if (window.top !== window) return false;
         node.scrollIntoView({ block: "center", behavior: "instant" });
-        await sleep(120);
         const r = node.getBoundingClientRect();
         return real("cov-click", { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 });
       };
+      // react-select: chosen through the component itself (sites/apply.js#reactList); null = not one, click through it.
+      if (el instanceof HTMLInputElement && el.getAttribute("role") === "combobox") {
+        const r = await chrome.runtime.sendMessage({ type: "cov-list", op: "pick", id: String(action.index), agent: true, want: String(action.value), value: String(action.value), alts: [String(action.value)] }).catch(() => null);
+        if (r?.ok) return { ok: true, note: `chose "${String(r.label).slice(0, 60)}"` };
+        const near = (r?.options ?? []).filter((o) => norm(o).includes(want) || want.includes(norm(o)));
+        if (near.length === 1) {
+          const again = await chrome.runtime.sendMessage({ type: "cov-list", op: "pick", id: String(action.index), agent: true, want: near[0] }).catch(() => null);
+          if (again?.ok) return { ok: true, note: `chose "${near[0].slice(0, 60)}"` };
+        }
+        if (r?.options?.length) return { ok: false, options: r.options, note: `no option like "${action.value}"; options shown: ${r.options.slice(0, 15).join(" | ")}` };
+      }
       const listOf = () => (el.id ? document.getElementById(`react-select-${el.id}-listbox`) : null);
       const scoped = () => (listOf() ? [...listOf().querySelectorAll('[role="option"]')] : options().filter((o) => !o.closest('[id^="iti-"], .iti')));
       if (await realClick(el.closest("[class*='control' i]") || el)) {
         if (el instanceof HTMLInputElement && el.getAttribute("role") === "combobox") {
-          for (let i = 0; i < 8 && !scoped().length; i++) await sleep(120);
+          for (let i = 0; i < 24 && !scoped().length; i++) await sleep(40);
           if (!pick(scoped())) await real("cov-type", { text: String(action.value).slice(0, 40) });
         }
         let hit;
-        for (let i = 0; i < 20 && !hit; i++) {
-          await sleep(150);
+        for (let i = 0; i < 60 && !hit; i++) {
+          await sleep(50);
           hit = pick(scoped());
         }
         if (hit && (await realClick(hit))) return { ok: true, note: `chose "${clean(hit.innerText).slice(0, 60)}"` };
@@ -230,15 +231,15 @@ export async function actPage(action) {
       // react-select opens on mousedown of its control / ArrowDown.
       el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true }));
       let opt;
-      for (let i = 0; i < 15 && !opt; i++) {
-        await sleep(200);
+      for (let i = 0; i < 60 && !opt; i++) {
+        await sleep(50);
         opt = pick(options());
       }
       if (!opt && el instanceof HTMLInputElement) {
         // Some boxes search on Enter.
         for (const t of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-        for (let i = 0; i < 10 && !opt; i++) {
-          await sleep(250);
+        for (let i = 0; i < 50 && !opt; i++) {
+          await sleep(50);
           opt = pick(options());
         }
       }

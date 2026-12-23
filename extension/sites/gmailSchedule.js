@@ -25,14 +25,41 @@ export async function scheduleDraftInPage(item, when) {
     const r = el.getBoundingClientRect();
     return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== "hidden";
   };
-  const waitFor = async (find, ms = 12_000) => {
-    for (let t = 0; t < ms; t += 300) {
-      const el = find();
-      if (el) return el;
-      await sleep(300);
-    }
-    return null;
-  };
+  // Looks right away, again on every change Gmail makes to the page, and every 100 ms (moves that aren't a page
+  // change), so a menu that opens in 60 ms costs 60 ms (it was a look every 300 ms; owner, 2026-12-22).
+  const waitFor = (find, ms = 12_000) =>
+    new Promise((resolve) => {
+      const first = find();
+      if (first) return resolve(first);
+      let over = false;
+      let queued = false;
+      const finish = (v) => {
+        over = true;
+        mo.disconnect();
+        resolve(v);
+      };
+      const look = () => {
+        queued = false;
+        if (over) return;
+        const el = find();
+        if (el) finish(el);
+      };
+      // Gmail makes hundreds of changes in a burst: one look per burst.
+      const mo = new MutationObserver(() => {
+        if (queued || over) return;
+        queued = true;
+        queueMicrotask(look);
+      });
+      mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "aria-label", "aria-expanded"] });
+      (async () => {
+        const end = Date.now() + ms;
+        while (!over && Date.now() < end) {
+          await sleep(100);
+          look();
+        }
+        if (!over) finish(null);
+      })();
+    });
   const textOf = (el) => (el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim();
   // Never "Send" by itself: only controls whose words say schedule / pick / date.
   const isPlainSend = (el) => /^send(\s*\(.*\))?$/i.test(textOf(el)) || (el.matches(SEL.send) && !/schedule/i.test(textOf(el)));
@@ -74,7 +101,6 @@ export async function scheduleDraftInPage(item, when) {
       input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    await sleep(300);
   };
   const byWords = (re, root = document) => [...root.querySelectorAll(SEL.menuItem)].filter(visible).find((el) => re.test(textOf(el)) && !isPlainSend(el));
   const fail = (step, error) => ({ ok: false, step, error });
@@ -84,7 +110,10 @@ export async function scheduleDraftInPage(item, when) {
   const to = item.to.toLowerCase();
   const rows = () => [...document.querySelectorAll(SEL.rows)].filter(visible);
   const want = item.threadId || item.messageId;
-  const row = await waitFor(() => rows().find((r) => r.querySelector(`[data-legacy-thread-id="${want}"]`)) || (!item.threadId && rows().length === 1 ? rows()[0] : null), 15_000);
+  // One draft only, and not a row left over from the previous email's search (the worker marked those).
+  const t0 = Date.now();
+  const sole = () => rows().length === 1 && (!rows()[0].hasAttribute("data-coverage-old") || Date.now() - t0 > 3000);
+  const row = await waitFor(() => rows().find((r) => r.querySelector(`[data-legacy-thread-id="${want}"]`)) || (!item.threadId && sole() ? rows()[0] : null), 15_000);
   if (!row) return fail("find", rows().length ? "couldn't tell which of your drafts to them it is (open it in Gmail)" : "no draft to them in Gmail (deleted or already sent?)");
 
   // 2. The draft: a compose window (first email) or the reply box in its thread (follow-up). The send arrow sits in a
@@ -115,8 +144,15 @@ export async function scheduleDraftInPage(item, when) {
   await type(date, when.date);
   await type(time, when.time);
   date.focus();
-  await sleep(300);
-  const read = Date.parse(`${date.value} ${time.value}`.replace(/[  ]/g, " "));
+  // Gmail tidies the boxes when they lose focus: read once both say the same thing twice in a row.
+  let read = NaN;
+  for (let i = 0, last = ""; i < 12; i++) {
+    await sleep(60);
+    const now = `${date.value} ${time.value}`.replace(/[\u00a0\u202f]/g, " ");
+    read = Date.parse(now);
+    if (now === last && Number.isFinite(read) && Math.abs(read - when.ms) <= 60_000) break;
+    last = now;
+  }
   if (!Number.isFinite(read) || Math.abs(read - when.ms) > 60_000) return fail("time", `Gmail's date / time boxes say "${date.value} ${time.value}", not ${when.date} ${when.time}`);
   const dialog = date.closest('[role="dialog"], [role="alertdialog"]') || document;
   const go = byWords(/^schedule send$/i, dialog);
@@ -131,5 +167,7 @@ export async function scheduleDraftInPage(item, when) {
     return (now !== before && /send scheduled/i.test(now)) || null;
   };
   const done = await press(go, confirmed, 8_000);
+  // The next email starts once this one's box is gone.
+  if (done) await waitFor(() => !visible(box.el), 1_500);
   return done ? { ok: true } : fail("confirm", "no \"Send scheduled\" from Gmail (check the draft)");
 }

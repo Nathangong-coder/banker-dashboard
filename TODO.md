@@ -1,3 +1,8 @@
+## Speed: what's left (2026-12-22; docs/benchmarks.md)
+
+- Time Simplify and Claude in Chrome with the popup's "Time a tool here" (same blank form, 3 runs each) and add the numbers.
+- Run extension 1.25.0 on a real Greenhouse, Lever and Workday form and on real Gmail; compare with the made-up pages.
+
 ## Product vision: 7 steps (owner, 2026-12-17; summary in memory + CLAUDE.md)
 
 1. **Step 4, re-approach strategies (brainstorm together first).** Today Cold outreach only says "7+ days, email

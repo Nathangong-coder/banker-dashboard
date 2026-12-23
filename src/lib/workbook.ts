@@ -81,13 +81,22 @@ const HEADERS: Record<ContactField | "first" | "last", string[]> = {
   referral: REFERRAL_HEADERS,
 };
 
-function matchHeaders(row: Map<number, string>) {
+const HEADER_WORDS = new Set(Object.values(HEADERS).flat());
+function matchHeaders(cells: Map<number, string>) {
+  // Only cells that are a header word count, and most rows have none.
+  const row: [number, string][] = [];
+  for (const [col, text] of cells) {
+    if (text.length > 60) continue;
+    const h = norm(text);
+    if (HEADER_WORDS.has(h)) row.push([col, h]);
+  }
+  if (row.length < 2) return null;
   const found: Partial<Record<keyof typeof HEADERS, number>> = {};
   for (const key of Object.keys(HEADERS) as (keyof typeof HEADERS)[]) {
     // Priority order: first synonym that appears wins.
     for (const syn of HEADERS[key]) {
       for (const [col, text] of row) {
-        if (norm(text) === syn && !Object.values(found).includes(col)) {
+        if (text === syn && !Object.values(found).includes(col)) {
           found[key] = col;
           break;
         }
@@ -341,146 +350,10 @@ function parseLoaded(wb: Workbook, links: InternalLinks): ParsedWorkbook {
 
 /** Find contact tables, contacts and target lists in already-read sheets (also used live on grid edits). */
 export function parseSnapshots(snapshots: SheetSnapshot[]): Omit<ParsedWorkbook, "snapshots"> {
-  const tables: ContactTable[] = [];
-  const targets: TargetBank[] = [];
-  const contacts: Contact[] = [];
-  const convRows: ConversationRow[] = [];
-
-  for (const ws of snapshots) {
-    const cells = ws.cells;
-    const rowText = new Map<number, Map<number, string>>();
-    let maxR = 0;
-    // Row-major order, like reading the sheet (header matching takes the leftmost synonym).
-    const entries = Object.entries(cells).map(([addr, cell]) => [...addr.split(":").map(Number), cell.v] as [number, number, string]);
-    entries.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    for (const [r, c, v] of entries) {
-      if (!rowText.has(r)) rowText.set(r, new Map());
-      rowText.get(r)!.set(c, v);
-      maxR = Math.max(maxR, r);
-    }
-    targets.push(...extractTargets(ws.name, cells, rowText, maxR));
-
-    const title = cells["1:1"]?.v ?? "";
-    const bank = sheetBankName(ws.name, title);
-    const sheetIsNY = /\(NY\)/i.test(ws.name) || /\(NY\)/i.test(title);
-
-    // Find header rows.
-    const headerRows: { r: number; h: NonNullable<ReturnType<typeof matchHeaders>> }[] = [];
-    for (const [r, row] of [...rowText.entries()].sort((a, b) => a[0] - b[0])) {
-      const h = matchHeaders(row);
-      if (h) headerRows.push({ r, h });
-    }
-
-    headerRows.forEach(({ r: hr, h }, i) => {
-      const end = i + 1 < headerRows.length ? headerRows[i + 1].r - 1 : maxR + 1;
-      // The "Conversation" table (a header literally named Conversation): rows are conversations with people listed in
-      // Contact Information, linked after every tab is read.
-      const head = rowText.get(hr) ?? new Map<number, string>();
-      const colOf = (...names: string[]) => [...head].find(([, t]) => names.includes(norm(t)))?.[0];
-      const convCol = colOf("conversation", "conversations");
-      const cols: ContactTable["cols"] = {};
-      for (const k of ["name", "email", "linkedin", "position", "location", "team", "status", "comment", "company", "contacted", "lastContacted", "referral"] as const) {
-        if (h[k] !== undefined) cols[k] = h[k];
-      }
-      const table: ContactTable = {
-        sheet: ws.name,
-        bank,
-        headerRow: hr,
-        lastRow: hr,
-        cols,
-        firstNameCol: h.first,
-        lastNameCol: h.last,
-        emptyRows: [],
-        ...(convCol && !h.linkedin && !h.status
-          ? { kind: "conversation" as const, convCols: { date: colOf("date", "date of conversation", "when"), conversation: convCol, notes: colOf("notes", "note"), comments: colOf("comments", "comment") } }
-          : {}),
-      };
-      const get = (r: number, c?: number) => (c ? cells[`${r}:${c}`] : undefined);
-
-      for (let r = hr + 1; r <= end; r++) {
-        let name = get(r, cols.name)?.v ?? "";
-        if (!name && h.first && h.last) name = `${get(r, h.first)?.v ?? ""} ${get(r, h.last)?.v ?? ""}`.trim();
-        if (!name) {
-          // Blank-but-numbered rows (the "#" column is pre-filled) are slots we can fill later.
-          if (/^\d+$/.test(get(r, 1)?.v ?? "")) table.emptyRows.push(r);
-          continue;
-        }
-        table.lastRow = r;
-        // Template placeholders like "(First Last)" and section labels like "Contact | Information".
-        if (name.startsWith("(") || SECTION_LABEL.test(name.trim())) {
-          // A template row ("(First Last)", "(email)", "x/10") in a Conversation table is a free slot.
-          if (table.kind === "conversation" && name.startsWith("(") && /^\d+$/.test(get(r, 1)?.v ?? "")) table.emptyRows.push(r);
-          continue;
-        }
-
-        const email = (get(r, cols.email)?.v ?? "").replace(/^mailto:/i, "");
-        const validEmail = /\S+@\S+\.\S+/.test(email) ? email : "";
-        if (table.kind === "conversation") {
-          const cc = table.convCols!;
-          convRows.push({
-            sheet: ws.name,
-            row: r,
-            bank: properBankName(get(r, cols.company)?.v || bank),
-            name: personName(name),
-            email: validEmail,
-            date: parseLastContacted(get(r, cc.date)?.v),
-            conversation: get(r, cc.conversation)?.v ?? "",
-            notes: get(r, cc.notes)?.v ?? "",
-            comments: get(r, cc.comments)?.v ?? "",
-            docUrl: [...(rowText.get(r)?.keys() ?? [])].map((col) => cells[`${r}:${col}`]).map((x) => (x?.link && findDocUrl(x.link)) || findDocUrl(ownerText(x?.v))).find(Boolean),
-          });
-          continue;
-        }
-        const linkCell = get(r, cols.linkedin);
-        const linkedin = (linkCell?.link || linkCell?.v || "").trim();
-        const rawLocation = get(r, cols.location)?.v ?? "";
-        const { location, team } = readLocationTeam(rawLocation, cols.team ? (get(r, cols.team)?.v ?? "") : undefined);
-        const sheetStatus = get(r, cols.status)?.v;
-        const company = get(r, cols.company)?.v;
-        const ref: CellRef = { sheet: ws.name, row: r, cols };
-        const { first, last } = splitName(name);
-        const status = statusFromSheet(sheetStatus);
-        const dates = parseContacted(get(r, cols.contacted)?.v);
-        // The Last emailed/contacted column: the latest email or call. Before they replied it's the last outreach (follow-ups
-        // are timed from it); after, it's when you last wrote (check-ins).
-        const lastAt = parseLastContacted(get(r, cols.lastContacted)?.v);
-        const referred = cols.referral ? parseCheck(get(r, cols.referral)?.v) : undefined;
-        if (lastAt && dates.sentAt) {
-          if (["sent", "followed_up"].includes(status)) dates.lastTouchAt = latestIso(dates.lastTouchAt, lastAt);
-          else (dates as { lastEmailedAt?: string }).lastEmailedAt = lastAt;
-        }
-        contacts.push({
-          id: contactId(ws.name, r),
-          name: personName(name),
-          firstName: first,
-          lastName: last,
-          bank: properBankName(company || bank),
-          region: regionFor(sheetIsNY, rawLocation, company, !!location),
-          location,
-          team,
-          position: get(r, cols.position)?.v ?? "",
-          email: validEmail,
-          emailSource: validEmail ? "sheet" : undefined,
-          linkedin: /linkedin\.com/i.test(linkedin) ? linkedin : "",
-          comment: get(r, cols.comment)?.v ?? "",
-          sheetStatus,
-          sheetReferral: referred,
-          ...(referred ? { referral: { at: referralDate(dates), source: "sheet" as const } } : {}),
-          status,
-          source: "sheet",
-          ref,
-          followUps: followUpsFromSheet(sheetStatus),
-          ...dates,
-          history: [],
-        });
-      }
-      tables.push(table);
-    });
-  }
-
+  const sheets = snapshots.map(parseSheet);
   // One entry per firm; the first tier seen wins, and every application to it is kept.
   const seen = new Map<string, TargetBank>();
-  for (const t of targets) {
+  for (const t of sheets.flatMap((s) => s.targets)) {
     const k = canonBank(t.name);
     const prev = seen.get(k);
     if (!prev) seen.set(k, { ...t, applied: t.applied && [...t.applied] });
@@ -489,8 +362,157 @@ export function parseSnapshots(snapshots: SheetSnapshot[]): Omit<ParsedWorkbook,
       if (t.applied) prev.applied = [...(prev.applied ?? []), ...t.applied];
     }
   }
-  const { contacts: linked, orphans } = linkConversations(dedupe(contacts), convRows);
-  return { tables, contacts: linked, targets: [...seen.values()], orphans };
+  const { contacts: linked, orphans } = linkConversations(dedupe(sheets.flatMap((s) => s.contacts)), sheets.flatMap((s) => s.convRows));
+  return { tables: sheets.flatMap((s) => s.tables), contacts: linked, targets: [...seen.values()], orphans };
+}
+
+type SheetParse = { tables: ContactTable[]; targets: TargetBank[]; contacts: Contact[]; convRows: ConversationRow[] };
+/**
+ * Each tab is read once: a snapshot is never changed in place (an edit makes a new one for that tab only, see
+ * applyPatches), so editing a cell re-reads one tab instead of the whole workbook, twice (owner, 2026-12-22: "make sure
+ * that the spreadsheet & every action … is near-instantaneous"). What's returned is shared: never change it in place.
+ */
+const parsedSheets = new WeakMap<SheetSnapshot, SheetParse>();
+function parseSheet(ws: SheetSnapshot): SheetParse {
+  const known = parsedSheets.get(ws);
+  if (known) return known;
+  const tables: ContactTable[] = [];
+  const targets: TargetBank[] = [];
+  const contacts: Contact[] = [];
+  const convRows: ConversationRow[] = [];
+
+  const cells = ws.cells;
+  const rowText = new Map<number, Map<number, string>>();
+  let maxR = 0;
+  // Row-major order, like reading the sheet (header matching takes the leftmost synonym).
+  const entries = Object.entries(cells).map(([addr, cell]) => [...addr.split(":").map(Number), cell.v] as [number, number, string]);
+  entries.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  for (const [r, c, v] of entries) {
+    if (!rowText.has(r)) rowText.set(r, new Map());
+    rowText.get(r)!.set(c, v);
+    maxR = Math.max(maxR, r);
+  }
+  targets.push(...extractTargets(ws.name, cells, rowText, maxR));
+
+  const title = cells["1:1"]?.v ?? "";
+  const bank = sheetBankName(ws.name, title);
+  const sheetIsNY = /\(NY\)/i.test(ws.name) || /\(NY\)/i.test(title);
+
+  // Find header rows.
+  const headerRows: { r: number; h: NonNullable<ReturnType<typeof matchHeaders>> }[] = [];
+  for (const [r, row] of [...rowText.entries()].sort((a, b) => a[0] - b[0])) {
+    const h = matchHeaders(row);
+    if (h) headerRows.push({ r, h });
+  }
+
+  headerRows.forEach(({ r: hr, h }, i) => {
+    const end = i + 1 < headerRows.length ? headerRows[i + 1].r - 1 : maxR + 1;
+    // The "Conversation" table (a header literally named Conversation): rows are conversations with people listed in
+    // Contact Information, linked after every tab is read.
+    const head = rowText.get(hr) ?? new Map<number, string>();
+    const colOf = (...names: string[]) => [...head].find(([, t]) => names.includes(norm(t)))?.[0];
+    const convCol = colOf("conversation", "conversations");
+    const cols: ContactTable["cols"] = {};
+    for (const k of ["name", "email", "linkedin", "position", "location", "team", "status", "comment", "company", "contacted", "lastContacted", "referral"] as const) {
+      if (h[k] !== undefined) cols[k] = h[k];
+    }
+    const table: ContactTable = {
+      sheet: ws.name,
+      bank,
+      headerRow: hr,
+      lastRow: hr,
+      cols,
+      firstNameCol: h.first,
+      lastNameCol: h.last,
+      emptyRows: [],
+      ...(convCol && !h.linkedin && !h.status
+        ? { kind: "conversation" as const, convCols: { date: colOf("date", "date of conversation", "when"), conversation: convCol, notes: colOf("notes", "note"), comments: colOf("comments", "comment") } }
+        : {}),
+    };
+    const get = (r: number, c?: number) => (c ? cells[`${r}:${c}`] : undefined);
+
+    for (let r = hr + 1; r <= end; r++) {
+      let name = get(r, cols.name)?.v ?? "";
+      if (!name && h.first && h.last) name = `${get(r, h.first)?.v ?? ""} ${get(r, h.last)?.v ?? ""}`.trim();
+      if (!name) {
+        // Blank-but-numbered rows (the "#" column is pre-filled) are slots we can fill later.
+        if (/^\d+$/.test(get(r, 1)?.v ?? "")) table.emptyRows.push(r);
+        continue;
+      }
+      table.lastRow = r;
+      // Template placeholders like "(First Last)" and section labels like "Contact | Information".
+      if (name.startsWith("(") || SECTION_LABEL.test(name.trim())) {
+        // A template row ("(First Last)", "(email)", "x/10") in a Conversation table is a free slot.
+        if (table.kind === "conversation" && name.startsWith("(") && /^\d+$/.test(get(r, 1)?.v ?? "")) table.emptyRows.push(r);
+        continue;
+      }
+
+      const email = (get(r, cols.email)?.v ?? "").replace(/^mailto:/i, "");
+      const validEmail = /\S+@\S+\.\S+/.test(email) ? email : "";
+      if (table.kind === "conversation") {
+        const cc = table.convCols!;
+        convRows.push({
+          sheet: ws.name,
+          row: r,
+          bank: properBankName(get(r, cols.company)?.v || bank),
+          name: personName(name),
+          email: validEmail,
+          date: parseLastContacted(get(r, cc.date)?.v),
+          conversation: get(r, cc.conversation)?.v ?? "",
+          notes: get(r, cc.notes)?.v ?? "",
+          comments: get(r, cc.comments)?.v ?? "",
+          docUrl: [...(rowText.get(r)?.keys() ?? [])].map((col) => cells[`${r}:${col}`]).map((x) => (x?.link && findDocUrl(x.link)) || findDocUrl(ownerText(x?.v))).find(Boolean),
+        });
+        continue;
+      }
+      const linkCell = get(r, cols.linkedin);
+      const linkedin = (linkCell?.link || linkCell?.v || "").trim();
+      const rawLocation = get(r, cols.location)?.v ?? "";
+      const { location, team } = readLocationTeam(rawLocation, cols.team ? (get(r, cols.team)?.v ?? "") : undefined);
+      const sheetStatus = get(r, cols.status)?.v;
+      const company = get(r, cols.company)?.v;
+      const ref: CellRef = { sheet: ws.name, row: r, cols };
+      const { first, last } = splitName(name);
+      const status = statusFromSheet(sheetStatus);
+      const dates = parseContacted(get(r, cols.contacted)?.v);
+      // The Last emailed/contacted column: the latest email or call. Before they replied it's the last outreach (follow-ups
+      // are timed from it); after, it's when you last wrote (check-ins).
+      const lastAt = parseLastContacted(get(r, cols.lastContacted)?.v);
+      const referred = cols.referral ? parseCheck(get(r, cols.referral)?.v) : undefined;
+      if (lastAt && dates.sentAt) {
+        if (["sent", "followed_up"].includes(status)) dates.lastTouchAt = latestIso(dates.lastTouchAt, lastAt);
+        else (dates as { lastEmailedAt?: string }).lastEmailedAt = lastAt;
+      }
+      contacts.push({
+        id: contactId(ws.name, r),
+        name: personName(name),
+        firstName: first,
+        lastName: last,
+        bank: properBankName(company || bank),
+        region: regionFor(sheetIsNY, rawLocation, company, !!location),
+        location,
+        team,
+        position: get(r, cols.position)?.v ?? "",
+        email: validEmail,
+        emailSource: validEmail ? "sheet" : undefined,
+        linkedin: /linkedin\.com/i.test(linkedin) ? linkedin : "",
+        comment: get(r, cols.comment)?.v ?? "",
+        sheetStatus,
+        sheetReferral: referred,
+        ...(referred ? { referral: { at: referralDate(dates), source: "sheet" as const } } : {}),
+        status,
+        source: "sheet",
+        ref,
+        followUps: followUpsFromSheet(sheetStatus),
+        ...dates,
+        history: [],
+      });
+    }
+    tables.push(table);
+  });
+  const parsed = { tables, targets, contacts, convRows };
+  parsedSheets.set(ws, parsed);
+  return parsed;
 }
 
 const sameBank = (a: string, b: string) => canonBank(a) === canonBank(b) || norm(a) === norm(b);
@@ -499,8 +521,23 @@ const sameBank = (a: string, b: string) => canonBank(a) === canonBank(b) || norm
 export function linkConversations(contacts: Contact[], rows: ConversationRow[]) {
   const orphans: ConversationRow[] = [];
   const byId = new Map(contacts.map((c) => [c.id, c]));
+  if (!rows.length) return { contacts: [...byId.values()], orphans };
+  // Looked up by address and by bank (each row used to go through every person).
+  const byEmail = new Map<string, string>();
+  const atBank = new Map<string, string[]>();
+  for (const c of byId.values()) {
+    const e = c.email?.toLowerCase();
+    if (e && !byEmail.has(e)) byEmail.set(e, c.id);
+    for (const k of new Set([canonBank(c.bank), `=${norm(c.bank)}`])) {
+      const list = atBank.get(k);
+      if (list) list.push(c.id);
+      else atBank.set(k, [c.id]);
+    }
+  }
   for (const row of rows) {
-    const hit = matchRow(row, [...byId.values()], sameBank);
+    const mail = byEmail.get(row.email.trim().toLowerCase());
+    const ids = mail ? [mail] : [...new Set([...(atBank.get(canonBank(row.bank)) ?? []), ...(atBank.get(`=${norm(row.bank)}`) ?? [])])];
+    const hit = matchRow(row, ids.map((id) => byId.get(id)!), sameBank);
     // One row per person: a second row for someone already linked is left alone (reported as an orphan).
     if (!hit || hit.convRef) {
       orphans.push(row);
@@ -561,6 +598,16 @@ export const PROSPECT_HEADERS: [ContactField, string][] = [
 
 /** Cell writes implied by contact state (enriched emails, status changes, newly added people). */
 export function contactPatches(contacts: Contact[], snapshots: SheetSnapshot[]): Patches {
+  // The same people on the same sheets, asked again within the minute (an edit, then the grid, then the toolbar): kept.
+  const minute = Math.floor(Date.now() / 60_000);
+  if (lastWrites?.contacts === contacts && lastWrites.snapshots === snapshots && lastWrites.minute === minute) return lastWrites.out;
+  const out = makeContactPatches(contacts, snapshots);
+  lastWrites = { contacts, snapshots, minute, out };
+  return out;
+}
+let lastWrites: { contacts: Contact[]; snapshots: SheetSnapshot[]; minute: number; out: Patches } | null = null;
+
+function makeContactPatches(contacts: Contact[], snapshots: SheetSnapshot[]): Patches {
   const out: Patches = {};
   if (contacts.some((c) => c.convRef)) rememberConversationTables(snapshots);
   const snap = new Map(snapshots.map((s) => [s.name, s]));
@@ -735,26 +782,48 @@ function addedColumn(
 
 /** Sheets as they look with pending cell edits applied (what the grid shows). */
 export function applyPatches(snapshots: SheetSnapshot[], patches: Patches): SheetSnapshot[] {
+  const left = new Set(Object.keys(patches));
   const out = snapshots.map((s) => {
     const p = patches[s.name];
-    return p ? { ...s, cells: { ...s.cells } } : s;
+    if (!p || !left.delete(s.name)) return s;
+    // The same edits on the same tab give the same snapshot back, so what was read from it still holds (parseSheet).
+    const made = patched.get(s) ?? [];
+    const same = made.find((m) => samePatch(m.p, p));
+    if (same) return same.snap;
+    const snap = { ...s, cells: { ...s.cells } };
+    patchSheet(snap, p);
+    patched.set(s, [{ p, snap }, ...made].slice(0, 4));
+    return snap;
   });
-  for (const [name, cells] of Object.entries(patches)) {
-    let snap = out.find((s) => s.name === name);
-    if (!snap) out.push((snap = { name, rows: 0, cols: 0, cells: {} }));
-    for (const [addr, p] of Object.entries(cells)) {
-      const [r, c] = addr.split(":").map(Number);
-      const v = p.v.trim();
-      // Like Excel, retyping a cell keeps its jump-to-tab link; clearing it removes the link.
-      const kept = snap.cells[addr]?.link;
-      const link = p.link ?? (v && isInternalLink(kept) ? kept : undefined);
-      if (v || link) snap.cells[addr] = link ? { v, link } : { v };
-      else delete snap.cells[addr];
-      snap.rows = Math.max(snap.rows, r);
-      snap.cols = Math.max(snap.cols, c);
-    }
+  for (const name of left) {
+    const snap = { name, rows: 0, cols: 0, cells: {} };
+    patchSheet(snap, patches[name]);
+    out.push(snap);
   }
   return out;
+}
+
+/** The last few patched versions of each tab (the grid, a before / after pair, an undo). */
+const patched = new WeakMap<SheetSnapshot, { p: Patches[string]; snap: SheetSnapshot }[]>();
+function samePatch(a: Patches[string], b: Patches[string]) {
+  if (a === b) return true;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((k) => b[k] && a[k].v === b[k].v && a[k].link === b[k].link);
+}
+
+function patchSheet(snap: SheetSnapshot, cells: Patches[string]) {
+  for (const [addr, p] of Object.entries(cells)) {
+    const [r, c] = addr.split(":").map(Number);
+    const v = p.v.trim();
+    // Like Excel, retyping a cell keeps its jump-to-tab link; clearing it removes the link.
+    const kept = snap.cells[addr]?.link;
+    const link = p.link ?? (v && isInternalLink(kept) ? kept : undefined);
+    if (v || link) snap.cells[addr] = link ? { v, link } : { v };
+    else delete snap.cells[addr];
+    snap.rows = Math.max(snap.rows, r);
+    snap.cols = Math.max(snap.cols, c);
+  }
 }
 
 /**
@@ -806,6 +875,13 @@ export function hasDashboardWork(c: Contact) {
   return c.status !== "new" || !!c.sentAt || !!c.draft || (!!c.email && c.emailSource !== "sheet");
 }
 
+function sameRef(a: CellRef | undefined, b: CellRef | undefined) {
+  if (a === b) return true;
+  if (!a || !b || a.sheet !== b.sheet || a.row !== b.row) return false;
+  const [x, y] = [a.cols as Record<string, unknown>, b.cols as Record<string, unknown>];
+  return x === y || [...Object.keys(x), ...Object.keys(y)].every((k) => x[k] === y[k]);
+}
+
 const GRID_FIELDS = ["name", "firstName", "lastName", "bank", "region", "location", "team", "position", "email", "linkedin", "comment", "sheetStatus"] as const;
 
 /**
@@ -833,6 +909,8 @@ export function syncGridEdits(contacts: Contact[], snapshots: SheetSnapshot[], b
       if (!p) added.push(n);
       continue;
     }
+    // Nothing on this row changed (its tab wasn't touched): the two readings are the same object.
+    if (p === n && (cur === owner || sameRef(cur.ref, n.ref))) continue;
     if (cur === owner && !p) continue; // the row just got its first cells from the dashboard itself; nothing typed yet
     const patch: Partial<Contact> = {};
     for (const f of GRID_FIELDS) {
@@ -845,7 +923,7 @@ export function syncGridEdits(contacts: Contact[], snapshots: SheetSnapshot[], b
       patch.sheetReferral = n.sheetReferral;
       patch.referral = mergeReferral(p?.sheetReferral, n.sheetReferral, cur.referral, referralDate(cur));
     }
-    if (cur !== owner && JSON.stringify(cur.ref) !== JSON.stringify(n.ref)) patch.ref = n.ref;
+    if (cur !== owner && !sameRef(cur.ref, n.ref)) patch.ref = n.ref;
     // Typed into (or cleared from) their Conversation row: the link and the hand-typed conversation follow the sheet.
     if (JSON.stringify(p?.convRef) !== JSON.stringify(n.convRef) && n.convRef) patch.convRef = n.convRef;
     const typed = (x?: Contact) => JSON.stringify(x?.chats?.find((ch) => ch.source === "spreadsheet") ?? null);
@@ -1336,7 +1414,7 @@ function extractTargets(sheet: string, cells: SheetSnapshot["cells"], rowText: M
     const row = rowText.get(r)!;
     if (matchHeaders(row)) continue; // contact tables are handled elsewhere
     const entries = [...row.entries()];
-    const nameCol = entries.find(([, t]) => TARGET_NAME_HEADERS.has(norm(t)))?.[0];
+    const nameCol = entries.find(([, t]) => t.length < 60 && TARGET_NAME_HEADERS.has(norm(t)))?.[0];
 
     if (nameCol) {
       const typeCol = entries.find(([, t]) => TARGET_TYPE_HEADERS.has(norm(t)))?.[0];

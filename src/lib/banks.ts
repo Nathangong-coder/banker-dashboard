@@ -51,8 +51,17 @@ const ALIASES: Record<string, string> = {
 
 const STOP = /\b(the|and|co|company|companies|partners|group|advisors|advisory|capital markets|financial group|financial|inc|llc|lp|securities|holdings|international|plc|ag|sa)\b/g;
 
-/** Canonical comparison key for a bank/firm name. */
+/** Canonical comparison key for a bank/firm name (kept per name: every list compares the same few hundred firms). */
+const canonKeys = new Map<string, string>();
 export function canonBank(name: string): string {
+  const known = canonKeys.get(name);
+  if (known !== undefined) return known;
+  const key = makeCanonKey(name);
+  if (canonKeys.size > 20_000) canonKeys.clear();
+  canonKeys.set(name, key);
+  return key;
+}
+function makeCanonKey(name: string): string {
   let s = name
     .toLowerCase()
     // "Société Générale" → "societe generale" (accents would otherwise turn into spaces below).

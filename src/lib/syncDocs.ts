@@ -43,11 +43,12 @@ function setPath(o: Obj, path: readonly string[], v: unknown) {
 }
 const listName = (path: readonly string[]) => path.join(".");
 
-/** Plain data only: functions (store actions) and undefined are dropped, like JSON.stringify does. */
+/** Plain data only: functions and undefined are dropped, like JSON.stringify does. */
 const plain = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 export function toDocs(stateIn: Obj): Docs {
-  const state = plain(Object.fromEntries(Object.entries(stateIn).filter(([k, v]) => typeof v !== "function" && k !== "snapshots" && k !== "gridUndo"))) as Obj;
+  // The values are the state's own objects, not copies (serialize drops functions and undefined, like JSON does).
+  const state = Object.fromEntries(Object.entries(stateIn).filter(([k, v]) => typeof v !== "function" && k !== "snapshots" && k !== "gridUndo")) as Obj;
   const docs: Docs = {};
   for (const l of LISTS) {
     const list = getPath(state, l.path);
@@ -144,9 +145,22 @@ export function fromDocs(docs: Docs): Obj {
 /** Stable JSON per doc (sorted object keys), so unchanged docs compare equal. */
 export function serialize(docs: Docs): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(docs)) if (v !== undefined) out[k] = stable(v);
+  // Read everything anew now and then, so an object some code did change in place still reaches the account.
+  if (Date.now() - textsFrom > 5 * 60_000) {
+    texts = new WeakMap();
+    textsFrom = Date.now();
+  }
+  for (const [k, v] of Object.entries(docs)) {
+    const text = v && typeof v === "object" ? (texts.get(v) ?? stable(v)) : stable(v);
+    if (text === undefined) continue;
+    if (v && typeof v === "object") texts.set(v, text);
+    out[k] = text;
+  }
   return out;
 }
+/** The state's objects are replaced, never changed in place, so an unchanged person or cell keeps its text. */
+let texts = new WeakMap<object, string>();
+let textsFrom = 0;
 function stable(v: unknown): string {
   return JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 }

@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, ExternalLink, U
 import Link from "@/components/Link";
 import { Button, Card } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
-import { cn } from "@/lib/util";
+import { cn, dateFormat } from "@/lib/util";
 import { calendarDays, dayKey } from "@/lib/followupsOverview";
 import { todoFor } from "@/lib/thinkAbout";
 import { dismissNudge } from "@/lib/nudgeActions";
@@ -18,6 +18,7 @@ import { EditContactButton } from "@/components/EditContact";
  * wrote that day and you haven't answered. Click a day for its people, a one-click "No reply needed", and the day's
  * emails in Gmail. Shared by the Cold outreach and Warm follow-ups overviews (lib/followupsOverview.ts#calendarDays).
  */
+const longDay = dateFormat("en-US", { weekday: "long", month: "long", day: "numeric" });
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function FollowupCalendar({ contacts, mode = "cold" }: { contacts: Contact[]; mode?: "cold" | "warm" }) {
@@ -84,7 +85,7 @@ export function FollowupCalendar({ contacts, mode = "cold" }: { contacts: Contac
               type="button"
               role="gridcell"
               aria-selected={picked === k}
-              aria-label={`${d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}: ${g} emailed with no reply, ${r} waiting on you`}
+              aria-label={`${longDay(d)}: ${g} emailed with no reply, ${r} waiting on you`}
               onClick={() => setPicked(picked === k ? null : k)}
               disabled={!g && !r}
               className={cn(
@@ -143,7 +144,7 @@ function DayPanel({ day, v, mode }: { day: string; v: { green: Contact[]; red: C
   return (
     <div className="border-t border-line">
       <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-        <h4 className="text-[13px] font-semibold text-ink">{date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</h4>
+        <h4 className="text-[13px] font-semibold text-ink">{longDay(date)}</h4>
         <div className="ml-auto flex flex-wrap gap-2">
           {links.map((u, i) => (
             <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1.5 rounded border border-line-2 bg-panel px-2.5 text-[12px] font-medium text-brass-ink hover:bg-hover">

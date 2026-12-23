@@ -1,7 +1,7 @@
 import { tasteRank, type Taste } from "./taste";
 import { canonBank } from "./banks";
 import type { Contact } from "./types";
-import { DAY, latestIso } from "./util";
+import { DAY, dateFormat, latestIso } from "./util";
 import { chatDayKey, chatRecords } from "./chatEvidence";
 import { lastExchange } from "./mailLedger";
 import { pendingSend } from "./followups";
@@ -47,6 +47,7 @@ export interface ReminderRow {
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH_RE = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 /** Something about getting back in touch, in the same sentence as the time. */
+const MONTH_PHRASE = new RegExp(`\\b(early|mid|late|end of|beginning of|start of)?[- ]?${MONTH_RE}\\b(?:,? (20\\d{2}))?`);
 const CUE =
   /\b(reach(ing)? (back )?out|follow(ing)?[- ]up|touch(ing)? base|circle back|check(ing)? (back|in)|ping (me|him|her|them)|reconnect|(get|be|keep) (back )?in touch|connect (again|then|later)|email (me|him|her|them)|shoot (me|him|her|them)|send (me|him|her|them) (a|an) (note|email|message)|try (me|him|her|them|again)|revisit|hop on (a|another) call|chat (again|then|more|later)|talk (again|then|more|later)|let'?s (talk|chat|connect)|reach back)\b/i;
 
@@ -78,7 +79,7 @@ export function laterDate(sentence: string, said: Date): { due: string; phrase: 
     if (d < said) d = thanksgivingMonday(said.getFullYear() + 1);
     return out(d, m);
   }
-  if ((m = s.match(new RegExp(`\\b(early|mid|late|end of|beginning of|start of)?[- ]?${MONTH_RE}\\b(?:,? (20\\d{2}))?`)))) {
+  if ((m = s.match(MONTH_PHRASE))) {
     const word = m[2];
     // "may" is also a verb: only a month when "in / early / by…" is right before it.
     if (word === "may" && !new RegExp(`\\b(in|by|early|mid|late|of|until|around|before|after) (early |mid |late )?may\\b`).test(s)) return undefined;
@@ -125,13 +126,14 @@ function hash(s: string) {
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
 }
-const md = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "numeric", day: "numeric" });
+const md = dateFormat("en-US", { month: "numeric", day: "numeric" });
 
-/**
- * Reminders: the ones you added, plus "reach out in <time>" found in their last reply, the AI's read of it, your chat
- * notes / grades and the Comment column. Your decision on a found one (done, a new date) is kept under its id.
- */
-export function reminderRows(contacts: Contact[], mine: Record<string, Reminder> | undefined): ReminderRow[] {
+/** Reminders found in one person's texts, read once per version of the person (and per day: undated notes count from today). */
+const foundBy = new WeakMap<Contact, { day: string; rows: ReminderRow[] }>();
+function foundReminders(c: Contact): ReminderRow[] {
+  const day = new Date().toDateString();
+  const known = foundBy.get(c);
+  if (known?.day === day) return known.rows;
   const rows = new Map<string, ReminderRow>();
   const add = (c: Contact, key: string, text: string, said: string | undefined, from: string) => {
     if (!text) return;
@@ -141,8 +143,7 @@ export function reminderRows(contacts: Contact[], mine: Record<string, Reminder>
       if (!rows.has(id)) rows.set(id, { id, due: x.due, note: reachNote(x.phrase), bank: c.bank, contactId: c.id, name: c.name, quote: x.quote, from, found: true });
     }
   };
-  for (const c of contacts) {
-    if (c.status === "ignored" && c.outcome?.kind !== "no_reply") continue;
+  if (c.status !== "ignored" || c.outcome?.kind === "no_reply") {
     if (c.lastReply) {
       add(c, `reply:${c.lastReply.messageId}`, c.lastReply.text, c.lastReply.at, `their email ${md(c.lastReply.at)}`);
       if (c.lastReply.later) add(c, `later:${c.lastReply.messageId}`, `Reach out ${c.lastReply.later}.`, c.lastReply.at, `their email ${md(c.lastReply.at)}`);
@@ -155,6 +156,18 @@ export function reminderRows(contacts: Contact[], mine: Record<string, Reminder>
     }
     add(c, "comment", c.comment, c.lastHeardAt ?? c.lastEmailedAt ?? c.sentAt, "the Comment column");
   }
+  const list = [...rows.values()];
+  foundBy.set(c, { day, rows: list });
+  return list;
+}
+
+/**
+ * Reminders: the ones you added, plus "reach out in <time>" found in their last reply, the AI's read of it, your chat
+ * notes / grades and the Comment column. Your decision on a found one (done, a new date) is kept under its id.
+ */
+export function reminderRows(contacts: Contact[], mine: Record<string, Reminder> | undefined): ReminderRow[] {
+  const rows = new Map<string, ReminderRow>();
+  for (const c of contacts) for (const r of foundReminders(c)) if (!rows.has(r.id)) rows.set(r.id, r);
   // Two sources saying the same thing about one person (their reply + the AI's read of it): keep one per person + day.
   const seen = new Set<string>();
   for (const [id, r] of [...rows]) {
@@ -306,9 +319,13 @@ function theirText(c: Contact, heard: string | undefined) {
  */
 export type WarmAlerts = "everyone" | "picked";
 let warmAlerts: WarmAlerts = "everyone";
+let warmVersion = 0;
 export function setWarmAlerts(mode?: WarmAlerts) {
+  if (warmAlerts !== (mode ?? "everyone")) warmVersion++;
   warmAlerts = mode ?? "everyone";
 }
+/** Goes up when the setting changes (lib/todoList.ts keeps each person's nudges until then). */
+export const warmAlertsVersion = () => warmVersion;
 export const warmAlertMode = () => warmAlerts;
 export const warmAlertOn = (c: Pick<Contact, "warmAlert">, mode: WarmAlerts = warmAlerts) => (c.warmAlert ? c.warmAlert === "on" : mode !== "picked");
 

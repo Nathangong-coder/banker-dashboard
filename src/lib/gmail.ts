@@ -282,12 +282,17 @@ export async function deleteDraft(clientId: string, id: string) {
 /** Replace the Gmail draft's content if it still exists, otherwise create a new one (so re-sending never duplicates). */
 export async function upsertDraft(clientId: string, existingId: string | undefined, input: DraftInput) {
   const d = input.logo === undefined ? { ...input, logo: await savedSignatureLogo() } : input;
-  if (existingId && (await draftExists(clientId, existingId))) {
+  if (existingId) {
     const raw = toUrlSafe(b64Text(buildMime(d)));
-    return gapi<{ id: string; message: { id: string; threadId: string } }>(clientId, `/drafts/${encodeURIComponent(existingId)}`, {
-      method: "PUT",
-      body: JSON.stringify({ id: existingId, message: { raw, ...(d.threadId ? { threadId: d.threadId } : {}) } }),
-    });
+    try {
+      return await gapi<{ id: string; message: { id: string; threadId: string } }>(clientId, `/drafts/${encodeURIComponent(existingId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ id: existingId, message: { raw, ...(d.threadId ? { threadId: d.threadId } : {}) } }),
+      });
+    } catch (e) {
+      // Only now ask whether it still exists (it used to be asked before every update): gone = make a new one.
+      if (await draftExists(clientId, existingId)) throw e;
+    }
   }
   return createDraft(clientId, d);
 }

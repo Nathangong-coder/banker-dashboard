@@ -14,7 +14,7 @@ import { nextSendSlot, windowLabel, windowOf } from "@/lib/sendWindow";
 import { connectGmail, deleteDraft, gmailConnected } from "@/lib/gmail";
 import { describeSync, syncAllWithGmail } from "@/lib/gmailSync";
 import { type Contact } from "@/lib/types";
-import { addDays, cn, fmtDate, relDays } from "@/lib/util";
+import { addDays, cn, dateFormat, fmtDate, relDays } from "@/lib/util";
 import { Badge, Button, Card, Empty, Menu, Modal, Progress, Segmented, toast } from "@/components/ui";
 import { PersonLinks } from "@/components/PersonLinks";
 import { scheduledRows } from "@/lib/scheduledRows";
@@ -22,7 +22,7 @@ import { handoffItems } from "@/lib/handoff";
 import { gmailSearchUrl } from "@/lib/gmailLinks";
 
 /** "Tue 11/24, 9:07 AM" (your time). */
-const whenLabel = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+const whenLabel = dateFormat("en-US", { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
 import { ObjectHeader } from "@/components/crm";
 import { IceCube } from "@/components/AppNav";
 import { TemplateFollowUps } from "@/components/TemplateFollowUps";
@@ -210,6 +210,9 @@ function useActions() {
       s.updateContact(c.id, { snoozeUntil: addDays(new Date(), days).toISOString() }, { at: now(), type: "note", note: `Snoozed ${days}d` }),
   };
 }
+
+/** Rows a list draws at first. */
+const ROWS = 50;
 
 /** The lists inside the Queue card. */
 type View = "due" | "drafted" | "scheduled";
@@ -460,6 +463,18 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
   // Hand-offs (waiting / in Gmail / needs attention) are listed once, by batch, in "Scheduling in Gmail" above.
   const sRows = useMemo(() => scheduledRows(gmailScheduled, contacts).filter((r) => !r.contact?.gmailSchedule || r.contact.serverSend), [gmailScheduled, contacts]);
   const shownView: View = view;
+  // Long lists draw their first rows; "Show more" draws the rest (owner, 2026-12-22: speed). Ticking all still means all.
+  const [shown, setShown] = useState(ROWS);
+  const more = (n: number) =>
+    n > shown && (
+      <tr className="max-lg:block">
+        <td colSpan={5} className="px-4 py-2 text-center max-lg:block">
+          <Button size="sm" onClick={() => setShown(shown + 200)}>
+            Show {Math.min(200, n - shown)} more of {n - shown}
+          </Button>
+        </td>
+      </tr>
+    );
 
   /** "Select all" for one list (the table header checkbox). */
   const selectAll = (list: { c: Contact }[]) => {
@@ -808,7 +823,8 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
                   </td>
                 </tr>
               )}
-              {behind.map(row)}
+              {behind.slice(0, shown).map(row)}
+              {more(behind.length)}
               {ready.length > 0 && (
                 <>
                   <tr className="bg-subtle max-lg:block">
@@ -818,7 +834,8 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
                       <span className="ml-2 normal-case tracking-normal">day {stageDays(settings.followUp, 1).draft}+ since your last email; tick them to draft ahead</span>
                     </td>
                   </tr>
-                  {ready.map(row)}
+                  {ready.slice(0, shown).map(row)}
+                  {more(ready.length)}
                 </>
               )}
               {upcoming.length > 0 && (
@@ -828,7 +845,7 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
                       Coming up · {upcoming.length}
                     </td>
                   </tr>
-                  {upcoming.map(({ c, a }) => (
+                  {upcoming.slice(0, shown).map(({ c, a }) => (
                     <Row key={c.id}>
                       <Cell shrink className="max-lg:hidden" />
                       <Cell main>
@@ -839,9 +856,9 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
                       <Cell className="max-lg:hidden" />
                     </Row>
                   ))}
+                  {more(upcoming.length)}
                 </>
               )}
-
             </ListTable>
           ))}
 
@@ -851,7 +868,10 @@ function DueList({ onOpen, onSync, syncing, initialView = "due", bank, onClearBa
               First emails you draft show up here until they&apos;re sent or scheduled.
             </Empty>
           ) : (
-            <ListTable head={[selectAll(drafted), "Contact", "Next step", "Drafted", ""]}>{drafted.map(row)}</ListTable>
+            <ListTable head={[selectAll(drafted), "Contact", "Next step", "Drafted", ""]}>
+              {drafted.slice(0, shown).map(row)}
+              {more(drafted.length)}
+            </ListTable>
           ))}
 
         {shownView === "scheduled" && <HandoffPanel onExtension={scheduleInGmail} busy={busy === "handoff"} onRetime={(ids) => setBatch(contacts.filter((c) => ids.includes(c.id)))} />}

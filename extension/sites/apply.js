@@ -44,6 +44,36 @@ export async function scanForm() {
         setTimeout(r, ms);
       }
     });
+  // Wait for something on the page: looked for right away and again on every change to the page, not on a timer, so a
+  // list that opens in 30 ms costs 30 ms (owner, 2026-12-22: "a minute to finish like half a site"). A slow look every
+  // 150 ms catches what isn't a page change (layout). Resolves to what `check` found, or null after `ms`.
+  const until = (check, ms) =>
+    new Promise((resolve) => {
+      const first = check();
+      if (first) return resolve(first);
+      let over = false;
+      const finish = (v) => {
+        if (over) return;
+        over = true;
+        mo.disconnect();
+        resolve(v);
+      };
+      const look = () => {
+        if (over) return;
+        const v = check();
+        if (v) finish(v);
+      };
+      const mo = new MutationObserver(look);
+      mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-expanded", "aria-busy"] });
+      (async () => {
+        const end = Date.now() + ms;
+        while (!over && Date.now() < end) {
+          await sleep(Math.min(150, ms));
+          look();
+        }
+        finish(null);
+      })();
+    });
   const clean = (s) => (s || "").replace(/\s+/g, " ").replace(/\s*\*\s*$/, "").trim().slice(0, 600);
   // Workday (and other apps) set aria-hidden / inert on the whole page while a dropdown or dialog is open. If that hides
   // every field, scan again without it: size, position, visibility and clipping checks still keep hidden traps out.
@@ -129,9 +159,18 @@ export async function scanForm() {
   const realClick = async (node) => {
     if (!node || window.top !== window) return false;
     node.scrollIntoView({ block: "center", behavior: "instant" });
-    await sleep(120);
     const r = node.getBoundingClientRect();
     return real("cov-click", { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 });
+  };
+  // Greenhouse-style dropdowns (react-select) keep their options in memory: read and pick them through the component
+  // itself (reactList, run in the page by the worker), without opening anything. null = not that kind of dropdown, or
+  // the site changed how it's built: then the list is opened and clicked like a person would.
+  const list = async (op, id, extra) => {
+    try {
+      return (await chrome.runtime.sendMessage({ type: "cov-list", op, id, ...extra })) ?? null;
+    } catch {
+      return null;
+    }
   };
   // A react-select's own list (react-select-<input id>-listbox), so other open lists (the phone number's country
   // picker keeps 244 hidden options on the page) are never read as its choices.
@@ -148,15 +187,11 @@ export async function scanForm() {
       control.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window }));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true }));
     }
-    for (let i = 0; i < 12; i++) {
-      await sleep(120);
-      if (rsOptions(input).length) return true;
-    }
-    return false;
+    return !!(await until(() => rsOptions(input).length, 1500));
   };
   const rsClose = async (input) => {
     if (!(await real("cov-key", { key: "Escape" }))) input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
-    await sleep(80);
+    await until(() => input.getAttribute("aria-expanded") !== "true", 120);
   };
 
   const placeholderish = (t) => !t || /^(select|select one|choose|choose one|please select|--|—|-)\b/i.test(t);
@@ -164,7 +199,14 @@ export async function scanForm() {
   const tag = (el, id) => el.setAttribute("data-coverage-field", id);
   let n = 0;
   const collect = async () => {
+  // Tags from an earlier scan of this page go first: a dropdown that still had one was skipped, so the second scan of
+  // a Workday page lost every "Select One" (found 2026-12-22 by the benchmark).
+  for (const el of document.querySelectorAll("[data-coverage-field], [data-coverage-option]")) {
+    el.removeAttribute("data-coverage-field");
+    el.removeAttribute("data-coverage-option");
+  }
   const fields = [];
+  const boxes = [];
   const groups = new Map();
   const skipKinds = new Set(["hidden", "submit", "button", "reset", "image", "password", "search", "range", "color"]);
 
@@ -208,14 +250,9 @@ export async function scanForm() {
       // A react-select with a fixed list (Greenhouse's Yes / No questions, Country, Gender…) opens on ArrowDown and
       // shows every option: read them, so the answer is picked from the list. A search box (School) shows nothing
       // until you type: that stays a typeahead.
-      let options;
-      if (!filled) {
-        await rsOpen(el);
-        const labels = rsOptions(el).map((o) => clean(o.innerText)).filter(Boolean);
-        if (labels.length && !labels.every((l) => /loading|type to search|start typing|no (results|options)/i.test(l))) options = labels.slice(0, 300).map((l, i) => ({ value: String(i), label: l }));
-        await rsClose(el);
-      }
-      fields.push({ id, kind: options ? "listbox" : "typeahead", label, required: el.required || el.getAttribute("aria-required") === "true", filled, options });
+      const field = { id, kind: "typeahead", label, required: el.required || el.getAttribute("aria-required") === "true", filled };
+      if (!filled) boxes.push({ el, field });
+      fields.push(field);
       continue;
     }
     const kind = el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : ["email", "tel", "url", "number", "date", "month", "file"].includes(type) ? type : "text";
@@ -234,6 +271,21 @@ export async function scanForm() {
     } else if (isFile) field.filled = el.files && el.files.length > 0;
     else field.filled = !!el.value.trim();
     fields.push(field);
+  }
+
+  // Their choices, all in one go from the component; one it can't read is opened (a real click), read and closed.
+  const known = boxes.length ? await list("read", boxes.map((b) => b.field.id)) : null;
+  for (const { el, field } of boxes) {
+    let labels = known?.[field.id];
+    if (!labels) {
+      await rsOpen(el);
+      labels = rsOptions(el).map((o) => clean(o.innerText));
+      await rsClose(el);
+    }
+    labels = labels.map(clean).filter(Boolean);
+    if (!labels.length || labels.every((l) => /loading|type to search|start typing|no (results|options)/i.test(l))) continue;
+    field.kind = "listbox";
+    field.options = labels.slice(0, 300).map((l, i) => ({ value: String(i), label: l }));
   }
 
   for (const g of groups.values()) {
@@ -260,17 +312,20 @@ export async function scanForm() {
     tag(b, id);
     const field = { id, kind: "listbox", label, required: b.getAttribute("aria-required") === "true" || /\*\s*$/.test(label), filled: !placeholderish(current) };
     if (!field.filled) {
+      // Only options this click brought up: the last dropdown's list can still be closing.
+      const old = new Set(visibleOptions());
+      const fresh = () => visibleOptions().filter((o) => !old.has(o));
       b.click();
-      let opts = [];
-      for (let i = 0; i < 12 && !opts.length; i++) {
-        await sleep(100);
-        opts = visibleOptions();
-      }
+      await until(() => fresh().length, 1200);
+      await sleep(20); // a list drawn in more than one step
+      const opts = fresh().length ? fresh() : visibleOptions();
       field.options = opts.slice(0, 200).map((o, i) => ({ value: String(i), label: clean(o.innerText) })).filter((o) => o.label);
       document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      await sleep(60);
-      if (b.getAttribute("aria-expanded") === "true") b.click();
-      await sleep(60);
+      const closed = () => b.getAttribute("aria-expanded") !== "true" && !opts.some((o) => o.isConnected && shown(o));
+      if (!(await until(closed, 120)) && b.getAttribute("aria-expanded") === "true") {
+        b.click();
+        await until(closed, 200);
+      }
     }
     fields.push(field);
   }
@@ -286,15 +341,11 @@ export async function scanForm() {
     // bigger result (size, position, visibility and clipping checks still keep hidden traps out).
     const real = fields.filter((f) => f.kind !== "file").length;
     if (real < 4) {
+      // How many more there'd be (counted first: reading a page twice opened every dropdown on it again).
       ariaStrict = false;
-      for (const el of document.querySelectorAll("[data-coverage-field]")) el.removeAttribute("data-coverage-field");
-      const loose = await collect();
-      if (loose.filter((f) => f.kind !== "file").length >= real + 2 || !real) fields = loose;
-      else {
-        ariaStrict = true;
-        for (const el of document.querySelectorAll("[data-coverage-field]")) el.removeAttribute("data-coverage-field");
-        fields = await collect();
-      }
+      const more = [...document.querySelectorAll('input:not([type=hidden]):not([type=file]), select, textarea, button[aria-haspopup="listbox"]')].filter((el) => el.closest('[aria-hidden="true"],[inert]') && shown(el)).length;
+      if (more >= 2 || (!real && more)) fields = await collect();
+      else ariaStrict = true;
     }
   } catch (e) {
     error = String(e?.message || e).slice(0, 200);
@@ -317,6 +368,101 @@ export async function scanForm() {
 }
 
 /**
+ * Greenhouse and many other sites build their dropdowns with react-select, which ignores script-made clicks and keeps
+ * its options in memory. This runs in the page itself (chrome.scripting world "MAIN", asked for by scanForm / fillForm
+ * through the worker) and works through the component: read its options, or choose one with the same call its own click
+ * makes. Only fields this extension tagged; nothing is opened, nothing else on the page is touched.
+ * read: ids → { id: [labels] } (lists that show nothing until you type are left out). pick: { ok } or { options }.
+ * Anything unexpected returns null, and the caller opens and clicks the dropdown like a person instead.
+ */
+export async function reactList(op, id, q = {}, attr = "data-coverage-field") {
+  try {
+    const box = (x) => {
+      const el = document.querySelector(`[${attr}="${CSS.escape(String(x))}"]`);
+      const key = el && Object.keys(el).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+      let f = key ? el[key] : null;
+      for (let i = 0; f && i < 60; i++, f = f.return) {
+        const s = f.stateNode;
+        if (s && typeof s.selectOption === "function" && typeof s.getValue === "function" && Array.isArray(s.props?.options)) return s;
+      }
+      return null;
+    };
+    const flat = (s) => s.props.options.flatMap((o) => (Array.isArray(o?.options) ? o.options : [o])).filter((o) => o && !s.props.isOptionDisabled?.(o, s.getValue()));
+    const label = (s, o) => String(s.props.getOptionLabel?.(o) ?? o.label ?? "").replace(/\s+/g, " ").trim();
+    // A search box's own prompt ("Start typing…") comes from noOptionsMessage, never from its options.
+    if (op === "read") {
+      const out = {};
+      for (const x of id) {
+        const s = box(x);
+        // A list the site searches for you (School) with its first page already loaded is still a search box.
+        if (s) out[x] = s.props.filterOption === null && flat(s).length >= 10 ? [] : flat(s).slice(0, 300).map((o) => label(s, o).slice(0, 300));
+      }
+      return out;
+    }
+    const s = box(id);
+    if (!s) return null;
+    const norm = (t) => String(t ?? "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+    // Looked at again on every change the component draws (a hidden tab's timers are slow, its drawing isn't).
+    const idle = (check, ms) =>
+      new Promise((resolve) => {
+        const first = check();
+        if (first) return resolve(first);
+        const finish = (v) => (mo.disconnect(), clearInterval(tick), resolve(v));
+        const look = () => {
+          const v = check();
+          if (v || performance.now() > end) finish(v);
+        };
+        const end = performance.now() + ms;
+        const mo = new MutationObserver(look);
+        mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+        const tick = setInterval(look, 50);
+      });
+    const choose = async (o) => {
+      const want = label(s, o);
+      s.selectOption(o);
+      const ok = await idle(() => s.getValue().some((v) => label(s, v) === want), 600);
+      return ok ? { ok: true, label: want } : null;
+    };
+    const has = (opts, w) => opts.find((o) => norm(label(s, o)) === norm(w));
+    if (q.want) {
+      const hit = has(flat(s), q.want);
+      if (hit) return choose(hit);
+      if (flat(s).length) return { options: flat(s).slice(0, 60).map((o) => label(s, o)) };
+    }
+    // A searched list (School, Location): type each wording into the component, wait for its results, take a real match.
+    const STOP = new Set(["of", "the", "and", "at", "in", "for"]);
+    const words = (w) => norm(w).split(" ").filter((x) => x.length > 1 && !STOP.has(x));
+    const alts = Array.isArray(q.alts) ? q.alts : [];
+    const accept = (o, list) => list.some((w) => { const ws = words(w); const t = ` ${norm(label(s, o))} `; return ws.length && ws.every((x) => t.includes(` ${x} `)); });
+    if (typeof s.handleInputChange !== "function") return null;
+    for (const text of (Array.isArray(q.search) && q.search.length ? q.search : [q.want || q.value]).slice(0, 4)) {
+      if (!text) continue;
+      const before = s.props.options;
+      s.handleInputChange({ currentTarget: { value: String(text) } });
+      await idle(() => s.props.options !== before && !s.props.isLoading && flat(s).length, 3000);
+      const found = flat(s);
+      const full = found.filter((o) => accept(o, [alts[0] ?? q.value ?? ""]));
+      const good = (full.length ? full : found.filter((o) => accept(o, q.strict ? alts : [q.value ?? "", ...alts]))).sort((a, b) => label(s, a).length - label(s, b).length);
+      const hit = has(found, q.value) || good[0];
+      if (hit) return choose(hit);
+    }
+    s.onMenuClose?.();
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Has the page's React taken over its server-made HTML yet? (Text typed before that is lost.) Runs in the page. */
+export function reactReady() {
+  const field = document.querySelector("input:not([type=hidden]), select, textarea, button");
+  if (!field) return true;
+  const react = window.__remixContext || window.__NEXT_DATA__ || window.__next_f || document.querySelector("#__next, [data-reactroot]");
+  if (!react) return true;
+  return [...document.querySelectorAll("input:not([type=hidden]), select, textarea, button")].slice(0, 40).some((el) => Object.keys(el).some((k) => k.startsWith("__react")));
+}
+
+/**
  * Types the planned values into the tagged fields, highlights them (green = your info, amber = AI draft) and shows a
  * small review box in the corner. `items` come from the Coverage tab; anything that doesn't match a tagged field of
  * the right kind is ignored. Dropdowns and suggestion boxes are opened and the matching option clicked.
@@ -332,6 +478,36 @@ export async function fillForm(items, review) {
       } catch {
         setTimeout(r, ms);
       }
+    });
+  // Wait for something on the page: looked for right away and again on every change to the page, not on a timer, so a
+  // list that opens in 30 ms costs 30 ms (owner, 2026-12-22: "a minute to finish like half a site"). A slow look every
+  // 150 ms catches what isn't a page change (layout). Resolves to what `check` found, or null after `ms`.
+  const until = (check, ms) =>
+    new Promise((resolve) => {
+      const first = check();
+      if (first) return resolve(first);
+      let over = false;
+      const finish = (v) => {
+        if (over) return;
+        over = true;
+        mo.disconnect();
+        resolve(v);
+      };
+      const look = () => {
+        if (over) return;
+        const v = check();
+        if (v) finish(v);
+      };
+      const mo = new MutationObserver(look);
+      mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-expanded", "aria-busy"] });
+      (async () => {
+        const end = Date.now() + ms;
+        while (!over && Date.now() < end) {
+          await sleep(Math.min(150, ms));
+          look();
+        }
+        finish(null);
+      })();
     });
   const norm = (s) => (s || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   const STOP = new Set(["of", "the", "and", "at", "in", "for"]);
@@ -366,9 +542,18 @@ export async function fillForm(items, review) {
   const realClick = async (node) => {
     if (!node || window.top !== window) return false;
     node.scrollIntoView({ block: "center", behavior: "instant" });
-    await sleep(120);
     const r = node.getBoundingClientRect();
     return real("cov-click", { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 });
+  };
+  // Greenhouse-style dropdowns (react-select) keep their options in memory: read and pick them through the component
+  // itself (reactList, run in the page by the worker), without opening anything. null = not that kind of dropdown, or
+  // the site changed how it's built: then the list is opened and clicked like a person would.
+  const list = async (op, id, extra) => {
+    try {
+      return (await chrome.runtime.sendMessage({ type: "cov-list", op, id, ...extra })) ?? null;
+    } catch {
+      return null;
+    }
   };
   // A react-select's own list (react-select-<input id>-listbox), so other open lists (the phone number's country
   // picker keeps 244 hidden options on the page) are never read as its choices.
@@ -385,15 +570,11 @@ export async function fillForm(items, review) {
       control.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window }));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true }));
     }
-    for (let i = 0; i < 12; i++) {
-      await sleep(120);
-      if (rsOptions(input).length) return true;
-    }
-    return false;
+    return !!(await until(() => rsOptions(input).length, 1500));
   };
   const rsClose = async (input) => {
     if (!(await real("cov-key", { key: "Escape" }))) input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
-    await sleep(80);
+    await until(() => input.getAttribute("aria-expanded") !== "true", 120);
   };
 
   const pressOption = (opt) => {
@@ -537,33 +718,33 @@ export async function fillForm(items, review) {
         mark(target, it.source);
       } else if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA" && (el.getAttribute("aria-haspopup") === "listbox" || el.getAttribute("role") === "combobox")) {
         // Custom dropdown: open it, click the option with the planned text.
-        el.click();
-        let opts = [];
-        for (let i = 0; i < 15 && !opts.length; i++) {
-          await sleep(100);
-          opts = visibleOptions();
-        }
+        const old = new Set(visibleOptions());
+        const fresh = () => visibleOptions().filter((o) => !old.has(o));
         const wants = [it.optionLabel, it.value].filter((x) => typeof x === "string" && x && !/^\d+$/.test(x));
-        const opt = (it.optionLabel && opts.find((o) => norm(o.innerText) === norm(it.optionLabel))) || best(opts, wants);
+        const exact = (opts) => it.optionLabel && opts.find((o) => norm(o.innerText) === norm(it.optionLabel));
+        const before = el.innerText;
+        el.click();
+        await until(() => fresh().length, 1500);
+        // The exact option may be drawn a moment after the first ones; else the closest one there is.
+        const opt = (await until(() => exact(fresh()), 250)) || best(fresh().length ? fresh() : visibleOptions(), wants);
         if (!opt) {
           escape();
           throw new Error("Couldn't find that choice: pick it yourself.");
         }
         pressOption(opt);
-        await sleep(150);
+        await until(() => el.innerText !== before && el.getAttribute("aria-expanded") !== "true", 300);
         mark(el, it.source);
+      } else if (el.tagName === "INPUT" && el.getAttribute("role") === "combobox" && (await list("pick", it.id, { want: it.optionLabel, value: it.optionLabel ?? it.value, alts: it.alts, search: it.search, strict: it.strict }))?.ok) {
+        // Picked through the dropdown's own component (reactList), fixed lists and searched ones (School) alike.
+        mark(el.closest("[class*='control' i]") || el, it.source);
       } else if (el.tagName === "INPUT" && el.getAttribute("role") === "combobox" && it.optionLabel) {
         // A react-select with a fixed list: open it, click the planned option; a long list (Country) is filtered by
         // typing the option's text first.
-        const find = async () => {
-          for (let i = 0; i < 12; i++) {
-            await sleep(120);
+        const find = () =>
+          until(() => {
             const opts = rsOptions(el);
-            const hit = opts.find((o) => norm(o.innerText) === norm(it.optionLabel)) || best(opts, [it.optionLabel]);
-            if (hit) return hit;
-          }
-          return null;
-        };
+            return opts.find((o) => norm(o.innerText) === norm(it.optionLabel)) || best(opts, [it.optionLabel]);
+          }, 1500);
         await rsOpen(el);
         let opt = await find();
         if (!opt) {
@@ -576,7 +757,7 @@ export async function fillForm(items, review) {
           throw new Error("Couldn't find that choice: pick it yourself.");
         }
         if (!(await realClick(opt))) pressOption(opt);
-        await sleep(200);
+        await until(() => !opt.isConnected, 250);
         mark(el, it.source);
       } else if (el.tagName === "INPUT" && el.getAttribute("role") === "combobox") {
         // Suggestion box: type, wait for the list, click the best match (or clear it again).
@@ -603,12 +784,11 @@ export async function fillForm(items, review) {
             el.click();
             setNative(el, q);
           }
-          let opts = [];
-          for (let i = 0; i < 30; i++) {
-            await sleep(120);
-            opts = rsOptions(el);
-            if (opts.length && !opts.every((o) => /loading|searching|no (results|options)/i.test(o.innerText))) break;
-          }
+          const opts =
+            (await until(() => {
+              const o = rsOptions(el);
+              return o.length && !o.every((x) => /loading|searching|no (results|options)/i.test(x.innerText)) ? o : null;
+            }, 3600)) ?? rsOptions(el);
           if (it.strict) {
             // Prefer the full name over the acronym, then the shortest ("UCLA Extension" loses to "UCLA").
             const good = opts.filter(accept).sort((a, b) => Number(!words(alts[0] ?? "").every((x) => ` ${norm(a.innerText)} `.includes(` ${x} `))) - Number(!words(alts[0] ?? "").every((x) => ` ${norm(b.innerText)} `.includes(` ${x} `))) || a.innerText.length - b.innerText.length);
@@ -622,7 +802,7 @@ export async function fillForm(items, review) {
           throw new Error("None of its suggestions matched: pick it yourself.");
         }
         if (!(await realClick(opt))) pressOption(opt);
-        await sleep(150);
+        await until(() => !opt.isConnected, 250);
         mark(el, it.source);
       } else if (typeof it.value === "string") {
         if (el.value && el.value.trim()) {
@@ -657,7 +837,10 @@ export async function fillForm(items, review) {
     box.append(p);
     return p;
   };
-  line(`Coverage filled ${done.length} field${done.length === 1 ? "" : "s"}`, "font-weight:600;font-size:14px;");
+  // Filled in stages: your saved info first, AI answers as they're written (`before` = already filled on this page).
+  const total = done.length + (review?.before ?? 0);
+  line(`Coverage filled ${total} field${total === 1 ? "" : "s"}`, "font-weight:600;font-size:14px;");
+  if (review?.pending) line("Still writing the rest (AI answers): they fill in here as they're ready.", "color:#8c4b02;margin:2px 0;");
   line("Green = your info, amber = AI draft. Read every field, then submit it yourself. Coverage never submits.", "color:#5d6b7a;margin:2px 0 8px;");
   const left = [...(review?.skipped ?? []), ...failed].slice(0, 15);
   if (left.length) {
@@ -706,7 +889,9 @@ export function pageState() {
   // The last step: a "Review" heading, or a Submit button with no way forward left.
   const hasNext = buttons.some((t) => /^(next|continue|save and continue|save & continue|save and next|next step|proceed)$/i.test(t));
   const review = /\breview\b/i.test(heading) || (buttons.some((t) => /^submit\b/i.test(t)) && !hasNext);
-  return { sig: `${location.pathname}|${heading}|${inputs}`, review, errors, busy };
+  // Something to work with: a form, a sign-in, a button that opens the application, or a way forward.
+  const enough = inputs >= 3 || hasNext || review || !!document.querySelector("input[type=password]") || !!document.querySelector('[data-automation-id="adventureButton"], [data-automation-id="applyManually"]') || buttons.some((t) => /^(apply|start (your )?application)\b/i.test(t));
+  return { sig: `${location.pathname}|${heading}|${inputs}`, review, errors, busy, enough, size: document.querySelectorAll("*").length };
 }
 
 /**
@@ -954,7 +1139,7 @@ export async function startApplication() {
   const adventure = [...document.querySelectorAll('[data-automation-id="adventureButton"]')].find(shown);
   if (adventure) {
     adventure.click();
-    for (let i = 0; i < 30 && !manual(); i++) await sleep(200);
+    for (let i = 0; i < 100 && !manual(); i++) await sleep(60);
     if (manual()) {
       const m = manual();
       m.click();
