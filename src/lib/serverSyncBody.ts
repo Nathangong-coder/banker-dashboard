@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BoardZ } from "./boardSchema";
+import { BOT_TOKEN, CHAT_ID } from "./telegram";
 
 /** Body of POST /api/server/sync (its own module so checks can parse it without the server). */
 const Item = z.object({ contactId: z.string().max(200), name: z.string().max(200), email: z.string().max(320).optional(), label: z.string().max(60) });
@@ -9,6 +10,8 @@ export const SyncBody = z.object({
   whatsapp: z.object({ phone: z.string().min(8).max(32), apiKey: z.string().min(3).max(64) }).nullable().optional(),
   /** ntfy push for the 9 PM text (https server; the topic is sealed on the server). null = off; undefined = leave as is. */
   ntfy: z.object({ server: z.string().url().max(200), topic: z.string().min(3).max(64).regex(/^[\w-]+$/) }).nullable().optional(),
+  /** Your Telegram bot for the same texts (sealed on the server). null = off; undefined = leave as is. */
+  telegram: z.object({ token: z.string().regex(BOT_TOKEN).max(120), chat: z.string().regex(CHAT_ID) }).nullable().optional(),
   digests: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.object({ items: z.array(Item).max(400), queued: z.number().int().min(0) })).optional(),
   /** People today's calendar events are matched against (thank-you reminders). */
   people: z
@@ -128,6 +131,7 @@ export const SyncBody = z.object({
   applied: z
     .object({
       text: z.boolean(),
+      news: z.boolean().optional(),
       banks: z
         .array(
           z.object({

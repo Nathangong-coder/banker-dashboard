@@ -28,6 +28,8 @@ export interface AppliedBank {
 export interface AppliedWatch {
   /** Text me; false = only used so an opening alert doesn't say you haven't applied. */
   text: boolean;
+  /** Text me application news too: interview, test to do, offer, no (lib/stageWatch.ts). */
+  news?: boolean;
   banks: AppliedBank[];
 }
 export const MAX_APPLIED_BANKS = 300;
@@ -39,7 +41,7 @@ export interface Confirmation {
   kind: ProgramKind;
 }
 
-const flat = (s: string) =>
+export const flat = (s: string) =>
   s
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, " ")
@@ -74,13 +76,13 @@ const NOT_NEW_SUBJECT = /\b(?:invit\w+|interview|superday|assessment|hirevue|sur
 
 /** Sender words that aren't a firm. */
 const SENDER_NOISE = /\b(?:workday|careers?|recruiting|recruitment|recruiter|campus|early|talent|acquisition|human resources|hr|hcm|team|no-?reply|do-?not-?reply|donotreply|autoreply|notifications?|internal|hiring|icims|via)\b/gi;
-const ATS_HOST = /(?:^|\.)(?:myworkday|myworkdayjobs|greenhouse|greenhouse-mail|lever|icims|taleo|tal|successfactors|oraclecloud|avature|eightfold|smartrecruiters|ashbyhq|jobvite|brassring|yello|recsolu|hirevue|paylocity)\.(?:com|net|io|co|ai)$/i;
+const ATS_HOST = /(?:^|\.)(?:myworkday|myworkdayjobs|greenhouse|greenhouse-mail|lever|icims|taleo|tal|successfactors|oraclecloud|avature|eightfold|smartrecruiters|ashbyhq|jobvite|brassring|yello|recsolu|hirevue|modernhire|criteriacorp|shl|alex|calendly|paylocity)\.(?:com|net|io|co|ai)$/i;
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** Short names that are also ordinary words or initials: only trusted in the sender. */
-const RISKY = /^(?:ms|gs|db|hl|fintech|technology|key|lincoln|allen|union|summit|bank|the)$/i;
+const RISKY = /^(?:ms|gs|db|hl|fintech|technology|key|lincoln|allen|union|summit|bank|the|chase|insight)$/i;
 
 /** Firms on your list named in a text, longest names first ("TD Cowen" before "TD"). */
-function firmsNamed(text: string, byKey: Map<string, string>, trusted = false): string[] {
+export function firmsNamed(text: string, byKey: Map<string, string>, trusted = false): string[] {
   const words = flat(text).replace(/'s\b/g, "").split(/[\s/]+/).slice(0, 220);
   const out = new Set<string>();
   for (let i = 0; i < words.length; i++) {
@@ -138,12 +140,15 @@ const trimRole = (s: string) =>
     // Requisition numbers ("R243265", "R-588587", "JR_006390", "2028-26101238"), never a year on its own.
     .replace(/^(?:(?:JR|REQ|R)[-_ ]?\d{3,}|\d{5,})\s*[-:]?\s*(?=\S)/i, "")
     .replace(/\b(20\d\d)-\d{5,}$/, "$1")
-    .replace(/\s*\(?\b[A-Z]?\d{5,}\)?$/, "")
+    // The sentence going on ("… 2028 San Francisco that requires an online assessment", "… and are delighted to").
+    .replace(/,? (?:that|which|and (?:are|we|were|have)|with interest in)\b.*$/i, "")
+    .replace(/(?:\s*\((?:evergreen|open)\))+$/i, "")
+    .replace(/\s*\(?\b[A-Z]?-?\d{5,}(?:_V\d+)?\)?$/, "")
     .replace(/[\s\-–—:,.]+$/, "")
     .trim();
 
 /** Cut at a word, for the text. */
-const short = (s: string, max = 110) => (s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, "")}…`);
+export const shortRole = (s: string, max = 110) => (s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, "")}…`);
 
 /** The role the email names, if it says one ("2028 Investment Banking Summer Analyst Program - New York"). */
 export function roleIn(subject: string, text: string): string | undefined {
@@ -179,7 +184,7 @@ export function readConfirmation(e: { from: string; subject: string; text: strin
   const role = roleIn(subject, text);
   const kind = programKind({ role });
   if (kind === "insight") return null;
-  return { key, ...(role ? { role: short(role) } : {}), summer: summerOf({ role }), kind };
+  return { key, ...(role ? { role: shortRole(role) } : {}), summer: summerOf({ role }), kind };
 }
 
 /** What the server keeps per confirmed application. */
@@ -195,8 +200,18 @@ export function appliedKeys(apps: SeenApplication[], summer: number, now = Date.
   return new Set(apps.filter((x) => now - Date.parse(x.at) < 14 * 86_400_000 && (x.summer === undefined || x.summer === summer)).map((x) => bookKey(x.key)));
 }
 
+/** Firms you've applied to that aren't in your coverage list: watched too, so an interview there is still a text. */
+function extraFirms(jobs: JobApplication[], have: Set<string>): AppliedBank[] {
+  const out = new Map<string, AppliedBank>();
+  for (const j of jobs) {
+    const key = canonBank(j.company);
+    if (key.length > 2 && !have.has(key) && !out.has(key) && !["saved", "applying"].includes(j.status)) out.set(key, { key, name: j.company.slice(0, 200), applied: true });
+  }
+  return [...out.values()];
+}
+
 /** The firms the server watches for: every firm in your coverage that isn't hidden, with who to tell at each. */
-export function appliedWatch(a: { rows: CoverageRow[]; coverage: CoverageSettings; contacts: Contact[]; jobs: JobApplication[]; summer: number; text: boolean }): AppliedWatch {
+export function appliedWatch(a: { rows: CoverageRow[]; coverage: CoverageSettings; contacts: Contact[]; jobs: JobApplication[]; summer: number; text: boolean; news?: boolean }): AppliedWatch {
   const cols = columnsOf(a.coverage).map((c) => c.id);
   const appliedAt = cols.indexOf("applied");
   const byBank = new Map<string, Contact[]>();
@@ -213,5 +228,7 @@ export function appliedWatch(a: { rows: CoverageRow[]; coverage: CoverageSetting
     })
     // Over the limit, firms where you know someone stay.
     .sort((x, y) => Number(!!y.people) - Number(!!x.people));
-  return { text: a.text, banks: banks.slice(0, MAX_APPLIED_BANKS) };
+  // Firms you applied to outside your coverage list come first: few, and an interview there matters as much.
+  const extra = extraFirms(a.jobs, new Set(banks.map((b) => b.key)));
+  return { text: a.text, news: a.news ?? false, banks: [...extra, ...banks].slice(0, MAX_APPLIED_BANKS) };
 }

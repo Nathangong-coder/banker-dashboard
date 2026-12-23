@@ -41,6 +41,8 @@ export interface Account {
   whatsapp?: { phone: string; apiKey: string };
   /** ntfy push for the 9 PM text and info-session texts (owner, 2026-12-18): https server + sealed topic. */
   ntfy?: { server: string; topic: string };
+  /** Your own Telegram bot for the same texts (owner, 2026-12-22): token + your chat id, both sealed. */
+  telegram?: { token: string; chat: string };
   /** Local day (YYYY-MM-DD in `tz`) → what the 9 PM text says. */
   digests: Record<string, { items: DigestItem[]; queued: number }>;
   /** When the dashboard last pushed `digests` (the text says "as of …" when it's old). */
@@ -181,6 +183,7 @@ export async function mergeAccounts(keepId: string, dropId: string) {
     google: keep.google ?? drop.google,
     whatsapp: keep.whatsapp ?? drop.whatsapp,
     ntfy: keep.ntfy ?? drop.ntfy,
+    telegram: keep.telegram ?? drop.telegram,
     capture: keep.capture ?? drop.capture,
     twilio: keep.twilio ?? drop.twilio,
     people: keep.people ?? drop.people,

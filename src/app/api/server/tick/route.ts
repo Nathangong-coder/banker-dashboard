@@ -12,9 +12,10 @@ import { PgStore } from "@/lib/server/store";
 import { planItems } from "@/lib/server/tonight";
 import { sendWhatsApp } from "@/lib/server/whatsapp";
 import { sendNtfy } from "@/lib/server/ntfy";
+import { sendTelegram } from "@/lib/server/telegram";
 import { channelNote, channelParts, channelsOf, sendEverywhere, type ChannelTally, type NightChannel } from "@/lib/nightChannels";
 import { LABELS, TEXT_HOUR, afterCallLines, jobRunLine, nextTextDay, nightMessages, type CallPerson, type DigestItem } from "@/lib/digestFormat";
-import { looksLikeChat, matchEvent } from "@/lib/calendarMatch";
+import { meetingReader } from "@/lib/meetingKind";
 import { followUpTiming, reminderDue } from "@/lib/infoSessions";
 
 export const maxDuration = 300;
@@ -22,8 +23,9 @@ export const maxDuration = 300;
 /**
  * Calls from Google Calendar (owner, 2026-11-21: the text "isn't syncing with gcal"; it only read today's events):
  * - the last 7 days: a matched person with no email to them since the call started → thank-you (today's) / thank-you
- *   still owed (earlier days); an unmatched event that looks like a chat (≤ 3 guests) only for today, by its title;
- * - tomorrow: each call → "Calls tomorrow: prep".
+ *   still owed (earlier days), interviews too; a chat / interview with nobody you track only for today, by its title;
+ * - tomorrow: each call or interview → "Calls tomorrow: prep".
+ * What counts is lib/meetingKind.ts: group events, clubs, friends and errands are left out.
  * Fails soft: the text still goes out without them, with a note.
  */
 async function calendarItems(a: Account, day: string, tracked: Record<string, TrackState> = {}): Promise<{ items: DigestItem[]; met: CallPerson[]; note?: string }> {
@@ -36,31 +38,33 @@ async function calendarItems(a: Account, day: string, tracked: Record<string, Tr
     const items: DigestItem[] = [];
     const met: CallPerson[] = [];
     const listed = new Set<string>();
+    const read = meetingReader({ people, banks: [...(a.applied?.banks ?? []), ...(a.openings?.banks ?? [])].map((b) => b.name) });
     for (const e of events) {
       const at = new Date(e.start);
       const eDay = localNow(a.tz, at).day;
-      const p = matchEvent({ id: e.id, summary: e.summary, description: e.description, attendees: e.attendees }, people);
+      const m = read({ id: e.id, title: e.summary, attendees: e.attendees });
+      const interview = m.kind === "interview";
+      if (m.kind !== "chat" && !interview) continue;
       if (eDay === tomorrow && at.getTime() > now) {
-        if (p || looksLikeChat(e.summary)) {
-          const id = p?.contactId ?? `cal:${e.id}`;
-          if (listed.has(`prep:${id}`)) continue;
-          listed.add(`prep:${id}`);
-          const who = p ? `${p.name}${p.bank ? ` (${p.bank})` : ""}` : e.summary || "Call";
-          items.push({ contactId: id, name: `${who} at ${timeIn(a.tz, at)}`.slice(0, 200), label: LABELS.prepTomorrow });
+        // An interview is one line by its title; a chat is one per person.
+        const who = !interview && m.people.length ? m.people.map((p) => ({ id: p.contactId, name: `${p.name}${p.bank ? ` (${p.bank})` : ""}` })) : [{ id: `cal:${e.id}`, name: e.summary || "Call" }];
+        for (const w of who) {
+          if (listed.has(`prep:${w.id}`)) continue;
+          listed.add(`prep:${w.id}`);
+          items.push({ contactId: w.id, name: `${w.name} at ${timeIn(a.tz, at)}`.slice(0, 200), label: LABELS.prepTomorrow });
         }
         continue;
       }
-      if (at.getTime() > now) continue;
-      if (p) {
-        if (eDay === day && !met.some((m) => m.contactId === p.contactId)) met.push({ contactId: p.contactId, name: p.name, bank: p.bank, linkedin: p.linkedin });
+      if (at.getTime() > now || (interview && !m.thank)) continue;
+      for (const p of m.people) {
+        if (!interview && eDay === day && !met.some((x) => x.contactId === p.contactId)) met.push({ contactId: p.contactId, name: p.name, bank: p.bank, linkedin: p.linkedin });
         // Thanked = any email to them after the call started (Gmail, read by the server when it can), or done by hand.
         const thanked = [p.thankedAt, tracked[p.contactId]?.result.lastEmailedAt].filter(Boolean).sort().pop();
         if ((thanked && thanked >= e.start) || listed.has(p.contactId)) continue;
         listed.add(p.contactId);
         items.push({ contactId: p.contactId, name: p.name, email: p.email, label: eDay === day ? LABELS.thankToday : LABELS.thankOwed });
-      } else if (eDay === day && looksLikeChat(e.summary) && e.attendees.length <= 3) {
-        items.push({ contactId: `cal:${e.id}`, name: e.summary || "Untitled call", email: e.attendees[0], label: LABELS.thankToday });
       }
+      if (!m.people.length && eDay === day) items.push({ contactId: `cal:${e.id}`, name: e.summary || "Untitled call", email: e.attendees[0], label: LABELS.thankToday });
     }
     return { items, met };
   } catch (e) {
@@ -143,7 +147,7 @@ async function nightText(a: Account, app: string) {
   // failure on message 2 never repeats message 1 every hour.
   const part = await db().get<string>(DIGEST_PART(id));
   const done = part?.startsWith(`${day}|`) ? Number(part.slice(day.length + 1)) || 0 : 0;
-  // ntfy first, then WhatsApp; a message counts once either took it (lib/nightChannels.ts), so the part counter
+  // Telegram, ntfy, then WhatsApp; a message counts once any of them took it (lib/nightChannels.ts), so the part counter
   // advances and a channel that's down (CallMeBot out of messages) never makes the other repeat message 1 every hour.
   const channels = channelsOf(a);
   const tallies = new Map<NightChannel, ChannelTally>();
@@ -168,10 +172,11 @@ async function nightText(a: Account, app: string) {
   return false;
 }
 
-/** The ntfy topic and the WhatsApp number: kept out of any stored error. */
+/** The bot token, the ntfy topic and the WhatsApp number: kept out of any stored error. */
 function textSecrets(a: Account) {
   const out: string[] = [];
   try {
+    if (a.telegram) out.push(unseal(a.telegram.token));
     if (a.ntfy) out.push(unseal(a.ntfy.topic));
     if (a.whatsapp) out.push(unseal(a.whatsapp.phone), unseal(a.whatsapp.apiKey));
   } catch {
@@ -182,6 +187,7 @@ function textSecrets(a: Account) {
 
 /** One text through one channel; resolves with the channel's answer (CallMeBot's status), throws on failure. */
 async function sendOn(a: Account, ch: NightChannel, title: string, text: string): Promise<string | void> {
+  if (ch === "telegram") return sendTelegram(a, text);
   if (ch === "ntfy") return sendNtfy(a, title, text);
   return sendWhatsApp(a, text);
 }
@@ -227,7 +233,7 @@ async function infoSessionReminders(a: Account, req: Request) {
             : `2) It's ${WEEKDAYS[wd]}: send thank-yous tonight or next week? Pick here: ${review}`;
         text = `✅ *${title}* just ended. 1) Send who you met: ${capture} ${when}`;
       }
-      // Sent when ntfy or WhatsApp took it; neither → the claim is freed and the next hour retries.
+      // Sent when any channel took it; none → the claim is freed and the next hour retries.
       if (!(await sendEverywhere(channels, (ch) => sendOn(a, ch, "Coverage: info session", text), new Map()))) throw new Error("no channel took it");
       sent++;
     } catch {
@@ -238,8 +244,8 @@ async function infoSessionReminders(a: Account, req: Request) {
 }
 
 /**
- * Hourly (QStash schedule): applications confirmed by email (lib/server/applied.ts), banks that opened (lib/server/openings.ts), and for every account with ntfy or WhatsApp: info-session reminders (any day, needs Calendar
- * access) and, every night from 9 PM local, the night's messages (ntfy push and / or CallMeBot).
+ * Hourly (QStash schedule): applications confirmed by email (lib/server/applied.ts), banks that opened (lib/server/openings.ts), application news (lib/server/stages.ts), and for every account with a text channel: info-session reminders (any day, needs Calendar
+ * access) and, every night from 9 PM local, the night's messages (Telegram, ntfy push, CallMeBot).
  */
 export async function POST(req: Request) {
   try {
@@ -267,7 +273,7 @@ export async function POST(req: Request) {
         // Banks that opened (Adventis emails, career boards): kept for the dashboard, texted when a channel is on.
         openings += await runOpenings(a, appUrl(req), send, done.apps).catch((e: Error) => (console.warn(`[openings] ${a.id}: ${e.message.slice(0, 200)}`), 0));
       }
-      if (!a.whatsapp && !a.ntfy) continue;
+      if (!channelsOf(a).length) continue;
       try {
         sessionTexts += await infoSessionReminders(a, req);
       } catch {

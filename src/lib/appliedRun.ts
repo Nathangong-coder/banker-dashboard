@@ -11,7 +11,7 @@
  * Rules in lib/applied.ts. Shell runs it when your applications change; the Gmail scan runs it after reading.
  */
 import { useStore } from "./store";
-import { callApi } from "./api";
+import { phonesOf, textMe } from "./phone";
 import { toast } from "@/components/ui";
 import { appliedGroups, appliedText, newlyApplied, nextOpened, openedEvidence, type OpenedAt } from "./applied";
 import { bookKey } from "./banks";
@@ -107,9 +107,8 @@ async function run() {
   // every page). The To-do reminders above are there either way.
   const fail = failState();
   if (fail.n && Date.now() - fail.at < Math.min(15 * 60_000 * 2 ** (fail.n - 1), 6 * 3_600_000)) return;
-  const k = st.settings.keys;
   const title = `Applied: ${groups.map((g) => g.firm).join(", ")}`;
-  const channel = !!(k.whatsappPhone && k.whatsappApiKey) || !!k.ntfyTopic;
+  const channel = phonesOf(st.settings.keys).length > 0;
   // Firms the server texted about while Coverage was closed (lib/server/applied.ts) aren't texted again.
   const told = channel && st.settings.alerts?.applied !== false ? await toldByServer(groups.map((g) => bookKey(g.key))) : null;
   const toText = told ? groups.filter((g) => !told.has(bookKey(g.key))) : [];
@@ -119,8 +118,7 @@ async function run() {
   try {
     if (!toText.length) {
       /* off, no channel, or the server already did */
-    } else if (k.whatsappPhone && k.whatsappApiKey) await callApi("/api/notify", { channel: "whatsapp", title: textTitle, message, whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, st.settings);
-    else if (k.ntfyTopic) await callApi("/api/notify", { channel: "ntfy", title: textTitle, message: message.replace(/\*/g, ""), ntfy: { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } }, st.settings);
+    } else await textMe(textTitle, message);
   } catch (e) {
     sent = false;
     const n = fail.n + 1;

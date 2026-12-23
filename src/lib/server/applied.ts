@@ -6,6 +6,10 @@ import { HttpError } from "./http";
 import { NOTICE_DAYS, appliedTexts } from "../applied";
 import { applicationQuery } from "../appEmails";
 import { readConfirmation, type AppliedBank, type SeenApplication } from "../appliedWatch";
+import { readStage } from "../appStage";
+import type { SeenStage } from "../stageWatch";
+import { stripQuotedText } from "../replyTracking";
+import { sendStages } from "./stages";
 import { bookKey } from "../banks";
 import { quietHour } from "../openings";
 
@@ -14,13 +18,17 @@ import { quietHour } from "../openings";
  * confirmations in Gmail → one text per firm with who to tell there. An open dashboard sends the same text itself
  * (lib/appliedRun.ts), so whichever gets there first takes the firm's claim (`claimApplied`) and the other stays quiet.
  *
- * Kept under `applied:<id>`: the ids of the emails already read and, per confirmed application, firm, role, summer and
- * date for 30 days. No email text.
+ * The same emails are read for application news (interview, test, offer, no): lib/server/stages.ts texts those.
+ *
+ * Kept under `applied:<id>`: the ids of the emails already read and, per confirmed application or piece of news, firm,
+ * role, summer, date and the interview time / test deadline for 30 days. No email text.
  */
-interface AppliedState {
+export interface AppliedState {
   /** Gmail ids already read. */
   seen: string[];
   apps: SeenApplication[];
+  /** Application news (undefined = never read: the last few days are gone through once more for it). */
+  stages?: SeenStage[];
   at?: string;
   error?: string;
 }
@@ -40,8 +48,12 @@ export async function claimApplied(id: string, key: string, by: "server" | "app"
 /** New confirmations in the last few days → the state. Returns whether it changed. */
 async function readMail(a: Account, st: AppliedState): Promise<boolean> {
   const access = await accessToken(a);
-  const list = await gmail<{ messages?: { id: string }[] }>(access, `/messages?q=${encodeURIComponent(applicationQuery(NOTICE_DAYS))}&maxResults=${MAX_MAIL}`);
-  const fresh = (list.messages ?? []).map((m) => m.id).filter((id) => !st.seen.includes(id));
+  const list = await gmail<{ messages?: { id: string }[] }>(access, `/messages?q=${encodeURIComponent(applicationQuery(NOTICE_DAYS, true))}&maxResults=${MAX_MAIL}`);
+  // First run with news: emails already read for confirmations are read again, for news only.
+  const first = !st.stages;
+  const before = new Set(st.seen);
+  const stages = st.stages ?? [];
+  const fresh = (list.messages ?? []).map((m) => m.id).filter((id) => first || !before.has(id));
   for (let i = 0; i < fresh.length; i += 8) {
     const msgs = await Promise.all(
       fresh.slice(i, i + 8).map((id) =>
@@ -57,16 +69,23 @@ async function readMail(a: Account, st: AppliedState): Promise<boolean> {
     for (const m of msgs) {
       if (!m) continue;
       const head = (n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? "";
-      const c = readConfirmation({ from: head("from"), subject: head("subject"), text: plainText(m.payload) }, a.applied!.banks);
-      if (c) st.apps.push({ ...c, at: new Date(Number(m.internalDate)).toISOString() });
+      const e = { from: head("from"), subject: head("subject"), text: plainText(m.payload) };
+      const at = new Date(Number(m.internalDate)).toISOString();
+      const c = before.has(m.id) ? null : readConfirmation(e, a.applied!.banks);
+      if (c) st.apps.push({ ...c, at });
+      const news = c ? null : readStage({ ...e, text: stripQuotedText(e.text), at }, a.applied!.banks);
+      // The first run doesn't text what happened before today.
+      if (news) stages.push({ ...news, id: m.id, at, ...(first && Date.now() - Date.parse(at) > 86_400_000 ? { told: true } : {}) });
     }
   }
-  st.seen = st.seen.slice(-300);
+  // Set only now: a first run cut short starts its news over.
+  st.stages = stages;
+  st.seen = [...new Set(st.seen)].slice(-300);
   return fresh.length > 0;
 }
 
 /**
- * One hourly run. `send` = your ntfy / WhatsApp (false when neither took it: the next hour tries again, for up to
+ * One hourly run. `send` = your text channels (false when none took it: the next hour tries again, for up to
  * NOTICE_DAYS after you applied). Nothing at night: an 11 PM application is in the 8 AM text. Returns the applications
  * seen lately, so an opening alert in the same run doesn't call one of those firms "not applied".
  */
@@ -75,8 +94,10 @@ export async function runApplied(a: Account, app: string, send: ((title: string,
   const had = await db().get<AppliedState>(APPLIED(a.id));
   const st: AppliedState = had ?? { seen: [], apps: [] };
   const kept = st.apps.filter((x) => Date.now() - Date.parse(x.at) < KEEP_MS);
-  let changed = kept.length !== st.apps.length;
+  const news = st.stages?.filter((x) => Date.now() - Date.parse(x.at) < KEEP_MS);
+  let changed = kept.length !== st.apps.length || news?.length !== st.stages?.length;
   st.apps = kept;
+  st.stages = news;
   const errors: string[] = [];
   try {
     const read = await readMail(a, st);
@@ -128,7 +149,11 @@ export async function runApplied(a: Account, app: string, send: ((title: string,
       break;
     }
   }
-  const error = errors.join(" · ") || undefined;
+  const told = await sendStages(a, st, app, send).catch((e: Error) => ({ sent: 0, changed: false, error: e.message.slice(0, 120) }));
+  sent += told.sent;
+  if (told.changed) changed = true;
+  if (told.error) errors.push(told.error);
+  const error = [...new Set(errors)].join(" · ") || undefined;
   if (error !== st.error) {
     st.error = error;
     changed = true;
@@ -137,11 +162,12 @@ export async function runApplied(a: Account, app: string, send: ((title: string,
   return { sent, apps: st.apps };
 }
 
-/** How the watch is doing, for the Reminders page. */
-export async function appliedStatus(a: Account): Promise<{ at?: string; error?: string; last?: { firm: string; at: string } } | undefined> {
+/** How the watch is doing, for the Reminders page, and the application news for your tracked jobs. */
+export async function appliedStatus(a: Account): Promise<{ at?: string; error?: string; last?: { firm: string; at: string }; stages?: (SeenStage & { firm: string })[] } | undefined> {
   if (!a.applied) return undefined;
   const st = await db().get<AppliedState>(APPLIED(a.id));
   if (!st) return {};
   const last = [...st.apps].sort((x, y) => y.at.localeCompare(x.at))[0];
-  return { at: st.at, error: st.error, ...(last ? { last: { firm: a.applied.banks.find((b) => b.key === last.key)?.name ?? last.key, at: last.at } } : {}) };
+  const nameOf = (key: string) => a.applied!.banks.find((b) => b.key === key)?.name ?? key;
+  return { at: st.at, error: st.error, ...(last ? { last: { firm: nameOf(last.key), at: last.at } } : {}), stages: (st.stages ?? []).map((x) => ({ ...x, firm: nameOf(x.key) })) };
 }

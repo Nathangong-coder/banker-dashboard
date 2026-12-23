@@ -13,6 +13,7 @@ import { ownEmail, sampleFirstEmail, sendTestDraft, sendTestText } from "@/lib/t
 import { cn } from "@/lib/util";
 import { AiVault, KeyVault } from "./KeyVault";
 import { useSignatureLogoPreview } from "./SignatureLogo";
+import { TelegramSetup } from "./TelegramSetup";
 import { useExtensionOutdated } from "./ExtensionUpdateBar";
 import { Button, Input, Select, Textarea, toast } from "./ui";
 
@@ -44,7 +45,7 @@ export function useTaskDone(task?: TaskId): boolean {
     case "finder":
       return hasKey(s, "apollo") || hasKey(s, "hunter");
     case "whatsapp":
-      return !!(s.keys.whatsappPhone && s.keys.whatsappApiKey && s.onboarding?.tests?.text);
+      return !!((s.keys.telegramChat || (s.keys.whatsappPhone && s.keys.whatsappApiKey)) && s.onboarding?.tests?.text);
   }
 }
 
@@ -75,7 +76,7 @@ export function TourTask({ task, resumeUrl }: { task: TaskId; resumeUrl: string 
     case "finder":
       return <FinderTask />;
     case "whatsapp":
-      return <WhatsAppTask />;
+      return <TextsTask />;
   }
 }
 
@@ -236,6 +237,26 @@ function FinderTask() {
     <div className="grid gap-1.5">
       <p className="text-[12px] text-muted">apollo.io → sign up (free) → Settings → Integrations → API → create a key. Coverage only keeps addresses Apollo marks verified.</p>
       <KeyVault service="apollo" placeholder="Apollo API key" />
+    </div>
+  );
+}
+
+/** Telegram first (free); WhatsApp through CallMeBot for whoever prefers it. */
+function TextsTask() {
+  const telegram = useStore((s) => !!s.settings.keys.telegramChat);
+  const tested = useStore((s) => !!s.settings.onboarding?.tests?.text);
+  const whatsapp = useStore((s) => !!(s.settings.keys.whatsappPhone && s.settings.keys.whatsappApiKey));
+  const setSettings = useStore((s) => s.setSettings);
+  const done = () => setSettings((s) => ({ ...s, onboarding: { ...s.onboarding, tests: { ...s.onboarding?.tests, text: new Date().toISOString() } } }));
+  return (
+    <div className="grid gap-2">
+      {telegram ? tested ? <Done>Test text sent. Telegram is connected.</Done> : <Button size="sm" onClick={done}>The Telegram test arrived</Button> : <TelegramSetup onDone={done} />}
+      <details open={whatsapp && !telegram}>
+        <summary className="cursor-pointer text-[12px] text-muted">Use WhatsApp instead (CallMeBot, limited free messages)</summary>
+        <div className="mt-1.5">
+          <WhatsAppTask />
+        </div>
+      </details>
     </div>
   );
 }

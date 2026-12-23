@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { useStore } from "./store";
 import { callApi } from "./api";
+import { textMe } from "./phone";
 import { sendCommand } from "./applyBridge";
 import { addProspects, enrichContacts } from "./actions";
 import { canonBank } from "./banks";
@@ -571,19 +572,16 @@ async function finish(title: string, text: string) {
   }
 }
 
-/** Laptop (a browser notification) + phone (WhatsApp, else ntfy) when a long run ends. Quiet when neither is set up. */
+/** Laptop (a browser notification) + phone (lib/phone.ts) when a long run ends. Quiet when neither is set up. */
 async function pingDone(title: string, message: string) {
   try {
     if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(title, { body: message, tag: "coverage-people" });
   } catch {
     // Notifications blocked: the toast is enough.
   }
-  const st = useStore.getState();
-  const k = st.settings.keys;
   const body = `${message}\n${window.location.origin}/find`;
   try {
-    if (k.whatsappPhone && k.whatsappApiKey) await callApi("/api/notify", { channel: "whatsapp", title, message: `*${title}*\n${body}`, whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, st.settings);
-    else if (k.ntfyTopic) await callApi("/api/notify", { channel: "ntfy", title, message: body, ntfy: { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } }, st.settings);
+    await textMe(title, body);
   } catch (e) {
     toast.err(`Couldn't ping your phone: ${(e as Error).message}`);
   }
