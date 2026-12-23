@@ -1,5 +1,7 @@
 "use client";
 
+import { LayoutPicker } from "@/components/NavViews";
+
 import { TopBanksCard } from "@/components/TopBanks";
 import { AgentSettings } from "@/components/AgentSettings";
 import { TrackingStatus } from "@/components/TrackingStatus";
@@ -24,6 +26,7 @@ import { SearchHooksEditor } from "@/components/SearchHooks";
 import { EMAIL_PAGES } from "@/components/navData";
 import { SchedulingSettingsEditor } from "@/components/SchedulingSettings";
 import { AutoSendCard, SendModeSwitch } from "@/components/AutoSend";
+import { TelegramSetup, removeTelegram } from "@/components/TelegramSetup";
 import { SendWindowEditor } from "@/components/SendWindowEditor";
 import { AnalyticsSetting } from "@/components/Consent";
 import { SYNC_EVERY } from "@/lib/backgroundJobs";
@@ -491,10 +494,21 @@ function SettingsBody() {
             <AutoSendCard />
         <Card id="alerts">
           <CardHeader title="Reminders & alerts" sub="Each one sends a real test message before it's saved." />
+          <KeyRow title="Telegram" ok={!!(k.telegramToken && k.telegramChat)} used="Free texts through your own bot: the 9 PM text and every alert." how={null}>
+            {k.telegramToken && k.telegramChat ? (
+              <div className="flex items-center gap-2 text-[12.5px]">
+                <Badge tone="green">verified</Badge>
+                <span className="flex-1 truncate text-ink-2">{k.telegramBot ? `@${k.telegramBot}` : "Your bot"}</span>
+                <Button size="sm" variant="ghost" onClick={removeTelegram}>Remove</Button>
+              </div>
+            ) : (
+              <TelegramSetup />
+            )}
+          </KeyRow>
           <KeyRow
             title="WhatsApp (CallMeBot)"
             ok={!!(k.whatsappPhone && k.whatsappApiKey)}
-            used="Free “what’s due today” pings to your own WhatsApp."
+            used="“What’s due today” pings to your own WhatsApp. CallMeBot limits how many it sends for free."
             how={
               <>
                 On your phone, save <b>+34 694 23 41 84</b> as a contact and WhatsApp it:{" "}
@@ -572,10 +586,18 @@ function SettingsBody() {
         )}
         {tab === "account" && <AccountSettings />}
         {tab === "appearance" && (
-          <Card>
-            <CardHeader title="Color theme" sub="Applies right away, in this browser." />
-            <ThemePicker />
-          </Card>
+          <>
+            <Card>
+              <CardHeader title="Navigation" sub="How the menus are laid out. Applies right away, in this browser." />
+              <div className="px-4 pb-4">
+                <LayoutPicker />
+              </div>
+            </Card>
+            <Card>
+              <CardHeader title="Color theme" sub="Applies right away, in this browser." />
+              <ThemePicker />
+            </Card>
+          </>
         )}
         {tab === "backup" && (
           <>
@@ -810,6 +832,7 @@ function FollowUpTiming({ fu, setFu, keys }: { fu: Settings["followUp"]; setFu: 
           label="Browser notification"
           hint={perm === "denied" ? "Blocked in this browser's site settings" : perm === "default" ? "Asks this browser for permission" : undefined}
         />
+        <Switch checked={on.telegram !== false && !!keys.telegramToken} disabled={!keys.telegramToken || !keys.telegramChat} onChange={(v) => setAlert({ telegram: v })} label="Telegram" hint={keys.telegramToken ? undefined : "Set up Telegram under Reminders first"} />
         <Switch checked={on.ntfy !== false && !!keys.ntfyTopic} disabled={!keys.ntfyTopic} onChange={(v) => setAlert({ ntfy: v })} label="ntfy push" hint={keys.ntfyTopic ? undefined : "Set up ntfy under Reminders first"} />
         <Switch checked={on.whatsapp !== false && !!keys.whatsappPhone} disabled={!keys.whatsappPhone || !keys.whatsappApiKey} onChange={(v) => setAlert({ whatsapp: v })} label="WhatsApp" hint={keys.whatsappPhone ? "A short message with the names, besides the 9 PM text" : "Set up WhatsApp under Reminders first"} />
       </div>

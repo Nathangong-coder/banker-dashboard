@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { blobs, useStore } from "./store";
 import { callApi } from "./api";
+import { textMe } from "./phone";
 import { aiReady, googleClientId, hasKey } from "./keys";
 import { gmailReadableQuietly, verificationLink } from "./gmail";
 import { FILL_LABELS, NEVER_FILL, NEVER_LEARN, chooseResume, gradFor, learnKey, platformOf, knownJobSite, type FillRun, addRace, planFill, readRace, sameJobSite, type ApplyState, type FillItem, type FillStatus, type FormField, type JobApplication } from "./apply";
@@ -810,8 +811,8 @@ const DONE = new Set<FillStatus>(["ready", "needs_you", "signin", "account", "ac
 let batchTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * Mass apply: once every job of the last Fill selected run has finished, one WhatsApp text says how many are ready to
- * review and submit and what the rest need (owner, 2026-10-25). Needs the WhatsApp connection (Follow-ups → Reminders).
+ * Mass apply: once every job of the last Fill selected run has finished, one text says how many are ready to
+ * review and submit and what the rest need (owner, 2026-10-25). Needs a text channel (Reminders).
  */
 async function batchDone() {
   const st = useStore.getState();
@@ -825,16 +826,13 @@ async function batchDone() {
   const ready = jobs.filter((j) => j.fill!.status === "ready");
   const rest = jobs.filter((j) => j.fill!.status !== "ready");
   const lines = [
-    `*Applications filled* (${jobs.length})`,
     `${ready.length} ready to review and submit${rest.length ? ` · ${rest.length} need you` : ""}.`,
     ...rest.slice(0, 12).map((j) => `• ${j.company}: ${FILL_LABELS[j.fill!.status]}${j.fill!.note ? ` (${j.fill!.note.slice(0, 90)})` : ""}`),
     `Review them: ${window.location.origin}/applications`,
   ];
   toast.ok(`All ${jobs.length} applications filled: ${ready.length} ready to review.`);
-  const k = st.settings.keys;
-  if (!k.whatsappPhone || !k.whatsappApiKey) return;
   try {
-    await callApi("/api/notify", { channel: "whatsapp", title: "Applications filled", message: lines.join("\n"), whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, st.settings);
+    await textMe("Applications filled", lines.join("\n"));
   } catch (e) {
     toast.err(`Couldn't text you the summary: ${(e as Error).message}`);
   }

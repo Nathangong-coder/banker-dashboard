@@ -1,20 +1,20 @@
 /**
  * Where the server's texts go (owner, 2026-12-18: CallMeBot now refuses "You have 0 messages left… subscribe", so the
  * 9 PM text and the info-session texts also go over ntfy push). Pure, so `npm run check:night` covers it; the senders
- * are lib/server/ntfy.ts and lib/server/whatsapp.ts.
+ * are lib/server/telegram.ts, lib/server/ntfy.ts and lib/server/whatsapp.ts.
  *
- * Rules: ntfy first, then WhatsApp; a message counts as sent when at least one channel took it (so the 9 PM text's
+ * Rules: Telegram (2026-12-22) first, then ntfy, then WhatsApp; a message counts as sent when at least one channel took it (so the 9 PM text's
  * part counter advances and a retry never repeats it); the note says which channel worked and why another failed,
  * never the message text and never the ntfy topic.
  */
 
-export type NightChannel = "ntfy" | "whatsapp";
+export type NightChannel = "telegram" | "ntfy" | "whatsapp";
 
-export const CHANNEL_NAME: Record<NightChannel, string> = { ntfy: "ntfy", whatsapp: "WhatsApp" };
+export const CHANNEL_NAME: Record<NightChannel, string> = { telegram: "Telegram", ntfy: "ntfy", whatsapp: "WhatsApp" };
 
-/** The channels an account can send through, ntfy first. */
-export function channelsOf(a: { ntfy?: unknown; whatsapp?: unknown }): NightChannel[] {
-  return [...(a.ntfy ? (["ntfy"] as const) : []), ...(a.whatsapp ? (["whatsapp"] as const) : [])];
+/** The channels an account can send through, in order. */
+export function channelsOf(a: { telegram?: unknown; ntfy?: unknown; whatsapp?: unknown }): NightChannel[] {
+  return [...(a.telegram ? (["telegram"] as const) : []), ...(a.ntfy ? (["ntfy"] as const) : []), ...(a.whatsapp ? (["whatsapp"] as const) : [])];
 }
 
 /** ntfy shows plain text: WhatsApp's *bold* / _italic_ / ~strike~ markers come off (the words stay). ≤ 4,000 chars (ntfy's limit is 4 KB). */

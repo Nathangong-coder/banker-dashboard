@@ -15,13 +15,16 @@ import { properBankName } from "@/lib/banks";
 import { Toaster, toast } from "./ui";
 import { GmailSyncWidget } from "./GmailSyncWidget";
 import { MobileMenu, ProfileMenu, SideNav, ThemeToggle } from "./AppNav";
-import { CategoryBar, SyncButton } from "./NavBar";
+import { CategoryBar, NewMenu, SyncButton } from "./NavBar";
+import { MainNav, RailNav, SubBar } from "./NavViews";
+import { useNavLayout } from "@/lib/navLayout";
 import { GlobalSearch } from "./GlobalSearch";
 import { lastRun, runBackgroundJobs, syncEveryMs } from "@/lib/backgroundJobs";
 import { ConsentBanner } from "./Consent";
 import { aiReady, googleClientId, hasKey } from "@/lib/keys";
 import { sendWhatsAppDigest, textTime, whatsappDigest } from "@/lib/reminders";
-import { callApi } from "@/lib/api";
+import { sendPhone, type PhoneChannel } from "@/lib/phone";
+import { telegramFor } from "@/lib/telegram";
 import { alertText, newlyDue } from "@/lib/followUpAlerts";
 import { syncServer } from "@/lib/serverSync";
 import { setSignatureLogoSource } from "@/lib/gmail";
@@ -106,7 +109,8 @@ function useFollowUpAlerts(ready: boolean) {
       const browser = on.browser !== false && typeof Notification !== "undefined" && Notification.permission === "granted";
       const ntfy = on.ntfy !== false && !!k.ntfyTopic;
       const whatsapp = on.whatsapp !== false && !!k.whatsappPhone && !!k.whatsappApiKey;
-      if (!browser && !ntfy && !whatsapp) return;
+      const telegram = on.telegram !== false && !!k.telegramToken && !!k.telegramChat;
+      if (!browser && !ntfy && !whatsapp && !telegram) return;
       const lock = `fualert:${items.map((x) => x.key).join("|")}`;
       try {
         if (localStorage.getItem(lock)) return;
@@ -117,18 +121,9 @@ function useFollowUpAlerts(ready: boolean) {
       for (const x of items) s.markScheduled(x.key, now.toISOString());
       const { title, message } = alertText(items);
       if (browser) new Notification(title, { body: message, tag: "coverage-followups" });
-      const send = (channel: "ntfy" | "whatsapp") =>
-        callApi(
-          "/api/notify",
-          {
-            channel,
-            title,
-            message: `${message}\n${window.location.origin}/followups`,
-            ntfy: channel === "ntfy" ? { server: k.ntfyServer || "https://ntfy.sh", topic: k.ntfyTopic } : undefined,
-            whatsapp: channel === "whatsapp" ? { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } : undefined,
-          },
-          s.settings,
-        ).catch((e) => toast.err(`Follow-up alert (${channel}) didn't go out: ${(e as Error).message}`));
+      const send = (channel: PhoneChannel) =>
+        sendPhone(channel, title, `${message}\n${window.location.origin}/followups`).catch((e) => toast.err(`Follow-up alert (${channel}) didn't go out: ${(e as Error).message}`));
+      if (telegram) await send("telegram");
       if (ntfy) await send("ntfy");
       if (whatsapp) await send("whatsapp");
     };
@@ -139,7 +134,7 @@ function useFollowUpAlerts(ready: boolean) {
 }
 
 /**
- * The 9 PM WhatsApp list (CallMeBot), sent by this browser when automatic sending isn't on: Monday–Thursday nights,
+ * The 9 PM list on Telegram (else WhatsApp through CallMeBot), sent by this browser when automatic sending isn't on: Monday–Thursday nights,
  * the first time the dashboard is open at or after 9 PM (a tab left open fires at 9). A night the dashboard is never
  * opened gets no message; the server (Follow-ups → Reminders → Automatic sending) sends it with the dashboard closed.
  */
@@ -150,7 +145,8 @@ function useDailyWhatsApp(ready: boolean) {
     const run = async () => {
       const s = useStore.getState();
       const k = s.settings.keys;
-      if (!k.whatsappPhone || !k.whatsappApiKey || s.settings.alerts?.whatsappDaily === false) return;
+      const channel: PhoneChannel | null = telegramFor(s.settings) ? "telegram" : k.whatsappPhone && k.whatsappApiKey && s.settings.alerts?.whatsappDaily !== false ? "whatsapp" : null;
+      if (!channel) return;
       // The server sends it (at 9 PM even with the dashboard closed); don't double up.
       if (s.settings.server?.email) return;
       const now = new Date();
@@ -171,10 +167,8 @@ function useDailyWhatsApp(ready: boolean) {
       }
       s.markScheduled(key, now.toISOString());
       try {
-        const n = await sendWhatsAppDigest(digest, (title, message) =>
-          callApi("/api/notify", { channel: "whatsapp", title, message, whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, s.settings),
-        );
-        toast.ok(`WhatsApp: sent tonight's list${digest.count ? ` (${digest.count} ${digest.count > 1 ? "people" : "person"}${n > 1 ? `, ${n} messages` : ""})` : ""}.`);
+        const n = await sendWhatsAppDigest(digest, (title, message) => sendPhone(channel, title, message));
+        toast.ok(`${channel === "telegram" ? "Telegram" : "WhatsApp"}: sent tonight's list${digest.count ? ` (${digest.count} ${digest.count > 1 ? "people" : "person"}${n > 1 ? `, ${n} messages` : ""})` : ""}.`);
       } catch (e) {
         // Let a later page load retry today.
         const rest = { ...useStore.getState().scheduled };
@@ -324,6 +318,11 @@ function useServerSync(ready: boolean) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const layout = useNavLayout();
+  // Sticky things under the header sit at 92 px (header + the top bar); View 2 has no top bar (globals.css [data-nav]).
+  useEffect(() => {
+    document.documentElement.dataset.nav = layout;
+  }, [layout]);
   const { ready: booted, move, finishMove } = useBoot();
   const mode = useSession((s) => s.mode);
   const ready = booted && mode !== "blocked";
@@ -425,6 +424,8 @@ export function Shell({ children }: { children: ReactNode }) {
     );
 
   // docs/DESIGN.md G-1 (global header: navy, 48 px, logo, search, utilities) + G-2 (white navigation bar of tabs).
+  // The navigation itself follows the layout picked per browser (lib/navLayout.ts): View 1 · A / C or View 2.
+  const side = isPublic ? null : layout === "2" ? <MainNav path={path} badge={badge} /> : layout === "1c" ? <RailNav path={path} badge={badge} /> : <SideNav path={path} badge={badge} />;
   return (
     <div className="flex min-h-screen flex-col">
       {/* Two rows (owner, 2026-11-23): logo + search + utilities, then the categories (components/NavBar.tsx). */}
@@ -436,6 +437,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </Link>
         <div className="flex min-w-0 flex-1 justify-center">{ready && !isPublic && <GlobalSearch className="w-full max-w-[560px]" />}</div>
         <div className="flex shrink-0 items-center gap-1">
+          {ready && !isPublic && layout === "2" && <NewMenu />}
           {ready && !isPublic && <SyncButton />}
           <Link
             href="/settings?tab=data"
@@ -457,15 +459,17 @@ export function Shell({ children }: { children: ReactNode }) {
           <ProfileMenu path={path} />
         </div>
       </header>
-      {!isPublic && <CategoryBar path={path} badge={badge} />}
+      {!isPublic && layout !== "2" && <CategoryBar path={path} badge={badge} />}
       {booted && !isPublic && mode === "demo" && <DemoBar />}
       {booted && !isPublic && mode === "legacy" && <LegacyBar />}
       {ready && !isPublic && mode === "account" && <AnnouncementBar />}
       {ready && !isPublic && mode !== "demo" && <ExtensionUpdateBar />}
 
       <div className="flex min-h-0 flex-1">
-        {!isPublic && <SideNav path={path} badge={badge} />}
-        <main className="min-w-0 flex-1 px-4 pt-3 pb-16 md:px-3 md:pb-6">
+        {side}
+        <div className="min-w-0 flex-1">
+        {!isPublic && layout === "2" && ready && <SubBar path={path} badge={badge} />}
+        <main className="min-w-0 px-4 pt-3 pb-16 md:px-3 md:pb-6">
           {/* Legal pages and the 404 don't need the store: render them straight away (crawlers and Google's reviewers read them). */}
           {isPublic ? (
             <div className="mx-auto max-w-[1440px]">{children}</div>
@@ -481,6 +485,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
         </main>
+        </div>
       </div>
       <Toaster />
       <Tour />

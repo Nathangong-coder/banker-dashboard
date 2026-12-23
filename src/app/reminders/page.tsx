@@ -6,6 +6,7 @@ import { useStore } from "@/lib/store";
 import { markServerConnected, syncServer, useServerStatus } from "@/lib/serverSync";
 import { Button, Card, CardHeader, PageHeader, toast } from "@/components/ui";
 import { Checklists } from "@/components/Checklists";
+import { phonesOf } from "@/lib/phone";
 import { Reminders } from "@/components/RemindersPanel";
 import { TextBuilder } from "@/components/TextBuilder";
 
@@ -26,7 +27,7 @@ const ago = (iso?: string | null) => {
 export default function RemindersPage() {
   const status = useServerStatus((s) => s.status);
   const connected = useStore((s) => !!s.settings.server?.email);
-  const whatsapp = useStore((s) => !!(s.settings.keys.whatsappPhone && s.settings.keys.whatsappApiKey));
+  const channel = useStore((s) => phonesOf(s.settings.keys).length > 0);
   const [busy, setBusy] = useState(false);
 
   // Opening Reminders sends tonight's list (owner, 2026-11-23: "the 9 PM text is not being auto-updated"). It also fills
@@ -88,7 +89,7 @@ export default function RemindersPage() {
           <li className="rounded border border-line p-3">
             <div className="mb-1 text-[12px] font-semibold text-ink">2 · At 9 PM the server sends it</div>
             The server takes tonight&apos;s part of that plan, adds Google Calendar (today&apos;s calls → thank-yous, tomorrow&apos;s calls), drops anyone who
-            emailed you or got an email from you since the plan was made, and texts it on WhatsApp as up to 3 messages.
+            emailed you or got an email from you since the plan was made, and texts it to every channel you turned on (Telegram, ntfy, WhatsApp) as up to 3 messages.
             <div className="mt-2 text-[12px] text-muted">
               Last text: <b className="text-ink-2">{status?.lastDigestDay ?? "none yet"}</b>
               {status?.lastDigestError && <span className="text-red"> · failed: {status.lastDigestError}</span>}
@@ -100,7 +101,7 @@ export default function RemindersPage() {
             If no Coverage tab has synced since yesterday, tonight&apos;s text is built from the old plan (it then says &quot;as of …&quot;). Follow-ups you
             never send stay due (marked how many days late) until you send them or move them on.
             {!connected && <div className="mt-2 text-[12px] text-amber">Automatic sending is off, so nothing is sent at 9 PM. Turn it on below.</div>}
-            {connected && !whatsapp && <div className="mt-2 text-[12px] text-amber">WhatsApp isn&apos;t set up yet (below).</div>}
+            {connected && !channel && <div className="mt-2 text-[12px] text-amber">No text channel is set up yet (below). Telegram is free.</div>}
           </li>
         </ol>
       </Card>

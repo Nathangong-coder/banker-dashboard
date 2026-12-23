@@ -49,9 +49,14 @@ npm run check:emailfind                       # email lookup: Apollo / Hunter an
 npm run bench:autofill | bench:gmail | bench:ui | bench:site  # how long things take, before / after: docs/benchmarks.md
 npm run check:applied                         # "you applied" texts from the server: which emails count, firm, role, the text, what the dashboard pushes
 npm run check:openings                        # opening alerts: Adventis layouts, career boards, roles / offices, the text, what the dashboard pushes
+npm run check:meetings                        # calendar events: coffee chat, interview, info session, group event or neither
+npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
 ```
+
+**Parallel branches:** several chats work on this repo at once, and each adds its own dated section at the end of this file,
+so merges conflict there. Keep both sections (neither replaces the other), then run typecheck, lint, the build and both sides' checks.
 
 There is no unit test suite. `check:workbook` and `check:templates` are the regression checks for the two parsers.
 Open work is tracked in **TODO.md**. The next big item is the real 9am WhatsApp ping (Vercel Cron + storage).
@@ -841,6 +846,24 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   the reply says "Message queued / sent" (else it throws and the next hour retries); `digestnote:<id>` keeps the last
   outcome (N messages + CallMeBot's reply with digits masked, or "nothing to send tonight") → sync `lastDigestNote` →
   Reminders' "Last text" line. `api/notify` (Send me a test) uses the same rule. Not yet seen live (needs a deploy).
+
+## Application news, Telegram, which meetings count (owner, 2026-12-22; `check:stages`, `check:meetings`, `check:night`)
+
+- **Application news:** the hourly read that finds confirmations (`lib/server/applied.ts#readMail`) also reads each email for an interview, a test to do
+  (+ deadline), an offer, a no or "you finished it" (`lib/appStage.ts#readStage`, fixed rules, no AI on the server; only firms on the watch list, which now also has
+  firms you applied to outside your coverage list). `lib/server/stages.ts` texts it once per piece of news (`stageWatch.ts#isNews`: a repeat of the same round
+  is silent unless the time is set or moves) and again within 26 h of a test's deadline unless the "finished" email came. Kept 30 days in `applied:<id>` `stages`, no email
+  text. First run marks anything older than a day as told. Switch: Reminders → Application news (`alerts.news`, undefined = on). Only the server sends these.
+- The sync answer carries them back: `applyStages` moves the tracked job on (a no for an insight day / another summer never ends the SA application, `appEmails.ts#matchJob`),
+  `stageTodos` adds To-do reminders (`stage:<message id>`). `appEmails.ts#kindOf` (the dashboard's scan without an AI key) uses the same rules.
+- Traps in real emails: "this is not an offer of employment" in every confirmation; a no that goes on to name what to apply for next; "Skills Insight Assessment" is not Insight Partners.
+- **Telegram** (`lib/telegram.ts`, `lib/server/telegram.ts`, `components/TelegramSetup.tsx`; CallMeBot hit its message limit): the user's own @BotFather bot; `api/notify` finds the chat
+  after they press Start; saved only after a test went through; sealed in `account.telegram`. Order everywhere: Telegram, ntfy, WhatsApp. The server sends to every channel on; the browser
+  (`lib/phone.ts#textMe`) uses the first that takes it. New text senders go through `textMe` / `sendEverywhere`, never one channel.
+- **Meetings** (`lib/meetingKind.ts#meetingReader`): one reading of an event for the calendar page, chat counts and the 9 PM text. More than 5 guests = group event; an interview is
+  not a chat (it gets a thank-you in the text, never `contact.call`); a name in the title counts only with talk / meet wording. The calendar page folds "Not counted as chats" with the reason.
+- Tested 2026-12-22 on real data kept out of the repo (148 application emails → 34 texts, none wrong; 1,214 events: 92 "chats" before, 28 now), a fake store + Gmail harness, the demo at 1400 / 390 px.
+  **Not run:** a deployed tick, a real Telegram bot, the calendar page's interview / "not counted" rows with real data in the browser.
 
 ## One office per bank, Drafts in three steps, guessed emails (owner, 2026-12-16; `check:outreachhome`, `check:emailfind`)
 
@@ -2534,6 +2557,49 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Checked 2026-12-21 on the 127.0.0.1 demo in headless Chromium: hover opens / leave closes, click pins (stays after
   leaving and while hovering Overview), click again closes, picking a link navigates and closes; 6 columns at 1400 px;
   Steps by bank, Today, the phone menu; 390 px no horizontal scroll; console clean.
+
+## Drafts steps 1–2, step dashboards, Pipeline, Sophomore summer (owner, 2026-12-22; `check:bankstages`, `check:onboarding`)
+
+- **Drafts step 1** (`components/DraftsWrite.tsx`): hooks = a two-option switch in the toolbar ("Coverage picks" / "I
+  choose"; `coverage:drafts:mode`); no checkboxes: everyone ready is written unless you Skip them (session only);
+  people with no / a bad email or a VP+ title stay in their bank group, in place, with the fix (Find email →
+  `openEmailFinder`, Add LinkedIn → editor, Email anyway → `seniorOk`).
+- **Drafts step 2** (`components/DraftCheck.tsx`): LinkedIn next to the name (profile, else a name + bank search), a
+  first-visit tip to check title / office / school / hook (`coverage:drafts:checkHint`), one "Why this email" line
+  (connection, hook, template, Change → pickers + Write it again), a To / Subject / body composer, and a review bar →
+  `contact.draftReview {verdict: ok | wrong_hook | incorrect, note}` (cleared by `draftFirstEmails`). The list shows it;
+  "Put N in Gmail" = the ones that look good (else all unchecked), ⋯ → "Write N marked again". Checkboxes only on step 3.
+- **Nav (Overview menu gone):** bar = Home, Pipeline (/todo, was Today), Process, More. Each step has `id` and a
+  dashboard `/steps/<id>` (`components/StepDashboard.tsx`: the step's numbers, a bar of banks by state at this step,
+  Needs you (with what to do) / In progress / Not started, and "Past this step" dimmed on the side); the Process menu's
+  column titles and Pipeline's cards link there. Inside a step the sidebar adds a 1–6 step rail (`AppNav.tsx#StepRail`).
+  Per-bank steps are computed once in `components/useBankSteps.ts` (Steps by bank, step dashboards, Pipeline's bars).
+  Process tracker = step 5; Analytics = More → Reports; Applications / Find jobs = More → Sophomore summer.
+- **Sophomore summer** (`/sophomore`): programs for the summer before the junior one (`summerOf` = that summer), deadline,
+  status, tick → Autofill N (extension `fillJobs`) / Mark applied. Setup's You step asks "Sophomore internship: still
+  looking / found" (`recruiting.sophomore`; `onboarding.ts#activeCycles` drops the cycle when found). /process shows only
+  junior / full-time cycles (a board switch only with 2+), never the sophomore one.
+- Click-tested on the 127.0.0.1 demo: step 2 review marks + Wrong hook picker, I choose pickers, Skip; More menu inside
+  the window at 1400; /steps/*, Pipeline, /sophomore, /drafts at 390 px no horizontal scroll; console clean.
+
+## Navigation layouts (View 1 · A / C, View 2) + team colors (owner, 2026-12-22)
+
+- **Layouts** (`lib/navLayout.ts`, localStorage `coverage:nav`, default `1a` (owner, 2026-12-22; revisit with user feedback); picker = profile menu → Layout and
+  Settings → Appearance, `NavViews.tsx#LayoutPicker`): **View 1 · A** = top bar + `AppNav.tsx#SideNav` (step list with
+  names, then the section's pages); **View 1 · C** = top bar + `NavViews.tsx#RailNav` (dark 56 px rail: Home, Pipeline,
+  steps 1–6 as numbers with an amber dot when something's due, ⋯ = peek at More; names only as tooltips) + the section's
+  pages next to it (no hints); **View 2** = no top bar: `MainNav` down the left (Home, Pipeline, Process 1–6 with counts,
+  More groups that fold) + `SubBar` above the page (the 6 steps as a path, then the section's pages as small tabs; a step's
+  dashboard is "Overview"), "+ New" moves to the header. `html[data-nav]` is set by Shell; globals.css moves
+  `md:top-[92px]` sticky bars to 48 px in View 2. Phones use the menu in every layout.
+- **Process menu (View 1):** each column = numbered circle + step name (opens `/steps/<id>`, its job as the tooltip), tools
+  without the hint lines (hints are tooltips).
+- **Team colors** (`components/TeamSeats.tsx`): one `--chart-*` color per team (`teamColor`; Tech = TMT, Generalist =
+  M&A). `TeamTag` (dot + "SF Tech") on drafts step 1 groups and step 2's header; `DeskSeats` = office code + a dot per seat
+  in the team's color (filled = someone waiting / talking, hollow = open) on Step 1's dashboard rows and each bank in drafts
+  step 1; `TeamLegend` on Step 1's dashboard. No "missing one in Texas" sentences.
+- Checked on the 127.0.0.1 demo in all three layouts (step 1 dashboard, drafts, coverage), 390 px no horizontal scroll,
+  console clean.
 
 ## Opening alerts (owner, 2026-12-22; `check:openings`)
 

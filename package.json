@@ -62,6 +62,8 @@
     "check:bulkcontacts": "tsx scripts/check-bulkcontacts.mts",
     "check:emailfind": "tsx scripts/check-emailfind.mts",
     "check:applied": "tsx scripts/check-applied.mts",
+    "check:meetings": "tsx scripts/check-meetings.mts",
+    "check:stages": "tsx scripts/check-stages.mts",
     "check:openings": "tsx scripts/check-openings.mts"
   },
   "dependencies": {

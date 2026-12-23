@@ -5,9 +5,9 @@
  */
 
 import type { Contact, Status } from "./types";
-import { isInfoSessionTitle } from "./infoSessions";
-import { couldBeWith, looksLikeChat, matchEvent } from "./calendarMatch";
+import { couldBeWith } from "./calendarMatch";
 import { withEvidence } from "./chatEvidence";
+import { chatLike, meetingReader, type MeetingKind } from "./meetingKind";
 
 export interface CalendarEvent {
   id: string;
@@ -17,7 +17,7 @@ export interface CalendarEvent {
   allDay: boolean;
   location?: string;
   link?: string;
-  /** Other people's emails (not yours). */
+  /** Other people's emails (not yours), at most 8: a full list means a group event. */
   attendees: string[];
 }
 
@@ -29,54 +29,46 @@ export interface CalendarChat extends CalendarEvent {
    * Bank of America) is a chat with each of them. It used to count for the first guest only.
    */
   contactIds?: string[];
+  /** What it is and why (lib/meetingKind.ts); undefined = a chat you sent the invite for. */
+  kind?: MeetingKind;
+  why?: string;
+  /** The bank, when nobody you track is on it. */
+  firm?: string;
 }
 
 /**
- * The chats among your events. An event is a chat when the dashboard made it (`contact.call.eventId`), an attendee is
- * one of your contacts, or the title looks like one ("Coffee chat", "Nathan<>Elixa", "Call w/ …"). Info sessions and
- * all-day events never are. The person: event id → attendee email → full name → a first name only one contact has
- * (the last two only for chat-like titles, so "Dinner with Alex" isn't pinned on a contact named Alex).
+ * Your events sorted into coffee chats, interviews with a firm, and the ones left out that could be taken for a chat
+ * (with the reason). An invite you sent from the dashboard (`contact.call`) is a chat with that person unless its guest
+ * list says otherwise; everything else goes by lib/meetingKind.ts.
  */
-export function chatsIn(events: CalendarEvent[], contacts: Contact[], myFirstName?: string): CalendarChat[] {
+export function meetingsIn(events: CalendarEvent[], contacts: Contact[], myFirstName?: string) {
   const byEvent = new Map(contacts.filter((c) => c.call?.eventId).map((c) => [c.call!.eventId, c]));
-  const people = contacts.map((c) => ({ contactId: c.id, name: c.name, email: c.email || undefined, engaged: engaged(c), notEvents: c.notEvents }));
-  const out: CalendarChat[] = [];
+  const people = contacts.map((c) => ({ contactId: c.id, name: c.name, email: c.email || undefined, aliases: c.aliases, bank: c.bank, engaged: engaged(c), notEvents: c.notEvents }));
+  const read = meetingReader({ people, myFirstName });
+  const chats: CalendarChat[] = [];
+  const interviews: CalendarChat[] = [];
+  const leftOut: CalendarChat[] = [];
   for (const e of events) {
-    if (e.allDay || isInfoSessionTitle(e.title)) continue;
-    // An event already on a contact, unless its guest list says it's someone else (a wrong match from an earlier sync).
     const own = byEvent.get(e.id);
-    // With no guest list, an earlier first-name match only holds for someone engaged (else it's matched again below).
-    if (own && couldBeWith(e, own) && !own.notEvents?.includes(e.id) && (e.attendees.length || engaged(own) || fullNameIn(e.title, own.name))) {
-      out.push({ ...e, contactId: own.id });
+    if (own?.call?.invited && !e.allDay && couldBeWith(e, own) && !own.notEvents?.includes(e.id)) {
+      chats.push({ ...e, contactId: own.id });
       continue;
     }
-    // Every guest who's a contact (address or alias), not just the first.
-    const guests = new Set(e.attendees.map((a) => a.toLowerCase()));
-    const all = contacts.filter((c) => !c.notEvents?.includes(e.id) && [c.email, ...(c.aliases ?? [])].some((a) => a && guests.has(a.toLowerCase())));
-    if (all.length) {
-      out.push({ ...e, contactId: all[0].id, contactIds: all.map((c) => c.id) });
-      continue;
-    }
-    const byEmail = matchEvent({ id: e.id, summary: "", description: "", attendees: e.attendees }, people);
-    if (byEmail) {
-      out.push({ ...e, contactId: byEmail.contactId });
-      continue;
-    }
-    // A big meeting (class, club, team call) isn't a coffee chat even if its title says "call".
-    if (!looksLikeChat(e.title) || e.attendees.length > 3) continue;
-    const p = matchEvent({ id: e.id, summary: e.title, description: "", attendees: e.attendees }, people, { firstName: myFirstName });
-    out.push({ ...e, contactId: p?.contactId });
+    const m = read(e);
+    const ids = m.people.map((p) => p.contactId);
+    const item: CalendarChat = { ...e, contactId: ids[0], contactIds: ids.length ? ids : undefined, kind: m.kind, why: m.why, firm: m.firm };
+    if (m.kind === "chat") chats.push(item);
+    else if (m.kind === "interview" && m.thank) interviews.push(item);
+    else if (!e.allDay && m.kind !== "info" && chatLike(e.title)) leftOut.push(item);
   }
-  return out;
+  return { chats, interviews, leftOut };
 }
+
+/** Just the coffee chats (what counts as "talked to"). */
+export const chatsIn = (events: CalendarEvent[], contacts: Contact[], myFirstName?: string) => meetingsIn(events, contacts, myFirstName).chats;
 
 /** Wrote back, met you (session / logged chat), or got an invite you sent: a first-name match can be them. */
 export const engaged = (c: Contact) => !!(c.repliedAt || c.lastHeardAt || c.chats?.length || c.metAt?.length || c.call?.invited || c.referral || c.referredBy);
-
-const fullNameIn = (title: string, name: string) => {
-  const n = name.toLowerCase().split(/\s+/).filter(Boolean);
-  return n.length >= 2 && title.toLowerCase().includes(n.join(" "));
-};
 
 /** Statuses a call moves up to "call scheduled" (same as logging a chat on /log). */
 export const BEFORE_CALL: Status[] = ["new", "drafted", "sent", "followed_up", "replied"];
@@ -113,8 +105,8 @@ export function callPatches(chats: CalendarChat[], contacts: Contact[], now = Da
 }
 
 /**
- * Calls a calendar sync put on the wrong person: their `call` is an event we just read that, matched again, isn't with
- * them (the guest list has someone else's email). The call comes off, and a "Call scheduled" it caused goes back to
+ * Calls a calendar sync put on the wrong person: their `call` is an event we just read that, matched again, isn't a chat
+ * with them (the guest list has someone else's email, or it's an interview / group event). The call comes off, and a "Call scheduled" it caused goes back to
  * what their emails say (replied / followed up / sent / new), unless they have a logged conversation.
  */
 export function wrongCalls(events: CalendarEvent[], chats: CalendarChat[], contacts: Contact[]) {

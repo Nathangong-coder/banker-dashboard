@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { useStore } from "@/lib/store";
 import type { Contact } from "@/lib/types";
 import { serverCall } from "@/lib/serverSync";
-import { callPatches, chatsIn, wrongCalls, type CalendarEvent } from "@/lib/calendarDay";
+import { callPatches, meetingsIn, chatsIn, wrongCalls, type CalendarEvent } from "@/lib/calendarDay";
 import { withEvidence } from "@/lib/chatEvidence";
 import { loadCalendarSessions } from "./InfoSessionActions";
 
@@ -26,12 +26,18 @@ export async function syncCalendar() {
   ]);
   useCal.setState({ events: r.events ?? [], syncedAt: now, calendar: r.calendar });
   const st = useStore.getState();
-  const chats = chatsIn(r.events ?? [], st.contacts, st.settings.profile.name.trim().split(/\s+/)[0]);
+  const { chats, interviews, leftOut } = meetingsIn(r.events ?? [], st.contacts, st.settings.profile.name.trim().split(/\s+/)[0]);
   const patches = callPatches(chats, st.contacts, now);
   // Undo calls an earlier sync put on the wrong person, before recording the right ones.
   const wrong = wrongCalls(r.events ?? [], chats, st.contacts);
-  for (const { id, patch, guests } of wrong)
-    st.updateContact(id, patch, { at: new Date().toISOString(), type: "note", note: guests.length ? `Calendar event removed: it wasn't with them (invite went to ${guests.join(", ")})` : "Calendar event removed: no guests, only a first name matched, and they never wrote back" });
+  // An interview, or a group event they were also on, is a real event with them: it just isn't a coffee chat.
+  const notChat = new Map([...interviews, ...leftOut].flatMap((m) => (m.contactIds ?? []).map((id): [string, string] => [`${id}|${m.id}`, m.why ?? ""])));
+  const group = new Map(leftOut.map((m) => [m.id, m.why ?? ""]));
+  const callOf = new Map(st.contacts.map((c) => [c.id, c.call?.eventId ?? ""]));
+  for (const { id, patch, guests } of wrong) {
+    const why = notChat.get(`${id}|${callOf.get(id)}`) || group.get(callOf.get(id) ?? "");
+    st.updateContact(id, patch, { at: new Date().toISOString(), type: "note", note: why ? `Calendar event not counted as a chat: ${why}` : guests.length ? `Calendar event removed: it wasn't with them (invite went to ${guests.join(", ")})` : "Calendar event removed: no guests, only a first name matched, and they never wrote back" });
+  }
   for (const { id, patch } of patches) st.updateContact(id, patch, patch.call ? { at: new Date().toISOString(), type: "note", note: `Call on Google Calendar: ${new Date(patch.call.at).toLocaleString()}` } : undefined);
   return { calendar: r.calendar, chats: chats.length, updated: patches.length, unmatched: wrong.length };
 }

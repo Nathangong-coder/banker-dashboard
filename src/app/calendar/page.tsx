@@ -2,9 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "@/components/Link";
-import { CalendarDays, CalendarSync, Coffee, ExternalLink, NotebookPen, Presentation, Video } from "lucide-react";
+import { CalendarDays, CalendarSync, ChevronRight, Coffee, ExternalLink, MessagesSquare, NotebookPen, Presentation, Video } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { chatsIn, linkedinFor, needsLog, type CalendarChat } from "@/lib/calendarDay";
+import { meetingsIn, linkedinFor, needsLog, type CalendarChat } from "@/lib/calendarDay";
 import { cn } from "@/lib/util";
 import type { Contact, InfoSession } from "@/lib/types";
 import { Badge, Button, Card, Empty, Kpi, PageHeader, Segmented, toast } from "@/components/ui";
@@ -13,9 +13,9 @@ import { BACK, AHEAD, syncCalendar, useCal } from "@/components/CalendarActions"
 
 const DAY = 86_400_000;
 
-type Item = { kind: "chat"; at: string; end: string; chat: CalendarChat; c?: Contact } | { kind: "session"; at: string; end: string; s: InfoSession };
+type Item = { kind: "chat" | "interview"; at: string; end: string; chat: CalendarChat; c?: Contact } | { kind: "session"; at: string; end: string; s: InfoSession };
 type When = "upcoming" | "past" | "all";
-type Show = "all" | "chat" | "session";
+type Show = "all" | "chat" | "interview" | "session";
 
 const dayKey = (iso: string) => {
   const d = new Date(iso);
@@ -67,13 +67,15 @@ export default function CalendarPage() {
   }, [connected, syncedAt, sync]);
 
   const byId = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
+  const meetings = useMemo(() => meetingsIn(events, contacts, settings.profile.name.trim().split(/\s+/)[0]), [events, contacts, settings.profile.name]);
   const items = useMemo<Item[]>(() => {
-    const chats = chatsIn(events, contacts, settings.profile.name.trim().split(/\s+/)[0]).map((chat): Item => ({ kind: "chat", at: chat.start, end: chat.end, chat, c: chat.contactId ? byId.get(chat.contactId) : undefined }));
+    const item = (kind: "chat" | "interview") => (chat: CalendarChat): Item => ({ kind, at: chat.start, end: chat.end, chat, c: chat.contactId ? byId.get(chat.contactId) : undefined });
+    const chats = [...meetings.chats.map(item("chat")), ...meetings.interviews.map(item("interview"))];
     const ss = sessions
       .filter((s) => Date.parse(s.start) >= now - BACK && Date.parse(s.start) <= now + AHEAD)
       .map((s): Item => ({ kind: "session", at: s.start, end: s.end, s }));
     return [...chats, ...ss].sort((a, b) => a.at.localeCompare(b.at));
-  }, [events, contacts, sessions, byId, settings.profile.name, now]);
+  }, [meetings, sessions, byId, now]);
 
   const stats = useMemo(() => {
     const t = new Date(now);
@@ -146,49 +148,80 @@ export default function CalendarPage() {
             options={[
               ["all", "All"],
               ["chat", "Coffee chats"],
+              ["interview", "Interviews"],
               ["session", "Info sessions"],
             ]}
           />
         </div>
         {list.length === 0 ? (
           <Empty icon={<CalendarDays className="size-7" />} title={when === "past" ? "Nothing in the last 3 weeks" : "Nothing coming up"}>
-            {connected ? "Coffee chats show up when the title looks like one (\"Coffee chat\", \"Nathan<>Elixa\", \"Call w/ …\") or a contact is invited." : "Connect Google Calendar on Follow-ups → Reminders."}
+            {connected ? "Coffee chats show up when someone you track (or someone at one of your banks) is invited, or the title names them." : "Connect Google Calendar on Follow-ups → Reminders."}
           </Empty>
         ) : (
           <ul>
             {list.map((i, n) => {
               const head = n === 0 || dayKey(list[n - 1].at) !== dayKey(i.at);
               return (
-                <Fragment key={i.kind === "chat" ? i.chat.id : i.s.id}>
+                <Fragment key={i.kind === "session" ? i.s.id : i.chat.id}>
                   {head && <li className="border-b border-line bg-subtle px-4 py-1.5 text-[11.5px] font-medium tracking-wide text-muted uppercase">{dayLabel(i.at, now)}</li>}
-                  {i.kind === "chat" ? <ChatRow item={i} now={now} /> : <SessionRow s={i.s} now={now} />}
+                  {i.kind === "session" ? <SessionRow s={i.s} now={now} /> : <ChatRow item={i} now={now} />}
                 </Fragment>
               );
             })}
           </ul>
         )}
       </Card>
+      <LeftOut list={meetings.leftOut} />
       {syncedAt && <p className="-mt-2 text-[12px] text-muted">Last synced {new Date(syncedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.</p>}
     </div>
+  );
+}
+
+/** Meetings that could be taken for a chat but aren't counted, and why: check them here if someone is missing. */
+function LeftOut({ list }: { list: CalendarChat[] }) {
+  const [open, setOpen] = useState(false);
+  // A weekly meeting is one line.
+  const rows = [...new Map([...list].reverse().map((e) => [e.title.trim().toLowerCase(), e])).values()];
+  if (!rows.length) return null;
+  return (
+    <Card className="overflow-hidden">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13px] hover:bg-subtle">
+        <ChevronRight className={cn("size-4 shrink-0 text-muted transition-transform", open && "rotate-90")} />
+        <span className="font-semibold text-ink">Not counted as chats</span>
+        <span className="text-muted">{rows.length}</span>
+      </button>
+      {open && (
+        <ul className="border-t border-line">
+          {rows.map((e) => (
+            <li key={e.id} className="flex flex-wrap items-baseline gap-x-3 border-b border-line px-4 py-2 last:border-b-0">
+              <span className="num w-[72px] shrink-0 text-[12px] text-muted">{new Date(e.start).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{e.title || "Untitled"}</span>
+              <span className="w-full pl-[84px] text-[12px] text-muted sm:w-auto sm:pl-0">{e.why}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
 const rowCls = "group flex items-center gap-3 border-b border-line px-4 py-2.5 hover:bg-subtle";
 const actionCls = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-hover hover:text-ink";
 
-function ChatRow({ item, now }: { item: Extract<Item, { kind: "chat" }>; now: number }) {
+function ChatRow({ item, now }: { item: Exclude<Item, { kind: "session" }>; now: number }) {
   const { chat, c } = item;
+  const interview = item.kind === "interview";
   const done = Date.parse(chat.end) <= now;
-  const log = needsLog(chat, c, now);
+  const log = !interview && needsLog(chat, c, now);
   return (
     <li className={rowCls}>
       <span className="num w-[72px] shrink-0 text-[12.5px] text-muted">{time(chat.start)}</span>
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brass-soft text-brass-ink">
-        <Coffee className="size-4" />
+        {interview ? <MessagesSquare className="size-4" /> : <Coffee className="size-4" />}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13.5px] font-medium text-ink">{c ? c.name : chat.title || "Untitled"}</div>
-        <div className="truncate text-[12px] text-muted">{c ? [c.position, c.bank, chat.title].filter(Boolean).join(" · ") : "Not in your tracker"}</div>
+        <div className="truncate text-[13.5px] font-medium text-ink">{c && !interview ? c.name : chat.title.trim() || "Untitled"}</div>
+        <div className="truncate text-[12px] text-muted">{interview ? ["Interview", c?.bank ?? chat.firm, c?.name].filter(Boolean).join(" · ") : c ? [c.position, c.bank, chat.title].filter(Boolean).join(" · ") : [chat.firm, "Not in your tracker"].filter(Boolean).join(" · ")}</div>
       </div>
       <span className="flex shrink-0 items-center gap-1">
         {log && <Badge tone="amber">Log it</Badge>}
@@ -202,7 +235,7 @@ function ChatRow({ item, now }: { item: Extract<Item, { kind: "chat" }>; now: nu
             Prep
           </Link>
         )}
-        {done && (
+        {done && !interview && (
           <Link
             href={c ? `/log?log=${encodeURIComponent(c.id)}&kind=coffee_chat&date=${ymd(chat.start)}` : "/log"}
             className={cn(actionCls, log && "text-brass-ink")}

@@ -5,10 +5,10 @@ import { Clock } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { connectServer, disconnectServer, syncServer, useServerStatus } from "@/lib/serverSync";
-import { callApi } from "@/lib/api";
+import { textMe } from "@/lib/phone";
 import { Badge, Button, Card, CardHeader, Field, Input, toast } from "./ui";
 
-/** Automatic sending: the server sends queued Gmail drafts at each person's slot and the 9 PM WhatsApp text. */
+/** Automatic sending: the server sends queued Gmail drafts at each person's slot and the 9 PM text. */
 export function AutoSendCard() {
   const server = useStore((s) => s.settings.server);
   const queued = useStore((s) => s.contacts.filter((c) => c.serverSend).length);
@@ -27,7 +27,7 @@ export function AutoSendCard() {
     <Card>
       <CardHeader
         title="Automatic sending"
-        sub="Coverage sends the emails you schedule inside your send window (Settings → Email → Sending) and texts your 9 PM WhatsApp list every night (thank-yous, replies owed, check-ins, follow-ups due before the next text), even when this dashboard is closed."
+        sub="Coverage sends the emails you schedule inside your send window (Settings → Email → Sending) and texts your 9 PM list every night (thank-yous, replies owed, check-ins, follow-ups due before the next text), even when this dashboard is closed."
         right={<Clock className="size-4 text-muted" />}
       />
       <div className="space-y-2 p-4 text-[13px]">
@@ -39,7 +39,7 @@ export function AutoSendCard() {
                 Sends from <b>{server.email}</b> · {queued} queued
               </span>
             </div>
-            {status?.whatsapp && <div className="text-[12px] text-muted">WhatsApp 9 PM text (every night): on{status.lastDigestDay ? ` · last sent ${status.lastDigestDay}` : ""}</div>}
+            {status && (status.telegram || status.ntfy || status.whatsapp) && <div className="text-[12px] text-muted">9 PM text (every night): on through {[status.telegram && "Telegram", status.ntfy && "ntfy", status.whatsapp && "WhatsApp"].filter(Boolean).join(" + ")}{status.lastDigestDay ? ` · last sent ${status.lastDigestDay}` : ""}</div>}
             {status && !status.calendar && (
               <div className="text-[12px] text-ink-2">
                 Google Calendar isn&apos;t connected, so tonight&apos;s thank-you list only knows calls booked from this dashboard.{" "}
@@ -215,11 +215,8 @@ function InfoSessionsSection() {
     });
   const textIt = () =>
     run("text", async () => {
-      const st = useStore.getState();
-      const k = st.settings.keys;
-      if (!k.whatsappPhone || !k.whatsappApiKey) throw new Error("Connect WhatsApp (CallMeBot) on this page first.");
-      await callApi("/api/notify", { channel: "whatsapp", title: "Coverage capture link", message: `Open on your phone, then Add to Home Screen:\n${link}`, whatsapp: { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } }, st.settings);
-      toast.ok("Sent to your WhatsApp.");
+      if (!(await textMe("Coverage capture link", `Open on your phone, then Add to Home Screen:\n${link}`))) throw new Error("Set up a text channel on this page first (Telegram is free).");
+      toast.ok("Sent to your phone.");
     });
   const saveTwilio = () =>
     run("twilio", async () => {
@@ -233,7 +230,7 @@ function InfoSessionsSection() {
     <div className="mt-3 space-y-2 border-t border-line pt-3">
       <div className="text-[12.5px] font-medium text-ink">Info sessions</div>
       <p className="text-[12px] text-muted">
-        With Calendar connected, WhatsApp texts you 1–2 h before each info session and right after it, with a link to send who you met from your phone.
+        With Calendar connected, Coverage texts you 1–2 h before each info session and right after it, with a link to send who you met from your phone.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[12.5px] text-ink-2">Phone capture link</span>
@@ -248,7 +245,7 @@ function InfoSessionsSection() {
               Copy
             </Button>
             <Button size="sm" loading={busy === "text"} onClick={textIt}>
-              Text it to my WhatsApp
+              Text it to me
             </Button>
             <Button
               size="sm"

@@ -68,20 +68,18 @@ function loadView(): View {
 
 export default function ProcessPage() {
   const router = useRouter();
-  // Summer 2028 (junior, the one you're recruiting for) by default; 2027 programs are their own board.
-  // With the guided setup's cycles (owner, 2026-11-30): one board per cycle, opening on your focus (or ?cycle=2027).
+  // The junior summer analyst process only (owner, 2026-12-22: "make the view completely separate for 2028 vs 2027…
+  // the application/networking process is completely different"). Freshman / sophomore programs are bulk applications
+  // on More → Sophomore summer, never a board here. Several junior / full-time cycles = one board each (?cycle=).
   const recruiting = useStore((s) => s.settings.recruiting);
+  const processCycles = (recruiting?.cycles ?? []).filter((c) => c.kind === "junior" || c.kind === "fulltime");
   const [cycleYear, setCycleYear] = useState<number | undefined>(() => {
     const q = Number(new URLSearchParams(window.location.search).get("cycle"));
-    return q > 2000 ? q : recruiting?.focus || undefined;
+    if (q > 2000) return q;
+    return processCycles.find((c) => c.summer === recruiting?.focus)?.summer ?? processCycles[0]?.summer;
   });
   const { views: all, cycle } = useBankViews(false, cycleYear);
-  const boards: [string, string][] = recruiting?.cycles.length
-    ? recruiting.cycles.map((c) => [String(c.summer), cycleName(c)])
-    : [
-        [String(cycle.target), `Summer ${cycle.target}`],
-        [String(cycle.target - 1), `Summer ${cycle.target - 1}`],
-      ];
+  const boards: [string, string][] = processCycles.length > 1 ? processCycles.map((c) => [String(c.summer), cycleName(c)]) : [];
   const [showOther, setShowOther] = useState(false);
   const otherCount = all.filter((v) => v.other && v.inCycle).length;
   const views = useMemo(() => all.filter((v) => v.inCycle && (showOther || !v.other)), [all, showOther]);
@@ -199,11 +197,14 @@ export default function ProcessPage() {
       {view === "board" && <Legend />}
 
       <Card data-tour="process-cycles" className="flex flex-wrap items-center gap-2 p-3">
-        <Segmented
-          value={String(cycle.cycle)}
-          onChange={(v) => setCycleYear(Number(v) === cycle.target && !recruiting?.cycles.length ? undefined : Number(v))}
-          options={boards}
-        />
+        {boards.length > 1 ? (
+          <Segmented value={String(cycle.cycle)} onChange={(v) => setCycleYear(Number(v))} options={boards} />
+        ) : (
+          <span className="px-1 text-[13px] font-semibold text-ink">Summer {cycle.cycle} · summer analyst</span>
+        )}
+        <Link href="/sophomore" className="text-[12.5px] text-muted hover:text-brass-ink hover:underline">
+          Sophomore summer is on its own page
+        </Link>
         <Segmented
           value={show}
           onChange={setShow}

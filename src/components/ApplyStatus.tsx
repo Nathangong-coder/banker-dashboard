@@ -99,7 +99,7 @@ export function ApplyStatus() {
       {!shown.length ? (
         <p className="px-4 py-6 text-[13px] text-muted">{view === "check" ? "Nothing to check: every source agrees." : "Nothing here. Try “All, incl. closed”."}</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[640px] text-[13px]">
             <thead className="bg-subtle text-left text-[12px] text-muted">
               <tr>

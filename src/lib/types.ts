@@ -108,6 +108,12 @@ export interface Contact {
    */
   deletedDraft?: { subject: string; body: string; createdAt: string; deletedAt: string };
   /**
+   * Your check of the first-email draft (owner, 2026-12-22: "mark them as 'incorrect' or 'wrong hook' so the correct
+   * template can be re-applied later on"): ok = looks good; wrong_hook / incorrect = rewrite it (with `hookId` set to
+   * the right one for a wrong hook). Cleared when the draft is written again.
+   */
+  draftReview?: { verdict: "ok" | "wrong_hook" | "incorrect"; note?: string; at: string };
+  /**
    * Why outreach to them ended without a call: their email bounced (wrong address), an auto-reply says they left, or they
    * said no. Bounced / left are set by Gmail sync; a "no" is only suggested until you confirm it (`confirmed`). The desk
    * then needs a new contact (Follow-ups → "Needs a new contact"); `replaced` hides it once handled.
@@ -499,6 +505,10 @@ export interface Settings {
     twilioTo: string;
     whatsappPhone: string;
     whatsappApiKey: string;
+    /** Your own Telegram bot (lib/telegram.ts): its token, your chat with it, its @name. */
+    telegramToken?: string;
+    telegramChat?: string;
+    telegramBot?: string;
   };
   /** Services that accept several keys. Order = priority; the next key is tried when one is invalid or out of credits. */
   vault: Record<VaultService, ApiKeyEntry[]>;
@@ -530,7 +540,7 @@ export interface Settings {
     draftFromDays?: number;
     warnFromDays?: number;
     /** Where the "follow-ups due today" alert goes (lib/followUpAlerts.ts). undefined = on for the channels you set up. */
-    alerts?: { browser?: boolean; ntfy?: boolean; whatsapp?: boolean };
+    alerts?: { browser?: boolean; ntfy?: boolean; whatsapp?: boolean; telegram?: boolean };
   };
   prospect: {
     criteria: string;
@@ -581,7 +591,7 @@ export interface Settings {
   /** Automatic reminders. `whatsappDaily` / `ntfyNight` undefined = on once WhatsApp / an ntfy topic is set (the 9 PM text). */
   /** `openings` undefined = on: a text when a bank on your list opens and you haven't applied (lib/openings.ts). */
   /** `applied` undefined = on: a text when a firm confirms your application, with who to tell (lib/appliedWatch.ts). */
-  alerts?: { whatsappDaily?: boolean; ntfyNight?: boolean; openings?: boolean; applied?: boolean };
+  alerts?: { whatsappDaily?: boolean; ntfyNight?: boolean; openings?: boolean; applied?: boolean; news?: boolean; telegramNight?: boolean };
   /**
    * This browser's account on the dashboard's server (api/server): random id + secret token, made in the browser.
    * The server keeps Gmail access (to send queued drafts) and the 9am WhatsApp text for it. Never exported.

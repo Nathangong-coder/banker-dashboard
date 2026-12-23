@@ -103,12 +103,10 @@ export function TextBuilder() {
     setBusy("test");
     try {
       const { sendWhatsAppDigest } = await import("@/lib/reminders");
-      const { callApi } = await import("@/lib/api");
-      const st = useStore.getState();
-      if (!st.settings.keys.whatsappPhone || !st.settings.keys.whatsappApiKey) throw new Error("Set up WhatsApp first (below).");
-      // Same path as Reminders' "WhatsApp me today's list" (api/notify → CallMeBot).
-      await sendWhatsAppDigest({ messages: preview }, (title, message) => callApi("/api/notify", { channel: "whatsapp", title, message, whatsapp: { phone: st.settings.keys.whatsappPhone, apiKey: st.settings.keys.whatsappApiKey } }, st.settings));
-      toast.ok(`Sent ${preview.length} text${preview.length === 1 ? "" : "s"} to your WhatsApp.`);
+      const { phonesOf, textMe } = await import("@/lib/phone");
+      if (!phonesOf(useStore.getState().settings.keys).length) throw new Error("Set up a text channel first (below). Telegram is free.");
+      await sendWhatsAppDigest({ messages: preview }, textMe);
+      toast.ok(`Sent ${preview.length} text${preview.length === 1 ? "" : "s"} to your phone.`);
     } catch (e) {
       toast.err((e as Error).message);
     } finally {
@@ -267,7 +265,7 @@ export function TextBuilder() {
                           <Menu
                             label={`More for ${BLOCK_LABEL[b.type]}`}
                             items={[
-                              layout.messages.length < MAX_TEXTS && m.blocks.length > 1 && { label: "Its own text", hint: "Sent as a separate WhatsApp message", onClick: () => toText(mi, bi, "new") },
+                              layout.messages.length < MAX_TEXTS && m.blocks.length > 1 && { label: "Its own text", hint: "Sent as a separate message", onClick: () => toText(mi, bi, "new") },
                               ...layout.messages.map((_, ti) => ti !== mi && { label: `Move to text ${ti + 1}`, onClick: () => toText(mi, bi, ti) }),
                               { label: "Remove", icon: <X />, danger: true, onClick: () => edit((l) => void l.messages[mi].blocks.splice(bi, 1)) },
                             ]}

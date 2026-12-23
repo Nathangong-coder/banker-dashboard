@@ -7,7 +7,7 @@ import Link from "./Link";
 import { cn } from "@/lib/util";
 import { useStore } from "@/lib/store";
 import { SYNC_EVERY, lastRun, runBackgroundJobs, useBackground } from "@/lib/backgroundJobs";
-import { HOME, MORE, MORE_CATEGORY, OVERVIEW, PROCESS_MENU, STAGES, TODAY, categoryOf, inMore, isActive, type NavCategory, type NavPage } from "./navData";
+import { HOME, MORE, MORE_CATEGORY, PROCESS_MENU, STAGES, TODAY, categoryOf, inMore, isActive, type NavCategory, type NavPage } from "./navData";
 import { Input, Menu, Modal, toast } from "./ui";
 import { AddContactModal } from "./AddContact";
 import { openEmailFinder } from "./FindEmail";
@@ -26,9 +26,9 @@ export const countName = (label: string, href: string, n: number) => (n > 0 ? `$
 
 /**
  * The second header row (owner, 2026-11-23: "I liked the two layers"; 2026-12-21: "the navbar gets overhauled"): Home,
- * Today, then Process = one wide panel with a column per step (Step 1 · Cold outreach … Step 6 · Interview prep, each
- * step's tools with a line each, like More), Overview = the tracking hub (Process tracker, Application status,
- * Analytics), More = the potpourri. Menus open on hover and close when the pointer leaves; clicking a title pins its
+ * Pipeline, then Process = one wide panel with a column per step (Step 1 · Cold outreach … Step 6 · Interview prep; a
+ * step's title opens its dashboard, /steps/<id>; its tools follow with a line each, like More), More = the potpourri
+ * (Sophomore summer, Banks, Tracking, Reports; owner 2026-12-22: the Overview menu went). Menus open on hover and close when the pointer leaves; clicking a title pins its
  * menu open until you click the title again, pick a link, or press Escape. On the right, where you are and "+ New".
  */
 export function CategoryBar({ path, badge }: { path: string; badge: (href: string) => number }) {
@@ -83,15 +83,7 @@ export function CategoryBar({ path, badge }: { path: string; badge: (href: strin
         <BarMenu c={PROCESS_MENU} on={inStep} badge={badge} open={open === "Process"} pinned={pinned && open === "Process"} onHover={(v) => hover(v ? "Process" : null)} onClick={() => click("Process")}>
           <ProcessPanel path={path} badge={badge} onPick={close} />
         </BarMenu>
-        <BarMenu c={OVERVIEW} on={current === OVERVIEW} badge={badge} open={open === "Overview"} pinned={pinned && open === "Overview"} onHover={(v) => hover(v ? "Overview" : null)} onClick={() => click("Overview")}>
-          <div className="w-[340px] p-1.5">
-            <div className="px-2.5 pt-1 pb-1.5 text-[12px] text-muted">{OVERVIEW.job}</div>
-            {OVERVIEW.pages.map((p) => (
-              <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={close} />
-            ))}
-          </div>
-        </BarMenu>
-        <BarMenu c={MORE_CATEGORY} on={more} badge={badge} right open={open === "More"} pinned={pinned && open === "More"} onHover={(v) => hover(v ? "More" : null)} onClick={() => click("More")}>
+        <BarMenu c={MORE_CATEGORY} on={more} badge={badge} open={open === "More"} pinned={pinned && open === "More"} onHover={(v) => hover(v ? "More" : null)} onClick={() => click("More")}>
           <div className="grid w-[620px] max-w-[calc(100vw-24px)] gap-x-2 p-1.5 sm:grid-cols-2">
             {MORE.map((g) => (
               <div key={g.label} className="py-1">
@@ -137,6 +129,20 @@ function BarLink({ c, on, badge, onPick }: { c: NavCategory; on: boolean; badge:
   );
 }
 
+/**
+ * Keeps a bar menu inside the window (owner, 2026-12-22: More's panel ran off the screen once More moved left): after
+ * it opens, shift it sideways by however much it sticks out, 8 px from either edge.
+ */
+function keepOnScreen(el: HTMLDivElement | null) {
+  if (!el) return;
+  el.style.transform = "";
+  const r = el.getBoundingClientRect();
+  const over = r.right - (window.innerWidth - 8);
+  const under = 8 - r.left;
+  if (over > 0) el.style.transform = `translateX(${-Math.min(over, r.left - 8)}px)`;
+  else if (under > 0) el.style.transform = `translateX(${under}px)`;
+}
+
 /** A menu on the bar: hover opens it, a click pins it (aria-pressed), the panel hangs under the bar. */
 function BarMenu({
   c,
@@ -179,7 +185,7 @@ function BarMenu({
         <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <div role="menu" aria-label={c.label} className={cn("absolute top-full z-50 rounded-b-lg border border-t-0 border-line bg-panel text-ink shadow-[0_8px_16px_rgba(0,0,0,0.14)]", right ? "right-0" : "left-0")}>
+        <div ref={keepOnScreen} role="menu" aria-label={c.label} className={cn("absolute top-full z-50 max-w-[calc(100vw-16px)] rounded-b-lg border border-t-0 border-line bg-panel text-ink shadow-[0_8px_16px_rgba(0,0,0,0.14)]", right ? "right-0" : "left-0")}>
           {children}
         </div>
       )}
@@ -190,23 +196,25 @@ function BarMenu({
 /** Process: the 6 steps side by side, each a column titled "Step N" with its tools (owner, 2026-12-21). */
 function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: string) => number; onPick: () => void }) {
   return (
-    <div className="w-[min(1180px,calc(100vw-160px))]">
+    <div className="w-[min(1100px,calc(100vw-160px))]">
       <ol className="grid grid-cols-2 gap-px bg-line lg:grid-cols-3 xl:grid-cols-6">
         {STAGES.map((s) => (
           <li key={s.label} className="bg-panel px-1.5 pt-2.5 pb-2">
-            <div className="px-2.5 pb-1.5">
-              <div className="flex items-center gap-1.5 text-[11.5px] text-muted">
-                <span className="num grid size-4 place-items-center rounded-full bg-navy text-[10px] font-semibold text-white" aria-hidden="true">
-                  {s.stage}
-                </span>
-                Step {s.stage}
-              </div>
-              <div className="mt-0.5 text-[14px] font-semibold text-ink">{s.label}</div>
-              <div className="text-[12px] leading-snug text-muted">{s.job}</div>
-            </div>
-            {s.pages.map((p) => (
-              <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={onPick} compact />
-            ))}
+            {/* Less text (owner, 2026-12-22): the step's number and name open its dashboard; what it's for is the tooltip. */}
+            <Link href={`/steps/${s.id}`} onClick={onPick} title={s.job} className="group mb-1 flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-hover">
+              <span
+                className={cn("num grid size-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold", categoryOf(path) === s ? "bg-brass-strong text-white" : "bg-navy text-white")}
+                aria-hidden="true"
+              >
+                {s.stage}
+              </span>
+              <span className="text-[14px] font-semibold text-ink group-hover:text-brass-ink">{s.label}</span>
+            </Link>
+            {s.pages
+              .filter((p) => !p.href.startsWith("/steps/"))
+              .map((p) => (
+                <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={onPick} compact />
+              ))}
           </li>
         ))}
       </ol>
@@ -215,7 +223,7 @@ function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: str
           Every bank&apos;s steps
         </Link>
         <Link href="/todo" onClick={onPick} className="font-medium text-brass-ink hover:underline">
-          Today: what needs you in each step
+          Pipeline: how far each step has got
         </Link>
       </div>
     </div>
@@ -225,23 +233,23 @@ function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: str
 function MenuLink({ p, path, badge, onPick, compact }: { p: NavPage; path: string; badge: (href: string) => number; onPick: () => void; compact?: boolean }) {
   const here = !p.shortcut && isActive(p.href, path);
   return (
-    <Link role="menuitem" href={p.href} onClick={onPick} aria-current={here ? "page" : undefined} className={cn("flex items-start gap-2.5 rounded-md px-2.5 hover:bg-hover", compact ? "py-1.5" : "py-2", here && "bg-brass-soft")}>
-      <span className={cn("mt-0.5 grid shrink-0 place-items-center rounded-md", compact ? "size-7" : "size-8", here ? "bg-brass-strong text-white" : "bg-hover text-muted")}>
+    <Link role="menuitem" href={p.href} onClick={onPick} title={compact ? p.hint : undefined} aria-current={here ? "page" : undefined} className={cn("flex items-start gap-2.5 rounded-md px-2.5 hover:bg-hover", compact ? "py-1" : "py-2", here && "bg-brass-soft")}>
+      <span className={cn("grid shrink-0 place-items-center rounded-md", compact ? "size-6" : "mt-0.5 size-8", here ? "bg-brass-strong text-white" : "bg-hover text-muted")}>
         <p.icon className={compact ? "size-3.5" : "size-4"} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("flex items-center gap-2 font-semibold", compact ? "text-[12.5px]" : "text-[13px]")}>
+        <span className={cn("flex items-center gap-2", compact ? "min-h-6 text-[12.5px]" : "text-[13px] font-semibold")}>
           {p.label}
           <Count n={badge(p.href)} />
         </span>
-        {p.hint && <span className={cn("block text-muted", compact ? "text-[11.5px] leading-snug" : "text-[12px]")}>{p.hint}</span>}
+        {p.hint && !compact && <span className="block text-[12px] text-muted">{p.hint}</span>}
       </span>
     </Link>
   );
 }
 
 /** "+ New": the things you start most, from anywhere (Salesforce's global actions). */
-function NewMenu() {
+export function NewMenu() {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [inviting, setInviting] = useState(false);
