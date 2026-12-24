@@ -75,8 +75,10 @@ export default function ExtensionPrivacyPage() {
             <b>The application form you&apos;re filling</b>, on the employer&apos;s or its application system&apos;s site.
           </li>
           <li>
-            <b>An AI provider, only if you added your own key</b> in {SITE.name}: the open questions on a form, the page&apos;s visible text, and your education, background and
-            writing samples, to draft answers for you to check. Your address, phone, email, work authorization and voluntary answers are never sent to it.
+            <b>An AI provider, only if you added your own key</b> in {SITE.name}: the open questions on a form, the page&apos;s visible text, and your education, background,
+            writing samples, cover letter and the text of your resume (with your email, phone and street address taken out), to draft answers for you to check. If you add a
+            key for the TypeSafe service, it also gets your city and work-authorization answers, to pick dropdown choices. Voluntary answers (gender, race, veteran or disability
+            status) and saved logins are never sent to either.
           </li>
         </ul>
         <p>Nothing goes to anyone else. There is no advertising, analytics or tracking in the extension.</p>

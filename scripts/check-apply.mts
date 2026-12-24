@@ -6,7 +6,7 @@
 import { chooseResume, gradFor, gradYearsAsked, learnKey, platformOf, schoolNames } from "../src/lib/apply";
 import { coverLetterFrom, letterPdf } from "../src/lib/coverLetter";
 import { openVault } from "../src/lib/vaultCrypto";
-import { EMPTY_PROFILE, raceTable, readRace, slowerSites, planFill, pickOption, sameJobSite, guessFromUrl, knownJobSite, parseJobCapture, type ApplyProfile, type FormField } from "../src/lib/apply";
+import { EMPTY_PROFILE, withoutContact, raceTable, readRace, slowerSites, planFill, pickOption, sameJobSite, guessFromUrl, knownJobSite, parseJobCapture, type ApplyProfile, type FormField } from "../src/lib/apply";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -300,6 +300,12 @@ eq("a dropdown whose options couldn't be read is left for you", wd.skipped.some(
 eq("an unplaceable typeahead is left for you, not sent to the AI", [wd.skipped.some((x) => x.id === "w6"), wd.ai.length], [true, 0]);
 
 // "Track this job" from LinkedIn.
+{
+  const cv = "Alex Kim\n12 Oak Street, Los Angeles, CA 90024 | (425) 555-0142 | alex.kim@ucla.edu\nUCLA, Class of 2029, GPA 3.90\nIntern, 2025-2026: 1,200 members, $4,500,000 raised";
+  const out = withoutContact(cv, { email: "alex.kim@ucla.edu", phone: "4255550142", address1: "12 Oak St", address2: "", zip: "90024" });
+  eq("resume for the AI: no email, phone or street address", /@|555|0142|Oak|90024/.test(out), false);
+  eq("resume for the AI: the facts stay", ["Alex Kim", "Class of 2029, GPA 3.90", "2025-2026: 1,200 members, $4,500,000"].every((x) => out.includes(x)), true);
+}
 // Auto mode (extension, owner 2026-10-28): consent / privacy boxes ticked; without it they stay yours.
 const consent = [f("ca", "checkbox", "I have read and agree to the Privacy Notice"), f("cb", "checkbox", "I certify that the information provided is true and complete")];
 eq("consent boxes: yours by default", planFill(consent, me, { hasResume: false }).skipped.length, 2);

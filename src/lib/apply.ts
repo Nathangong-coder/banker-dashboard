@@ -967,3 +967,17 @@ export const learnKey = (label: string) =>
 
 /** Questions never learned or reused: sensitive / demographic / salary / consent ones stay with your rules or with you. */
 export const NEVER_LEARN = /gender|\bsex\b|race|ethnic|hispanic|latin|veteran|disab|orientation|transgender|pronoun|salary|compensation|signature|consent|certify|password|ssn|social security|date of birth|birth/i;
+
+/**
+ * Resume text as an AI may get it: without your email, phone and street address (the extension's privacy page says those
+ * are never sent). The rest (education, work, activities) is what open questions are answered from.
+ */
+export function withoutContact(text: string, me: Pick<ApplyProfile, "email" | "phone" | "address1" | "address2" | "zip">): string {
+  let out = text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, " ").replace(/(\+?1[\s.-]?)?(\(\d{3}\)|\b\d{3})[\s.\u2010-\u2015-]*\d{3}[\s.\u2010-\u2015-]*\d{4}\b/g, " ");
+  for (const v of [me.address1, me.address2, me.zip]) {
+    const t = v?.trim();
+    if (t && t.length >= 4) out = out.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"), "gi"), " ");
+  }
+  // A street line that isn't written the way My info has it.
+  return out.replace(/\b\d{1,5}\s+(?:[A-Z][\w.']*\s+){1,4}(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Ct|Court|Pl|Place)\b\.?/g, " ");
+}

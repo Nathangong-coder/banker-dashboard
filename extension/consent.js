@@ -17,7 +17,7 @@ export const withdrawConsent = () => chrome.storage.local.remove("consent");
 const LINES = [
   ["LinkedIn, when you click", "The profile, search or job page you're on (names, titles, companies, the text you can see) goes to your Coverage dashboard, to save it to your tracker."],
   ["Job applications, when you click Autofill or Fill selected", "The form's questions and the page's job text go to your dashboard. Your saved details, resume and answers come back and are typed in. You submit."],
-  ["Open questions", "If you added an AI key to Coverage, the question, the job text and your background are sent to that AI provider to draft an answer. Demographic, ID and salary questions never are."],
+  ["Open questions", "If you added an AI key to Coverage, the question, the job text, and your background and resume text (without your email, phone or street address) are sent to that AI provider to draft an answer. Demographic, ID and salary questions never are."],
   ["Saved logins, only if you turn them on", "Encrypted with your PIN in this browser. The encrypted copy is kept in your Coverage account so your other browsers have it."],
   // gmail-track:start
   ["Gmail open tracking, only if you turn it on", "Adds a tracking image to emails you send from Gmail, and sends their recipients, subject and time to your dashboard. The email's own text isn't sent."],

@@ -9,7 +9,7 @@ import { callApi } from "./api";
 import { textMe } from "./phone";
 import { aiReady, googleClientId, hasKey } from "./keys";
 import { gmailReadableQuietly, verificationLink } from "./gmail";
-import { FILL_LABELS, NEVER_FILL, NEVER_LEARN, chooseResume, gradFor, learnKey, platformOf, knownJobSite, type FillRun, addRace, planFill, readRace, sameJobSite, type ApplyState, type FillItem, type FillStatus, type FormField, type JobApplication } from "./apply";
+import { FILL_LABELS, NEVER_FILL, NEVER_LEARN, chooseResume, gradFor, learnKey, platformOf, knownJobSite, type FillRun, addRace, planFill, readRace, sameJobSite, type ApplyState, withoutContact, type FillItem, type FillStatus, type FormField, type JobApplication } from "./apply";
 import { jobKey, type FoundJob } from "./jobFinder";
 import { toast } from "@/components/ui";
 import { uid } from "./util";
@@ -165,7 +165,7 @@ async function resumeFile(job?: JobApplication, pageText = "") {
   const key = `${pick ?? ""}|${useStore.getState().resumeAddedAt ?? ""}|${r.name}|${r.data.byteLength}`;
   if (resumeCache?.key === key && Date.now() - resumeCache.at < 600_000) return resumeCache.file;
   // Its text is the AI's main source of facts for open questions (read here, in the browser; never stored).
-  const text = await documentText(r.name, r.data).catch(() => "");
+  const text = withoutContact(await documentText(r.name, r.data).catch(() => ""), me);
   const file = { name: r.name, type: r.type || "application/pdf", base64: base64(r.data), text: text.slice(0, 15000) };
   resumeCache = { key, at: Date.now(), file };
   return file;
