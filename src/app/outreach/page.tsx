@@ -9,6 +9,7 @@ import { Button, Card, Checkbox, Empty, Menu, Modal, toast } from "@/components/
 import { PersonLinks } from "@/components/PersonLinks";
 import { useStore } from "@/lib/store";
 import { type BoardOffice, type BoardRow } from "@/lib/outreachBoard";
+import { keepNetworking } from "@/lib/meetingActions";
 import { useOutreachBoard, type FilteredBank } from "@/components/useOutreachBoard";
 import { BankDeskPicker, SeveralOfficesWarning, desksText } from "@/components/BankDeskPicker";
 import type { BankView } from "@/components/useBankViews";
@@ -574,6 +575,7 @@ function BankPeople({ r, stage, busy, linkedinOn, onPickDesks, onFind, onEmails,
 const FILTER_GROUPS: { reason: FilteredBank["reason"]; title: string; why: (f: FilteredBank) => string }[] = [
   { reason: "referred", title: "Referred you this week", why: (f) => (f.referrer ? `${f.referrer.name} referred you ${dateShort(f.referrer.referral!.at)}` : "Referral this week") },
   { reason: "running", title: "In a process (first round or later)", why: (f) => PROCESS_LABEL[f.row.column ?? ""] ?? "In a process" },
+  { reason: "screen", title: "HR screener done (networking eased off)", why: (f) => (f.row.screenAt ? `HR screener ${dateShort(f.row.screenAt)}` : "HR screener") },
   { reason: "closed", title: "Closed", why: () => "Closed on the Process tracker" },
   { reason: "dismissed", title: "Dismissed by you", why: (f) => (f.at ? `Dismissed ${dateShort(f.at)}` : "Dismissed") },
 ];
@@ -593,7 +595,7 @@ function FilteredBanks({ filtered }: { filtered: FilteredBank[] }) {
         <span className="truncate text-[12px] text-muted">
           {FILTER_GROUPS.map((g) => [g, filtered.filter((f) => f.reason === g.reason).length] as const)
             .filter(([, k]) => k)
-            .map(([g, k]) => `${k} ${g.title.split(" (")[0].toLowerCase()}`)
+            .map(([g, k]) => `${k} ${g.title.split(" (")[0].toLowerCase().replace(/^hr\b/, "HR")}`)
             .join(" · ")}
         </span>
       </button>
@@ -617,6 +619,10 @@ function FilteredBanks({ filtered }: { filtered: FilteredBank[] }) {
                       <span className="ml-auto">
                         {f.reason === "dismissed" ? (
                           <button type="button" className="font-medium text-brass-ink hover:underline" onClick={() => restoreBank(f.row.key)}>
+                            Bring back
+                          </button>
+                        ) : f.reason === "screen" ? (
+                          <button type="button" className="font-medium text-brass-ink hover:underline" onClick={() => keepNetworking(f.row.key)}>
                             Bring back
                           </button>
                         ) : f.reason === "referred" ? (

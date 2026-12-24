@@ -109,6 +109,10 @@ export type CoverageSettings = {
   reminders?: Record<string, import("./thinkAbout").Reminder>;
   /** When each bank's Summer Analyst application opened (lib/applied.ts#OpenedAt). Bank key → date + where it came from. */
   opened?: Record<string, import("./applied").OpenedAt>;
+  /** What each meeting was: chat, interview, HR screener or neither, and your answers (lib/meetings.ts). Event id → record. */
+  meetings?: import("./meetings").Meetings;
+  /** Banks you put back on Outreach after an HR screener (key → when). */
+  screenOk?: Record<string, string>;
   /** A firm is / isn't a bank, set by you (else: a tier from your lists, or a known bank = bank; anything else = other). */
   firmKind?: Record<string, "bank" | "other">;
   /** Company record facts (the bank page's Edit, lib/firmProfile.ts): name, links, about text. Bank key → profile. */

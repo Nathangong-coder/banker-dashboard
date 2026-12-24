@@ -139,7 +139,11 @@ export default function PrivacyPage() {
         every hour to find info sessions (events titled like &ldquo;… Info Session&rdquo;) and text you before and after each one, and it lists
         your info sessions for the dashboard&apos;s Info sessions page and your phone&apos;s capture page. When you open the dashboard&apos;s Calendar
         page (or press Sync), it reads your events from three weeks back to six weeks ahead and sends them to your browser, which picks out
-        coffee chats and info sessions. Event details are used for those texts
+        coffee chats, interviews and info sessions. To tell those apart it uses who sent the invite and what the invite says, and the server reads
+        the emails between you and the people on that invite, from 60 days before to 4 days after it. That email text isn&apos;t stored. Your account keeps, per
+        meeting, its title, time and type, who it was with, and what the emails showed (who wrote first, a few words such as &ldquo;first round&rdquo;,
+        and whether you thanked them for a chat or an interview), plus your own answer when it asks you. The reminder texts use the type, so
+        the server keeps a list of meeting ids and types for the last 9 days and the next 45. Other event details are used for those texts
         and lists and not stored (only a marker that a reminder was sent, for 3 days).
       </p>
       <p>

@@ -5,7 +5,7 @@ import { accessToken, listEvents, plainText } from "@/lib/server/google";
 import { meetingLink } from "@/lib/infoSessions";
 
 const Body = z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) });
-const MAX_DAYS = 120;
+const MAX_DAYS = 180;
 
 /**
  * Your Google Calendar events between `from` and `to` for the dashboard's Calendar page (app/calendar), which picks
@@ -30,6 +30,9 @@ export async function POST(req: Request) {
       location: e.location,
       link: meetingLink(`${e.description} ${plainText(e.description)} ${e.location ?? ""}`),
       attendees: e.attendees.slice(0, 8),
+      // Who sent it and what it says, to tell an interview from a coffee chat (lib/meetingKind.ts).
+      organizer: e.organizer,
+      about: e.attendees.length <= 5 ? plainText(e.description).slice(0, 600) || undefined : undefined,
     }));
     return Response.json({ calendar: true, events });
   } catch (e) {

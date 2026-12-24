@@ -8,6 +8,8 @@ import { STAGES, WHERE_FIRMS } from "@/components/navData";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { type StageCard } from "@/lib/stageDashboard";
+import { ToVerify } from "@/components/ToVerify";
+import { chatRecords } from "@/lib/chatEvidence";
 import { useStageData } from "@/components/useStageData";
 import { useBankSteps } from "@/components/useBankSteps";
 import { useHomeBanks } from "@/components/HomeDashboard";
@@ -33,7 +35,7 @@ export default function TodayPage() {
     return {
       emailed: contacts.filter((c) => within(c.lastEmailedAt ?? c.sentAt)).length,
       replied: contacts.filter((c) => within(c.lastHeardAt ?? c.repliedAt)).length,
-      chats: contacts.reduce((n, c) => n + (c.chats ?? []).filter((h) => within(h.at)).length, 0),
+      chats: contacts.reduce((n, c) => n + chatRecords(c, now).filter((r) => (r.state === "confirmed" || r.state === "likely") && within(r.at)).length, 0),
     };
   }, [contacts, now]);
 
@@ -55,6 +57,8 @@ export default function TodayPage() {
           </Link>
         </div>
       )}
+
+      <ToVerify />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => (

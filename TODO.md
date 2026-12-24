@@ -9,8 +9,8 @@
    again". Owner wants smart re-approach for a firm that isn't answering: campaigns (3–4 people at a time), new
    angles, other teams, timing. Bank coverage should show the best team per bank, and at first all teams flagged as
    needing outreach.
-2. **Meeting detection:** done 2026-12-22 (`lib/meetingKind.ts`, `check:meetings`): 28 real chats of 1,214 events, none false, none lost. Left: look
-   at the calendar page's "Not counted as chats" list on the owner's account and turn any wrong one into a test case.
+2. **Meeting detection:** done 2026-12-24 (chat / interview / HR screener, from the title, who sent the invite and the emails around
+   it; "To verify" asks when unsure; `check:meetings`). Left: turn any wrong one you correct into a test case (made-up names).
 3. **Smart replies** (step 3): auto-draft replies to bankers. Not trusted yet; build with review, never auto-send.
 4. **Interview prep / post-chat subtab** (step 7): decide whether post-coffee-chat needs its own page.
 5. **Tech recruiting** (after the sectors work): needs its own flow, integrated with the leading models through MCP

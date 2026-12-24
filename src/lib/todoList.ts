@@ -1,6 +1,7 @@
 import { dayLabel, followUpKey, nextAction } from "./followups";
 import { reminderRows, todoFor, warmAlertsVersion, type Reminder } from "./thinkAbout";
 import { chatsToCheck } from "./chatEvidence";
+import { thankBy, unnamedThanks, verifyRows, type Meetings } from "./meetings";
 import { referralRows } from "./referralRows";
 import type { BankMeta, Contact, Settings } from "./types";
 import { canonBank } from "./banks";
@@ -29,6 +30,10 @@ export interface TodoItem {
   /** For reminders / chats to confirm: what the row's buttons act on. */
   reminderId?: string;
   chatDay?: string;
+  /** A meeting to verify, or an interview whose interviewer isn't in your tracker (coverage.meetings id). */
+  meetingId?: string;
+  /** A thank-you for an interview: due at that time, not just that day. */
+  timed?: true;
   /** A follow-up not due yet (day 5–6: draft ahead). */
   soon?: boolean;
   /** Reminders: where it came from ("You added it", "Maya Okafor's email 12/15") and the sentence it was read from. */
@@ -50,7 +55,8 @@ function personItems(c: Contact, bank: BankMeta | undefined, fu: Settings["follo
   if (known && known.minute === minute && known.fu === fu && known.bank === bank && known.alerts === warmAlertsVersion()) return known.items;
   const out: TodoItem[] = [];
   const t = todoFor(c, now);
-  if (t && !t.hidden && Date.parse(t.due) <= now) out.push({ key: `w:${c.id}:${t.key}`, kind: t.kind, c, title: `${LABEL[t.kind]} ${c.name}`, why: t.why, due: t.due, dismissKey: t.key });
+  // An interview's thank-you shows as soon as the interview has started, with the time it's due by.
+  if (t && !t.hidden && Date.parse(t.interview ? t.at : t.due) <= now) out.push({ key: `w:${c.id}:${t.key}`, kind: t.kind, c, title: `${LABEL[t.kind]} ${c.name}`, why: t.why, due: t.due, dismissKey: t.key, timed: t.interview });
   const a = nextAction(c, fu, bank, new Date(now));
   if (a.kind === "follow_up" && a.due && !a.unknownDate && (a.isDue || a.stage)) {
     const k = followUpKey(c, new Date(now));
@@ -63,10 +69,16 @@ function personItems(c: Contact, bank: BankMeta | undefined, fu: Settings["follo
   return out;
 }
 
-export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now(), taste?: Taste | null): TodoItem[] {
+export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now(), taste?: Taste | null, meetings?: Meetings): TodoItem[] {
   const week = now + 7 * 86_400_000;
   const out: TodoItem[] = contacts.flatMap((c) => personItems(c, banks[`${c.bank}|${c.region}`], fu, now));
   const byId = new Map(contacts.map((c) => [c.id, c]));
+  if (meetings) {
+    // One question per meeting (lib/meetings.ts#verifyRows covers the per-person ones above too).
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].kind === "chat") out.splice(i, 1);
+    for (const r of verifyRows(meetings, contacts, now)) out.push({ key: `v:${r.key}`, kind: "chat", c: byId.get(r.contactIds[0]), title: `${r.who}: ${r.question.toLowerCase()}`, why: r.why, due: Date.parse(r.at) > now ? new Date(now).toISOString() : r.at, meetingId: r.id });
+    for (const r of unnamedThanks(meetings, contacts, now)) out.push({ key: `iv:${r.id}`, kind: "thank", title: `Thank your interviewer at ${r.firm}`, why: `Interview${r.round ? ` (${r.round.toLowerCase()})` : ""}: nobody you track is on the invite`, due: thankBy(r), meetingId: r.id, timed: true });
+  }
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   for (const r of reminderRows(contacts, reminders)) {
     if (r.done || r.due > day(week)) continue;

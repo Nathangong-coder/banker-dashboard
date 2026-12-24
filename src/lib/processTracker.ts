@@ -6,6 +6,7 @@ import { jobsForCycle } from "./programs";
 import { STARTER_TARGETS } from "./banks";
 import { BANK_DOMAINS } from "./util";
 import { wasEmailed } from "./bankWork";
+import { interviewStep, type Meetings } from "./meetings";
 
 /**
  * Process tracker (owner, 2026-11-21): every bank you're working on, dragged between columns that follow a recruiting
@@ -13,7 +14,8 @@ import { wasEmailed } from "./bankWork";
  *
  * Where a bank sits: the column you dragged it to (`coverage.processAt`), else a guess from what's known: an
  * interview on Applications → First round, an offer → Offer, rejected / withdrawn → Closed, an application in →
- * Applied, anyone emailed → Networking, else Watching.
+ * Applied, anyone emailed → Networking, else Watching. An interview on your calendar counts like one on Applications
+ * (lib/meetings.ts, owner 2026-12-24); a superday there puts the bank at Superday.
  */
 export interface ProcessColumn {
   id: string;
@@ -42,14 +44,17 @@ export interface Cycle {
 }
 
 /** The column a bank goes in when you haven't dragged it anywhere (only this cycle's programs count). */
-export function guessColumn(row: Pick<CoverageRow, "key" | "applied" | "allContacts">, jobs: AppJob[], cyc?: Cycle): string {
+export function guessColumn(row: Pick<CoverageRow, "key" | "applied" | "allContacts">, jobs: AppJob[], cyc?: Cycle, meetings?: Meetings): string {
   const at = jobs.filter((j) => canonBank(j.company) === row.key);
   const mine = cyc ? jobsForCycle(at, cyc.cycle, cyc.target) : at;
   if (mine.some((j) => j.status === "offer")) return "offer";
-  if (mine.some((j) => j.status === "interview")) return "first";
+  const ended = mine.length > 0 && mine.every((j) => j.status === "rejected" || j.status === "withdrawn");
+  const met = ended ? undefined : interviewStep(meetings, row.key, cyc);
+  if (met === "superday") return "superday";
+  if (met || mine.some((j) => j.status === "interview")) return "first";
   const app = appState(row, jobs, cyc);
   if (app === "applied") return "applied";
-  if (mine.length && mine.every((j) => j.status === "rejected" || j.status === "withdrawn")) return "closed";
+  if (ended) return "closed";
   // Networking is for your target summer's board (other cycles go by their programs).
   if ((!cyc || cyc.cycle === cyc.target) && row.allContacts.some((c: Contact) => wasEmailed(c) || !!c.chats?.length)) return "networking";
   return "watching";
@@ -61,14 +66,14 @@ export const placeKey = (key: string, cyc?: Cycle) => (!cyc || cyc.cycle === cyc
 /** Where a bank is: dragged (if that column still exists), else the guess. */
 export function columnFor(
   row: Pick<CoverageRow, "key" | "applied" | "allContacts">,
-  coverage: Pick<CoverageSettings, "processAt" | "processColumns">,
+  coverage: Pick<CoverageSettings, "processAt" | "processColumns" | "meetings">,
   jobs: AppJob[],
   cyc?: Cycle,
 ): { id: string; set: boolean } {
   const cols = columnsOf(coverage);
   const set = coverage.processAt?.[placeKey(row.key, cyc)];
   if (set && cols.some((c) => c.id === set)) return { id: set, set: true };
-  const guess = guessColumn(row, jobs, cyc);
+  const guess = guessColumn(row, jobs, cyc, coverage.meetings);
   return { id: cols.some((c) => c.id === guess) ? guess : cols[0].id, set: false };
 }
 

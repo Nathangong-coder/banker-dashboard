@@ -5,15 +5,18 @@ import { ArrowRight, Bell, Check, CircleCheck, ListTodo, Mail, Undo2, X } from "
 import Link from "@/components/Link";
 import { ObjectHeader, QueueGroup } from "@/components/crm";
 import { ChecklistTodo } from "@/components/Checklists";
-import { Button, Card, toast } from "@/components/ui";
+import { Button, Card } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { gmailThreadUrl } from "@/lib/gmailLinks";
 import { reminderRows } from "@/lib/thinkAbout";
 import { todoGroup, todoItems, type TodoItem, type TodoItemKind } from "@/lib/todoList";
 import { queueCounts, splitQueues } from "@/lib/queues";
+import { NO_MEETINGS } from "@/lib/meetings";
 import { useTaste } from "@/lib/tasteActions";
-import { chatVerdict, dismissNudge, reminderDone } from "@/lib/nudgeActions";
+import { dismissNudge, reminderDone } from "@/lib/nudgeActions";
+import { ToVerify } from "@/components/ToVerify";
+import { markThanked } from "@/lib/meetingActions";
 import { AddReminder } from "@/components/AddReminder";
 
 
@@ -50,16 +53,24 @@ function dueText(iso: string, now: number) {
   return { text: new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric" }), tone: "text-muted" };
 }
 
+/** An interview's thank-you: due at a time, not a day. */
+function timedText(iso: string, now: number) {
+  const time = new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (todoGroup(iso, now) !== "today") return dueText(iso, now);
+  return Date.parse(iso) < now ? { text: `Late: ${time}`, tone: "text-red" } : { text: `By ${time}`, tone: "text-red" };
+}
+
 export default function OwedPage() {
   const contacts = useStore((s) => s.contacts);
   const banks = useStore((s) => s.banks);
   const fu = useStore((s) => s.settings.followUp);
   const reminders = useStore((s) => s.coverage.reminders);
+  const meetings = useStore((s) => s.coverage.meetings) ?? NO_MEETINGS;
   const setupDone = useStore((s) => !!s.settings.onboarding?.doneAt);
   const outreachRules = useStore((s) => s.settings.outreach);
   const [now] = useState(() => Date.now());
   const taste = useTaste();
-  const items = useMemo(() => todoItems(contacts, banks, fu, reminders, now, taste), [contacts, banks, fu, reminders, now, taste]);
+  const items = useMemo(() => todoItems(contacts, banks, fu, reminders, now, taste, meetings), [contacts, banks, fu, reminders, now, taste, meetings]);
   const queues = useMemo(() => splitQueues(items, contacts, now), [items, contacts, now]);
   // The other queues' numbers, the same ones their bar links show (lib/queues.ts#queueCounts).
   const counts = useMemo(() => queueCounts(items, contacts, now, { outreach: outreachRules }), [items, contacts, now, outreachRules]);
@@ -82,6 +93,8 @@ export default function OwedPage() {
   const groups = useMemo(() => {
     const g = { overdue: [] as TodoItem[], today: [] as TodoItem[], week: [] as TodoItem[] };
     for (const i of queues.today) {
+      // Meetings to verify have their own list on top.
+      if (i.kind === "chat") continue;
       const k = todoGroup(i.due, now);
       (k === "overdue" ? g.overdue : k === "today" ? g.today : g.week).push(i);
     }
@@ -97,7 +110,7 @@ export default function OwedPage() {
   ].filter((o) => o.n > 0);
 
   const row = (i: TodoItem) => {
-    const d = dueText(i.due, now);
+    const d = i.timed ? timedText(i.due, now) : dueText(i.due, now);
     const name = i.c?.name;
     const rem = i.reminderId ? reminderRows(contacts, reminders).find((r) => r.id === i.reminderId) : undefined;
     const thread = i.c ? (i.c.mail?.messages?.at(-1)?.threadId ?? i.c.threadId) : undefined;
@@ -129,22 +142,17 @@ export default function OwedPage() {
           )}
         </span>
         <span className="flex items-center gap-1">
-          {i.kind === "chat" && i.c && i.chatDay && (
-            <>
-              <Button size="sm" variant="secondary" onClick={() => (chatVerdict(i.c!, i.chatDay!, "yes"), toast.ok(`Counted the chat with ${i.c!.name}.`))}>
-                It happened
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => (chatVerdict(i.c!, i.chatDay!, "no"), toast.ok("Won't count that one."))}>
-                No
-              </Button>
-            </>
+          {i.meetingId && (
+            <Button size="sm" variant="secondary" icon={<Check className="size-3.5" />} onClick={() => take("Marked as thanked.", () => markThanked(i.meetingId!))}>
+              Thanked
+            </Button>
           )}
           {rem && (
             <Button size="sm" variant="secondary" icon={<Check className="size-3.5" />} onClick={() => take(`"${rem.note}" done.`, () => reminderDone(rem))}>
               Done
             </Button>
           )}
-          {thread && i.kind !== "reminder" && i.kind !== "chat" && (
+          {thread && i.kind !== "reminder" && (
             <a href={gmailThreadUrl(thread)} target="_blank" rel="noreferrer" title="Open the thread in Gmail" aria-label={`Open the thread with ${name} in Gmail`} className="grid size-7 place-items-center rounded text-muted hover:bg-hover hover:text-brass-ink">
               <Mail className="size-3.5" />
             </a>
@@ -165,7 +173,7 @@ export default function OwedPage() {
     );
   };
 
-  const total = queues.today.length;
+  const total = groups.overdue.length + groups.today.length + groups.week.length;
   const next = others[0];
 
   return (
@@ -209,6 +217,8 @@ export default function OwedPage() {
           </button>
         </div>
       )}
+
+      <ToVerify />
 
       {!contacts.length ? (
         <GetSetUp setupDone={setupDone} />

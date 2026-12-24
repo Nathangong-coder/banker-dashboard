@@ -60,6 +60,8 @@ export interface Account {
   jobRun?: { lastAt?: string; everyDays: number };
   /** People today's calendar events are matched against (name + email only). */
   people?: CalPerson[];
+  /** Calendar events the dashboard (or you) already sorted: event id → what it was (lib/meetings.ts). */
+  meetings?: { id: string; kind: "chat" | "interview" | "screen" | "no" }[];
   /** People whose Gmail the server watches (pushed by the dashboard): names + addresses only. */
   track?: TrackedPerson[];
   /**

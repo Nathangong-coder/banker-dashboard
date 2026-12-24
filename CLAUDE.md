@@ -2637,3 +2637,26 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   = 1 store read. `bookKey` moved to `banks.ts`. `gmailTrack.ts#plainText` now drops CSS and decodes entities (Workday mail is HTML-only).
 - To-do reminders, the Process board and the job itself are still made by the dashboard the next time it opens.
 - Tested 2026-12-22 with a scratch harness (fake store + Gmail). **Not run:** a deployed tick, a real text, the browser's claim call while signed in.
+
+## What type of meeting: chat, interview or HR screener (owner, 2026-12-24; `check:meetings`)
+
+- **Why:** a first round was counted as a chat (its thank-you was due within 2 hours), and one titled exactly like a coffee chat was an
+  interview that only the emails gave away. The type is per MEETING, never per person (the same banker had two chats, then interviewed the owner).
+- **Reading it** (`meetingKind.ts#weigh`, rules only): your answer > group / personal / practice rules > signs added up. Interview: title, invite text or their
+  email says it, you thanked them "for the interview", a hiring system sent it, they wrote first about a role, HR. Chat: you sent the invite, your own
+  cold email started the thread, coffee in the title, "thanks for the chat". Mixed, or "interview" / HR with no round named = `sure: false` = asked, and until
+  answered it isn't counted and moves nothing. Emails: `api/server/meetings` (needs Gmail read; 60 days before to 4 after; returns only
+  `meetingWords.ts#readMeetingMail`'s reading), once per meeting and once more after it.
+- **Records** = `coverage.meetings` (`cm:` docs; `lib/meetings.ts`: `recordMeetings`, `meetingPatches`, `verifyRows`), times in UTC (Google's have an offset;
+  compared as text with email dates). `lib/meetingActions.ts#applyMeetings` / `answerMeeting` are the ONLY ways to put one into effect (undo included).
+- **Interview:** `contact.interviews`, off the chat count (with its thank-you email), bank to First round / Superday on its summer's board (moves an
+  earlier step you'd set, back if you say it wasn't one), thank-you due 2 h after it ends (`THANK_WITHIN`; to-do + a text from the tick), then no nudges, cold
+  follow-ups or move-on for them. No interviewer on the invite: people at that firm you thanked within 36 h, else "thank whoever interviewed you".
+  HR who only set up a round (`scheduler`) isn't owed one.
+- **HR screener:** not a chat; does NOT set First round (that would read as "applied" and drop the reminders to apply). The bank leaves Outreach
+  (Filtered banks → HR screener; "Bring back" / "Keep networking" = `coverage.screenOk`).
+- **To verify** (`components/ToVerify.tsx`): Pipeline, What you owe, Calendar, Corrections → Chats, a bank's page; one line on Home. Yes / No, No asks what
+  it was, says what it changed, Undo. "Already sorted" and every listed meeting have a type menu (`MeetingTypeMenu`).
+- The server's texts use the same rules plus the synced types (`account.meetings`, 9 days back to 45 ahead).
+- Tested 2026-12-24: 62 made-up events; the owner's own calendar run locally (not in the repo); the 127.0.0.1 demo at 1400 / 390 px. **Not run:** the
+  email-reading route and the 2-hour text on a deployed server.

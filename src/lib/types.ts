@@ -128,7 +128,19 @@ export interface Contact {
    * "calendar" = a past event with them as a guest (`ref` = event id), "thanks" = a thank-you email you sent them
    * after they'd replied (`ref` = Gmail message id). lib/chatEvidence.ts counts them with logged chats by day.
    */
-  chatEvidence?: { at: string; source: "calendar" | "thanks"; ref: string }[];
+  chatEvidence?: {
+    at: string;
+    source: "calendar" | "thanks";
+    ref: string;
+    /** Calendar: Coverage isn't sure it was a chat (To verify asks); not counted until you answer. */
+    ask?: true;
+    /** Calendar: you said it was a coffee chat. */
+    ok?: true;
+    /** Thank-you: it thanks them for an interview, so it isn't a chat. */
+    about?: "interview";
+  }[];
+  /** Interviews and HR screeners with them (lib/meetings.ts#interviewLinks): never counted as chats; thank-you within 2 hours. */
+  interviews?: import("./meetings").InterviewLink[];
   /** The next follow-up, waiting as a Gmail draft (made from Follow-ups). Stale once `followUps` reaches `step`. */
   followUpDraft?: { gmailDraftId: string; messageId: string; step: number; createdAt: string; /** What went into Gmail (Outreach home check: word for word your template?). */ body?: string; subject?: string };
   /**

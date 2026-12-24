@@ -7,7 +7,9 @@
 import type { Contact, Status } from "./types";
 import { couldBeWith } from "./calendarMatch";
 import { withEvidence } from "./chatEvidence";
-import { chatLike, meetingReader, type MeetingKind } from "./meetingKind";
+import { chatLike, meetingReader, type MeetingAnswer, type MeetingKind } from "./meetingKind";
+import type { MeetingMail } from "./meetingWords";
+import { isRecruiter } from "./recruiters";
 
 export interface CalendarEvent {
   id: string;
@@ -19,6 +21,10 @@ export interface CalendarEvent {
   link?: string;
   /** Other people's emails (not yours), at most 8: a full list means a group event. */
   attendees: string[];
+  /** Who sent the invite (`self` = you). */
+  organizer?: { email?: string; self?: boolean };
+  /** The description as plain text (≤ 600 characters), read for "Interview", never stored. */
+  about?: string;
 }
 
 export interface CalendarChat extends CalendarEvent {
@@ -34,32 +40,39 @@ export interface CalendarChat extends CalendarEvent {
   why?: string;
   /** The bank, when nobody you track is on it. */
   firm?: string;
+  /** False = a best guess (To verify asks you). */
+  sure?: boolean;
+  signs?: string[];
+  round?: string;
+  summer?: number;
 }
 
 /**
- * Your events sorted into coffee chats, interviews with a firm, and the ones left out that could be taken for a chat
- * (with the reason). An invite you sent from the dashboard (`contact.call`) is a chat with that person unless its guest
- * list says otherwise; everything else goes by lib/meetingKind.ts.
+ * Your events sorted into coffee chats, interviews with a firm (HR screeners too: `kind`), and the ones left out that
+ * could be taken for a chat (with the reason). An invite you sent from the dashboard (`contact.call`) is a chat with that
+ * person unless its guest list says otherwise; everything else goes by lib/meetingKind.ts. `known`: what the emails around
+ * each event say, and what you said it was (lib/meetings.ts keeps both).
  */
-export function meetingsIn(events: CalendarEvent[], contacts: Contact[], myFirstName?: string) {
+export function meetingsIn(events: CalendarEvent[], contacts: Contact[], myFirstName?: string, known: { mails?: Record<string, MeetingMail | undefined>; answers?: Record<string, MeetingAnswer | undefined> } = {}) {
   const byEvent = new Map(contacts.filter((c) => c.call?.eventId).map((c) => [c.call!.eventId, c]));
-  const people = contacts.map((c) => ({ contactId: c.id, name: c.name, email: c.email || undefined, aliases: c.aliases, bank: c.bank, engaged: engaged(c), notEvents: c.notEvents }));
+  const people = contacts.map((c) => ({ contactId: c.id, name: c.name, email: c.email || undefined, aliases: c.aliases, bank: c.bank, engaged: engaged(c), notEvents: c.notEvents, recruiter: isRecruiter(c) }));
   const read = meetingReader({ people, myFirstName });
   const chats: CalendarChat[] = [];
   const interviews: CalendarChat[] = [];
   const leftOut: CalendarChat[] = [];
   for (const e of events) {
+    const answer = known.answers?.[e.id];
     const own = byEvent.get(e.id);
-    if (own?.call?.invited && !e.allDay && couldBeWith(e, own) && !own.notEvents?.includes(e.id)) {
+    if (!answer && own?.call?.invited && !e.allDay && couldBeWith(e, own) && !own.notEvents?.includes(e.id)) {
       chats.push({ ...e, contactId: own.id });
       continue;
     }
-    const m = read(e);
+    const m = read({ ...e, mail: known.mails?.[e.id], answer });
     const ids = m.people.map((p) => p.contactId);
-    const item: CalendarChat = { ...e, contactId: ids[0], contactIds: ids.length ? ids : undefined, kind: m.kind, why: m.why, firm: m.firm };
+    const item: CalendarChat = { ...e, contactId: ids[0], contactIds: ids.length ? ids : undefined, kind: m.kind, why: m.why, firm: m.firm, sure: m.sure, signs: m.signs, round: m.round, summer: m.summer };
     if (m.kind === "chat") chats.push(item);
-    else if (m.kind === "interview" && m.thank) interviews.push(item);
-    else if (!e.allDay && m.kind !== "info" && chatLike(e.title)) leftOut.push(item);
+    else if ((m.kind === "interview" || m.kind === "screen") && m.thank) interviews.push(item);
+    else if (answer || known.mails?.[e.id] || (!e.allDay && m.kind !== "info" && chatLike(e.title))) leftOut.push(item);
   }
   return { chats, interviews, leftOut };
 }
@@ -96,7 +109,7 @@ export function callPatches(chats: CalendarChat[], contacts: Contact[], now = Da
       if (evidence) out.push({ id, patch });
       continue;
     }
-    if (c.call?.eventId !== e.id || c.call.at !== e.start)
+    if (c.call?.eventId !== e.id || Date.parse(c.call.at) !== Date.parse(e.start))
       patch.call = { at: e.start, eventId: e.id, link: e.link ?? (c.call?.eventId === e.id ? c.call.link : ""), invited: c.call?.eventId === e.id ? c.call.invited : false };
     if (BEFORE_CALL.includes(c.status)) patch.status = "call_scheduled";
     if (Object.keys(patch).length) out.push({ id, patch });

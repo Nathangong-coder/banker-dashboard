@@ -37,6 +37,7 @@ export async function POST(req: Request) {
       tz: b.tz,
       ...(b.digests ? { digests: Object.fromEntries(Object.entries(b.digests).slice(0, 31)), planAt: new Date().toISOString() } : {}),
       ...(b.people ? { people: b.people } : {}),
+      ...(b.meetings ? { meetings: b.meetings } : {}),
       ...(b.track ? { track: b.track } : {}),
       ...(b.handoff ? { handoff: b.handoff, handoffAt: new Date().toISOString() } : {}),
       ...(b.tracking ? { tracking: b.tracking } : {}),

@@ -11,6 +11,7 @@ import { LABELS } from "@/lib/digestFormat";
 import type { Contact } from "@/lib/types";
 import { relDays } from "@/lib/util";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui";
+import { ToVerifyLink } from "@/components/ToVerify";
 import { WorkbookEmpty } from "@/components/WorkbookControls";
 import { STARTED_KEY } from "@/components/landing/StartLink";
 import { ConfirmTopBanks, GetStarted, RecruitingCycles } from "@/components/RecruitingHome";
@@ -146,6 +147,7 @@ export default function Overview() {
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         <ConfirmTopBanks />
+        <ToVerifyLink />
         <StatCards banks={homeBanks} weeks={weeks} stages={stages} />
         <ProcessStrip banks={homeBanks} />
         <PieCards banks={homeBanks} stages={stages} />

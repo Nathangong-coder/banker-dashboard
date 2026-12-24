@@ -145,6 +145,8 @@ export const SyncBody = z.object({
     })
     .nullable()
     .optional(),
+  /** What each meeting around now was (lib/meetings.ts: read from the emails too, or your answer), so the texts agree. */
+  meetings: z.array(z.object({ id: z.string().min(1).max(300), kind: z.enum(["chat", "interview", "screen", "no"]) })).max(200).optional(),
   /** Reply texts the dashboard has read (dropped from the server). */
   trackAck: z.array(z.object({ contactId: z.string().max(200), ids: z.array(z.string().max(100)).max(50) })).max(400).default([]),
   /** Every send the dashboard wants queued. Queued sends missing from this list are cancelled. */
