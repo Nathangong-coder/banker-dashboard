@@ -8,6 +8,8 @@ import { meetingsIn, linkedinFor, needsLog, type CalendarChat } from "@/lib/cale
 import { cn } from "@/lib/util";
 import type { Contact, InfoSession } from "@/lib/types";
 import { Badge, Button, Card, Empty, Kpi, PageHeader, Segmented, toast } from "@/components/ui";
+import { MeetingTypeMenu, ToVerify } from "@/components/ToVerify";
+import { NO_MEETINGS, knownOf } from "@/lib/meetings";
 import { serverOn } from "@/components/InfoSessionActions";
 import { BACK, AHEAD, syncCalendar, useCal } from "@/components/CalendarActions";
 
@@ -38,6 +40,7 @@ export default function CalendarPage() {
   const settings = useStore((s) => s.settings);
   const contacts = useStore((s) => s.contacts);
   const sessions = useStore((s) => s.infoSessions);
+  const recs = useStore((s) => s.coverage.meetings) ?? NO_MEETINGS;
   const { events, syncedAt, calendar } = useCal();
   const connected = serverOn({ settings });
   const [busy, setBusy] = useState(false);
@@ -67,7 +70,7 @@ export default function CalendarPage() {
   }, [connected, syncedAt, sync]);
 
   const byId = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
-  const meetings = useMemo(() => meetingsIn(events, contacts, settings.profile.name.trim().split(/\s+/)[0]), [events, contacts, settings.profile.name]);
+  const meetings = useMemo(() => meetingsIn(events, contacts, settings.profile.name.trim().split(/\s+/)[0], knownOf(recs)), [events, contacts, settings.profile.name, recs]);
   const items = useMemo<Item[]>(() => {
     const item = (kind: "chat" | "interview") => (chat: CalendarChat): Item => ({ kind, at: chat.start, end: chat.end, chat, c: chat.contactId ? byId.get(chat.contactId) : undefined });
     const chats = [...meetings.chats.map(item("chat")), ...meetings.interviews.map(item("interview"))];
@@ -130,6 +133,8 @@ export default function CalendarPage() {
         <Kpi label="To log" value={stats.toLog} sub={stats.toLog ? "chats without notes yet" : "all caught up"} tone={stats.toLog ? "bad" : "good"} />
       </div>
 
+      <ToVerify />
+
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
           <Segmented
@@ -181,7 +186,7 @@ export default function CalendarPage() {
 function LeftOut({ list }: { list: CalendarChat[] }) {
   const [open, setOpen] = useState(false);
   // A weekly meeting is one line.
-  const rows = [...new Map([...list].reverse().map((e) => [e.title.trim().toLowerCase(), e])).values()];
+  const rows = [...new Map([...list].filter((e) => e.kind !== "info").reverse().map((e) => [e.title.trim().toLowerCase(), e])).values()];
   if (!rows.length) return null;
   return (
     <Card className="overflow-hidden">
@@ -197,6 +202,7 @@ function LeftOut({ list }: { list: CalendarChat[] }) {
               <span className="num w-[72px] shrink-0 text-[12px] text-muted">{new Date(e.start).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
               <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{e.title || "Untitled"}</span>
               <span className="w-full pl-[84px] text-[12px] text-muted sm:w-auto sm:pl-0">{e.why}</span>
+              <MeetingTypeMenu target={{ id: e.id, contactIds: e.contactIds ?? [], at: e.start, end: e.end, firm: e.firm, title: e.title }} kind="no" />
             </li>
           ))}
         </ul>
@@ -211,6 +217,7 @@ const actionCls = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12.
 function ChatRow({ item, now }: { item: Exclude<Item, { kind: "session" }>; now: number }) {
   const { chat, c } = item;
   const interview = item.kind === "interview";
+  const type = interview ? (chat.kind === "screen" ? "screen" : "interview") : "chat";
   const done = Date.parse(chat.end) <= now;
   const log = !interview && needsLog(chat, c, now);
   return (
@@ -221,9 +228,10 @@ function ChatRow({ item, now }: { item: Exclude<Item, { kind: "session" }>; now:
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13.5px] font-medium text-ink">{c && !interview ? c.name : chat.title.trim() || "Untitled"}</div>
-        <div className="truncate text-[12px] text-muted">{interview ? ["Interview", c?.bank ?? chat.firm, c?.name].filter(Boolean).join(" · ") : c ? [c.position, c.bank, chat.title].filter(Boolean).join(" · ") : [chat.firm, "Not in your tracker"].filter(Boolean).join(" · ")}</div>
+        <div className="truncate text-[12px] text-muted">{interview ? [chat.kind === "screen" ? "HR screener" : (chat.round ?? "Interview"), c?.bank ?? chat.firm, c?.name].filter(Boolean).join(" · ") : c ? [c.position, c.bank, chat.title].filter(Boolean).join(" · ") : [chat.firm, "Not in your tracker"].filter(Boolean).join(" · ")}</div>
       </div>
       <span className="flex shrink-0 items-center gap-1">
+        <MeetingTypeMenu target={{ id: chat.id, contactIds: chat.contactIds ?? (chat.contactId ? [chat.contactId] : []), at: chat.start, end: chat.end, firm: chat.firm ?? c?.bank, title: chat.title }} kind={type} round={chat.round} unsure={chat.sure === false} />
         {log && <Badge tone="amber">Log it</Badge>}
         {!done && chat.link && (
           <a href={chat.link} target="_blank" rel="noreferrer" className={actionCls} title="Join link">

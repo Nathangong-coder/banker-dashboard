@@ -32,8 +32,3 @@ export function reminderDone(r: ReminderRow): () => void {
       return { ...cov, reminders: m };
     });
 }
-
-/** Your yes / no on a chat only one source supports (same as Warm follow-ups' "Chats to confirm"). */
-export function chatVerdict(c: Contact, day: string, v: "yes" | "no") {
-  useStore.getState().updateContact(c.id, { chatVerdicts: { ...(c.chatVerdicts ?? {}), [day]: v } }, { at: new Date().toISOString(), type: "note", note: v === "yes" ? `You confirmed a chat on ${day}` : `You said there was no chat on ${day}` });
-}

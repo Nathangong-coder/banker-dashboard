@@ -214,6 +214,8 @@ export interface ListedEvent {
   allDay: boolean;
   /** Other guests' emails (lowercase). */
   attendees: string[];
+  /** Who sent the invite; `self` = you. */
+  organizer?: { email?: string; self?: boolean };
   status: string;
 }
 
@@ -232,6 +234,7 @@ export async function listEvents(access: string, timeMin: string, timeMax: strin
     start?: When;
     end?: When;
     attendees?: { email?: string; self?: boolean; responseStatus?: string }[];
+    organizer?: { email?: string; self?: boolean };
   };
   const out: ListedEvent[] = [];
   let pageToken: string | undefined;
@@ -242,7 +245,7 @@ export async function listEvents(access: string, timeMin: string, timeMax: strin
       singleEvents: "true",
       orderBy: "startTime",
       maxResults: "2500",
-      fields: "nextPageToken,items(id,status,summary,description,location,start,end,attendees(email,self,responseStatus))",
+      fields: "nextPageToken,items(id,status,summary,description,location,start,end,attendees(email,self,responseStatus),organizer(email,self))",
       ...(pageToken ? { pageToken } : {}),
     });
     const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${access}` } });
@@ -274,6 +277,7 @@ export async function listEvents(access: string, timeMin: string, timeMax: strin
         allDay: !e.start?.dateTime,
         // A guest who declined (a rescheduled chat) isn't meeting you.
       attendees: (e.attendees ?? []).filter((a) => !a.self && a.email && a.responseStatus !== "declined").map((a) => a.email!.toLowerCase()),
+        organizer: e.organizer?.email || e.organizer?.self ? { email: e.organizer.email?.toLowerCase(), self: e.organizer.self || undefined } : undefined,
         status: e.status ?? "confirmed",
       });
     }
@@ -299,7 +303,10 @@ export function plainText(html: string) {
 
 /** Info-session events (`isInfoSessionTitle`) between two instants, as the dashboard and the phone page get them. */
 export async function infoSessionsBetween(a: Account, from: string, to: string): Promise<CalendarSession[]> {
-  const events = await listEvents(await accessToken(a), from, to);
+  return infoSessionsOf(await listEvents(await accessToken(a), from, to));
+}
+
+export function infoSessionsOf(events: ListedEvent[]): CalendarSession[] {
   return events
     .filter((e) => isInfoSessionTitle(e.summary))
     .map((e) => {

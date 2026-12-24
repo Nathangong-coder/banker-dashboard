@@ -334,6 +334,8 @@ export function syncServer(): Promise<ServerStatus | null> {
       textLayout: st.settings.textLayout ?? null,
       // People you're talking to, so the server can match today's Google Calendar events to them for thank-you reminders.
       people: textOn ? calendarPeople(st.contacts) : [],
+      // What each meeting around now was, as sorted here (with your answers): the texts never call an interview a chat.
+      meetings: meetingsNear(st.coverage.meetings),
       // Everyone the server should watch in Gmail for replies, thank-yous and intros (used only with read access).
       track: trackList(st.contacts),
       jobRun: jobRunOf(st.apply),
@@ -408,7 +410,7 @@ function jobRunOf(apply: ApplyState) {
  * Engaged people first (replied / met / call), and only they can match by first name alone. It used to be only
  * the engaged ones (30 on the owner's data), so a chat booked with anyone else never showed up in the text.
  */
-const engagedWith = (c: Contact) => !!(c.call || c.repliedAt || c.metAt?.length || c.chats?.length || c.referral || ["replied", "call_scheduled", "done"].includes(c.status));
+const engagedWith = (c: Contact) => !!(c.call || c.interviews?.length || c.repliedAt || c.metAt?.length || c.chats?.length || c.referral || ["replied", "call_scheduled", "done"].includes(c.status));
 function calendarPeople(contacts: Contact[]) {
   return contacts
     .filter((c) => c.status !== "ignored" || engagedWith(c))
@@ -425,6 +427,15 @@ function calendarPeople(contacts: Contact[]) {
       linkedin: /linkedin\.com\/in\//i.test(c.linkedin) ? c.linkedin.slice(0, 300) : undefined,
       loggedAt: c.chats?.reduce<string | undefined>((m, x) => (!m || x.at > m ? x.at : m), undefined),
     }));
+}
+
+/** The last 9 days and the next 45 (the calendar reads go no further), newest first. Unsure ones go as the best guess. */
+function meetingsNear(recs: import("./meetings").Meetings | undefined, now = Date.now()) {
+  return Object.values(recs ?? {})
+    .filter((r) => !r.id.startsWith("c:") && Date.parse(r.at) > now - 9 * 86_400_000 && Date.parse(r.at) < now + 45 * 86_400_000 && (r.kind !== "no" || r.by === "you"))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 200)
+    .map((r) => ({ id: r.id, kind: r.kind }));
 }
 
 /** The Gmail draft the server would send next for this person, and which email it is (0 = first, n = follow-up #n). */

@@ -72,7 +72,7 @@ export function sentFromSchedule(c: Contact, now = new Date()): Partial<Contact>
 
 export function shouldMoveOn(c: Contact, s: Settings["followUp"], bank?: BankMeta, now = new Date()) {
   if (c.status !== "sent" && c.status !== "followed_up") return undefined;
-  if (c.repliedAt || c.call || c.referral || c.outcome) return undefined;
+  if (c.repliedAt || c.call || c.interviews?.length || c.referral || c.outcome) return undefined;
   if (bank && (bank.status === "paused" || bank.status === "moved_on")) return undefined;
   if (pendingSend(c, now.getTime())) return undefined;
   const due = moveOnDate(c, s, now);

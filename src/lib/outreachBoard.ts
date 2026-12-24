@@ -59,6 +59,8 @@ export interface BoardRow {
   elsewhere: Contact[];
   /** The Process tracker column (`applied`, `first`, `superday`, `offer`, `closed`…), when known. */
   column?: string;
+  /** Your last HR screener there (lib/meetings.ts): networking eases off, like at first round. */
+  screenAt?: string;
 }
 
 export interface BoardInput {
@@ -70,6 +72,7 @@ export interface BoardInput {
   /** You picked this bank's desks yourself. */
   picked?: boolean;
   column?: string;
+  screenAt?: string;
 }
 
 /** Interviewing / offer ("a strong process", owner 2026-12-16) or closed: Outreach home leaves these banks out. */
@@ -90,14 +93,15 @@ export function activeReferral(contacts: Contact[], now = Date.now()): Contact |
 /**
  * Why Outreach home keeps a bank out of the steps (owner, 2026-12-17: "a bigger subsection… call it filtered banks"):
  * you dismissed it, someone there referred you this week, you're at first round or later, or the process closed.
- * Undefined = the bank stays in the steps. Your dismissal wins, then the referral, then the Process column.
+ * Undefined = the bank stays in the steps. Your dismissal wins, then the referral, then the Process column, then an HR
+ * screener (owner, 2026-12-24: it "acts sort of like a 1st round", so networking eases off until you bring it back).
  */
-export type FilterReason = "dismissed" | "referred" | "running" | "closed";
-export function filterReason(row: Pick<BoardRow, "key" | "column">, contacts: Contact[], dismissed: Record<string, string> | undefined, now = Date.now()): FilterReason | undefined {
+export type FilterReason = "dismissed" | "referred" | "running" | "screen" | "closed";
+export function filterReason(row: Pick<BoardRow, "key" | "column" | "screenAt">, contacts: Contact[], dismissed: Record<string, string> | undefined, now = Date.now()): FilterReason | undefined {
   if (dismissed?.[row.key]) return "dismissed";
   if (activeReferral(contacts, now)) return "referred";
   const st = processState(row.column);
-  return st === "active" ? undefined : st;
+  return st === "active" ? (row.screenAt ? "screen" : undefined) : st;
 }
 
 const notEmailed = (c: Contact) => (c.status === "new" || c.status === "drafted") && !c.sentAt;
@@ -150,6 +154,7 @@ export function outreachBoard(inputs: BoardInput[], opts: { cap: number; stars?:
       officeChoice: r.picked ? "picked" : officeCount > 1 ? "several" : "one",
       elsewhere,
       column: r.column,
+      screenAt: r.screenAt,
     };
   });
   // Your top 10 first, in your order (recruiting taste); then banks with room, then prestige.

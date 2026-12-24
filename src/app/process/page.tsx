@@ -458,7 +458,7 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
         <button type="button" onClick={onToggle} aria-expanded={open} className="min-w-0 flex-1 text-left">
           <div className="truncate text-[13.5px] font-semibold">{v.r.name}</div>
           <div className="truncate text-[11px] opacity-75">
-            {[noSponsor ? "may not sponsor" : "", v.r.tier, v.health.why, v.column.set ? "placed by you" : "", v.colorSet ? "your color" : ""].filter(Boolean).join(" · ")}
+            {[noSponsor ? "may not sponsor" : "", v.screenAt && v.column.id !== "first" && v.column.id !== "superday" && v.column.id !== "offer" ? `HR screener ${new Date(v.screenAt).toLocaleDateString("en-US", { month: "numeric", day: "numeric" })}` : "", v.r.tier, v.health.why, v.column.set ? "placed by you" : "", v.colorSet ? "your color" : ""].filter(Boolean).join(" · ")}
           </div>
         </button>
         <Menu
@@ -486,7 +486,7 @@ function BankCard({ v, cycle, cols, open, onToggle, onDetail, onHide }: { v: Ban
       </div>
       {/* The foot (owner, 2026-12-04): chats, everyone emailed, outstanding of cap × the desks you target, the application. */}
       <div className="num mt-1.5 grid grid-cols-[1fr_1fr_1.4fr_1fr] gap-px border-t border-black/10 text-center text-[10.5px] [&>span]:truncate">
-        <span className="px-1 py-1" title={`Chats where your calendar and a thank-you email agree, or you logged / confirmed them${v.health.toCheck ? `. ${v.health.toCheck} more to confirm on Warm follow-ups` : ""}`}>
+        <span className="px-1 py-1" title={`Chats where your calendar and a thank-you email agree, or you logged / confirmed them${v.health.toCheck ? `. ${v.health.toCheck} more to verify on Pipeline` : ""}`}>
           <b className="block text-[13px] font-semibold">
             {v.health.chats}
             {v.health.toCheck > 0 && <span className="font-normal opacity-70">+{v.health.toCheck}?</span>}

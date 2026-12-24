@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from "./defaults";
 import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
 import type { AiUsageLog } from "./aiUsage";
 import { zonedDate } from "./sendWindow";
+import { meetingPatches, type MeetingRec, type Meetings } from "./meetings";
 
 /**
  * Signed out = the demo (owner, 2026-10-25): a made-up recruiting season so a visitor can click around before signing
@@ -179,6 +180,19 @@ export function demoState() {
     demo_r1: { id: "demo_r1", due: today, note: "Send Aisha my updated resume", contactId: contacts.find((c) => c.name === "Aisha Patel")?.id, bank: "Jefferies", createdAt: ago(2), source: "manual" as const },
   };
   if (maya) maya.signals = [{ id: "ai:demo-sig", kind: "promise", at: ago(2), text: "Happy to connect again, reach out next week once our deal closes.", threadId: "dt-maya" } as never];
+  // Meetings (2026-12-24): one Coverage isn't sure about, one HR call to check, and ones it sorted itself.
+  const who = (name: string) => contacts.find((c) => c.name === name)!;
+  const meet = (id: string, name: string, d: number, r: Partial<MeetingRec>): [string, MeetingRec] => {
+    const c = who(name);
+    return [id, { id, at: ago(d, 14), end: ago(d, 14.5), title: `Nathan <> ${c.firstName} | ${c.bank}`, kind: "chat", sure: true, why: "It came from your own email to them", people: [c.id], firm: c.bank, ...r }];
+  };
+  const meetings: Meetings = Object.fromEntries([
+    meet("demo-mt-1", "Sam Whitaker", 2, { kind: "interview", sure: false, why: "They wrote to you first about the Summer Analyst program, but the title reads like a chat" }),
+    meet("demo-mt-2", "Ella Fischer", 5, { kind: "screen", sure: false, title: "Interview with Mizuho: Students & Graduates", why: "It's with recruiting / HR, but no round is named" }),
+    meet("demo-mt-3", "Nina Kowalski", 6, { kind: "interview", round: "First round", title: "First Round Interview (Wells Fargo)", why: "The title says “first round”" }),
+    meet("demo-mt-4", "Marcus Chen", 9, { why: "You sent the invite" }),
+  ]);
+  for (const p of meetingPatches(meetings, contacts, { now: Date.now() })) Object.assign(contacts.find((c) => c.id === p.id)!, p.patch);
   // Email tracking (2026-12-16): a tracked first email to each emailed demo person; about 2 in 3 opened in Gmail.
   const UA = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
   const messages = contacts
@@ -200,5 +214,5 @@ export function demoState() {
       };
     });
   settings.tracking = { ...(settings.tracking ?? {}), on: true, since: ago(40) } as typeof settings.tracking;
-  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders } };
+  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
 }

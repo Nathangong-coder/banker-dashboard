@@ -20,7 +20,7 @@ export const repliedOnce = (c: Pick<Contact, "repliedAt" | "status">) => !!c.rep
 
 export function replyState(c: Contact, now = Date.now()): ReplyState {
   if (!repliedOnce(c)) return "none";
-  if (c.referral || c.status === "call_scheduled" || c.status === "done" || c.call || chatCount(c, now) > 0) return "engaged";
+  if (c.referral || c.status === "call_scheduled" || c.status === "done" || c.call || c.interviews?.length || chatCount(c, now) > 0) return "engaged";
   const { heard, you } = lastExchange(c);
   const theirs = heard ?? c.repliedAt;
   // They wrote last (or we can't tell the order): engaged.

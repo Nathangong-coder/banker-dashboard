@@ -15,8 +15,8 @@
 1. **Re-approach:** "Plan 2 with timing" built 2026-12-24 (/reapproach, `check:timing`; CLAUDE.md). Left: look at it with the owner's real data; after ~30 sends per wording
    pick one; then bank campaigns (3–4 new people at a time, Plan 3) and other users' opt-in timing data (counts only; privacy page first). Bank coverage should still show the
    best team per bank, and at first all teams flagged as needing outreach.
-2. **Meeting detection:** done 2026-12-22 (`lib/meetingKind.ts`, `check:meetings`): 28 real chats of 1,214 events, none false, none lost. Left: look
-   at the calendar page's "Not counted as chats" list on the owner's account and turn any wrong one into a test case.
+2. **Meeting detection:** done 2026-12-24 (chat / interview / HR screener, from the title, who sent the invite and the emails around
+   it; "To verify" asks when unsure; `check:meetings`). Left: turn any wrong one you correct into a test case (made-up names).
 3. **Smart replies** (step 3): auto-draft replies to bankers. Not trusted yet; build with review, never auto-send.
 4. **Interview prep / post-chat subtab** (step 7): decide whether post-coffee-chat needs its own page.
 5. **Tech recruiting** (after the sectors work): needs its own flow, integrated with the leading models through MCP

@@ -5,7 +5,8 @@
  *
  * Where a bank sits: the column you dragged it to (`coverage.processAt`), else a guess from what's known: an
  * interview on Applications → First round, an offer → Offer, rejected / withdrawn → Closed, an application in →
- * Applied, anyone emailed → Networking, else Watching.
+ * Applied, anyone emailed → Networking, else Watching. An interview on your calendar counts like one on Applications
+ * (lib/meetings.ts, owner 2026-12-24); a superday there puts the bank at Superday.
  */
 export interface ProcessColumn {
   id: string;

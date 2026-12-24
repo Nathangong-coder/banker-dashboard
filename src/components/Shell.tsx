@@ -22,6 +22,7 @@ import { GlobalSearch } from "./GlobalSearch";
 import { lastRun, runBackgroundJobs, syncEveryMs } from "@/lib/backgroundJobs";
 import { ConsentBanner } from "./Consent";
 import { aiReady, googleClientId, hasKey } from "@/lib/keys";
+import { NO_MEETINGS } from "@/lib/meetings";
 import { sendWhatsAppDigest, textTime, whatsappDigest } from "@/lib/reminders";
 import { sendPhone, type PhoneChannel } from "@/lib/phone";
 import { telegramFor } from "@/lib/telegram";
@@ -404,6 +405,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const toReview = useStore((s) => s.infoSessions.reduce((n, x) => n + (x.pending?.length ?? 0), 0));
   // To-do: what's due now (overdue + today), the same list the page shows (lib/todoList.ts).
   const reminders = useStore((s) => s.coverage.reminders);
+  const meetings = useStore((s) => s.coverage.meetings) ?? NO_MEETINGS;
   // A clock that moves every 10 minutes, so things that come due while the tab is open are counted.
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -412,7 +414,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
   // One job per page (spec 2026-12-18): Today counts only its own queue (what you owe people talking to you), Send
   // emails the follow-ups due, Scheduled what's on its way: every to-do in exactly one queue (lib/queues.ts).
-  const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock), contacts, clock, settings), [contacts, banks, fu, reminders, clock, settings]);
+  const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock, undefined, meetings), contacts, clock, settings), [contacts, banks, fu, reminders, meetings, clock, settings]);
   // Counts sit on the tool that clears them (owner, 2026-12-19: the 7 stages): Inbox → What you owe, Follow-ups →
   // Follow-ups due. Today is a dashboard and has no count of its own.
   const badge = (href: string) => (href === "/owed" ? counts.today : href === "/followups" ? counts.followUpsDue : href === "/info-sessions" ? toReview : 0);
