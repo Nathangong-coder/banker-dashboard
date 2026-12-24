@@ -24,10 +24,10 @@ export default function PracticePage() {
   };
   if (deck) return <Round key={deck.id} deck={deck} onBack={() => open("")} />;
   return (
-    <div className="mx-auto grid max-w-xl gap-4">
+    <div className="mx-auto grid max-w-xl grid-cols-[minmax(0,1fr)] gap-4">
       <h1 className="text-[22px] leading-tight font-bold text-ink">Interview practice</h1>
       <p className="-mt-2 text-[14px] text-muted">Pick a deck. Answer each question out loud, then check what a strong answer covers.</p>
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
         {DECKS.map((d) => (
           <li key={d.id}>
             <button type="button" onClick={() => open(d.id)} className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-left active:bg-hover">
@@ -65,7 +65,7 @@ function Round({ deck, onBack }: { deck: Deck; onBack: () => void }) {
   };
   const btn = "flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl text-[16px] font-semibold";
   return (
-    <div className="mx-auto grid max-w-xl gap-4">
+    <div className="mx-auto grid max-w-xl grid-cols-[minmax(0,1fr)] gap-4">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} aria-label="All decks" className="-ml-2 grid size-11 place-items-center text-muted">
           <ArrowLeft className="size-5" />

@@ -483,13 +483,17 @@ export function holidayFor(d = new Date()): string {
   return "holiday";
 }
 
+/** The first subject; a saved copy still on it gets the owner's (InfoSessionActions.ts#ensureTemplate, lib/thankYou.ts). */
+export const INFO_SESSION_SUBJECT_V1 = "Thank you – {{bank}} info session";
+
 export const INFO_SESSION_TEMPLATE: Template = {
   id: "tpl_infosession",
   name: "Info session thank-you",
   whenToUse: "The same night as a firm info session, to the people you spoke with there (Info sessions page).",
   kind: "initial",
   attachResume: true,
-  subject: "Thank you – {{bank}} info session",
+  // The owner's subject (2026-12-24, "GREAT MEETING YOU AT [X] INFO SESSION!"); was INFO_SESSION_SUBJECT_V1.
+  subject: "Great Meeting You at {{bank}} Info Session!",
   body: `Hi {{first_name}},
 
 It was great meeting you at the {{session}} {{session_when}}. Thank you for sharing your experiences at {{bank}}[[AI: Write ", I especially liked your perspective on " followed by the topic they talked about, taken ONLY from the note after "Met at" in the comment and rephrased as a short noun phrase (e.g. ", I especially liked your perspective on how small deal teams give analysts more responsibility"). Start with the comma, no ending punctuation. Never invent details.]]! All of you had such thoughtful things to say about the firm and the culture, which made me even more excited about {{bank}}. My name is {{my_name}}, and I'm an {{my_major}} student at {{my_school}}.

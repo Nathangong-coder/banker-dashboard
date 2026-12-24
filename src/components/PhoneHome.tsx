@@ -2,21 +2,25 @@
 
 import Link from "@/components/Link";
 import { useMemo, useState, type ComponentType } from "react";
-import { CalendarClock, ChevronRight, Coffee, HeartHandshake, Layers, Presentation } from "lucide-react";
+import { CalendarClock, CalendarPlus, ChevronRight, Coffee, HeartHandshake, Layers, NotebookPen, Presentation } from "lucide-react";
+import { metAt, recentSessions } from "@/lib/thankYou";
+import { sessionName } from "./InfoSessionActions";
+import { SmartReplyButton } from "./SmartReply";
 import { useStore } from "@/lib/store";
 import { relationshipItem } from "@/lib/reminders";
 import { LABELS } from "@/lib/digestFormat";
-import type { Contact } from "@/lib/types";
+import type { Contact, InfoSession } from "@/lib/types";
 
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const THANKS = new Set<string>([LABELS.thankToday, LABELS.thankOwed, LABELS.infoSession]);
+/** Thank-yous after a chat or call. Someone met at an info session is owed a first email instead (owner, 2026-12-24). */
+const THANKS = new Set<string>([LABELS.thankToday, LABELS.thankOwed]);
 const when = (iso: string) => {
   const d = new Date(iso);
   const day = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   return `${day}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 };
 
-/** Who's owed a thank-you right now (a chat today, one still owed, someone met at an info session today). */
+/** Who's owed a thank-you right now (a chat today, or one still owed). */
 export function useOwedThanks(): { c: Contact; label: string }[] {
   const contacts = useStore((s) => s.contacts);
   const [now] = useState(() => new Date());
@@ -29,6 +33,14 @@ export function useOwedThanks(): { c: Contact; label: string }[] {
       return it && THANKS.has(it.label) ? [{ c, label: it.label }] : [];
     });
   }, [contacts, now]);
+}
+
+/** People met at an info session in the last two weeks who haven't been emailed yet, with the session. */
+export function useSessionFollowUps(): { c: Contact; s: InfoSession }[] {
+  const contacts = useStore((s) => s.contacts);
+  const sessions = useStore((s) => s.infoSessions);
+  const [now] = useState(() => Date.now());
+  return useMemo(() => recentSessions(sessions, now, 14).flatMap((s) => metAt(s, contacts).filter((c) => !c.sentAt && !c.draft?.gmailDraftId).map((c) => ({ c, s }))), [contacts, sessions, now]);
 }
 
 function Tile({ href, icon: Icon, title, line, count }: { href: string; icon: ComponentType<{ className?: string }>; title: string; line: string; count?: number }) {
@@ -52,11 +64,13 @@ function Tile({ href, icon: Icon, title, line, count }: { href: string; icon: Co
 
 /**
  * Home on a phone (owner, 2026-12-24: "re-design the homepage of the mobile app so it's only the most important
- * things": thank-you email, info session notes, prep for a chat, interview prep). Four big tiles, then who's owed a
- * thank-you and what's coming up. The charts stay on the computer's home page.
+ * things"): big tiles for the jobs done on the go (thank-you email, info session email, calendar invite, info session
+ * notes, prep for a chat, interview prep), Smart reply (coming soon), then who's owed a thank-you, who you met at an
+ * info session and haven't emailed, and what's coming up. The charts stay on the computer's home page.
  */
 export function PhoneHome({ title }: { title: string }) {
   const owed = useOwedThanks();
+  const met = useSessionFollowUps();
   const contacts = useStore((s) => s.contacts);
   const sessions = useStore((s) => s.infoSessions);
   const toReview = sessions.reduce((n, x) => n + (x.pending?.length ?? 0), 0);
@@ -68,7 +82,7 @@ export function PhoneHome({ title }: { title: string }) {
       .map((c) => ({ key: `c:${c.id}`, at: c.call!.at, title: `Chat with ${c.name}`, sub: c.bank, href: `/prep?id=${encodeURIComponent(c.id)}` }));
     const infos = sessions
       .filter((x) => x.start && Date.parse(x.start) > now && Date.parse(x.start) < soon)
-      .map((x) => ({ key: `s:${x.id}`, at: x.start, title: x.title, sub: "Info session", href: `/info-sessions?id=${encodeURIComponent(x.id)}` }));
+      .map((x) => ({ key: `s:${x.id}`, at: x.start, title: sessionName(x), sub: "Info session", href: `/info-sessions?id=${encodeURIComponent(x.id)}` }));
     return [...calls, ...infos].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, 5);
   }, [contacts, sessions, now]);
 
@@ -77,11 +91,14 @@ export function PhoneHome({ title }: { title: string }) {
       <h1 className="pt-1 text-[24px] leading-tight font-bold text-ink">{title}</h1>
 
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-        <Tile href="/thank-you" icon={HeartHandshake} title="Thank-you email" line="After a chat or a session" count={owed.length} />
-        <Tile href="/info-sessions" icon={Presentation} title="Info session notes" line="Who you met, what they said" count={toReview} />
+        <Tile href="/thank-you" icon={HeartHandshake} title="Thank-you email" line="After a coffee chat or call" count={owed.length} />
+        <Tile href="/session-email" icon={Presentation} title="Info session email" line="To someone you met there" count={met.length} />
+        <Tile href="/invite" icon={CalendarPlus} title="Calendar invite" line="Set up a coffee chat" />
+        <Tile href="/info-sessions" icon={NotebookPen} title="Info session notes" line="Who you met, what they said" count={toReview} />
         <Tile href="/prep" icon={Coffee} title="Prep for a chat" line="Brief and questions" />
         <Tile href="/practice" icon={Layers} title="Interview prep" line="Flashcards to practice" />
       </div>
+      <SmartReplyButton big />
 
       <section aria-labelledby="owed-h">
         <h2 id="owed-h" className="mb-2 text-[13px] font-semibold text-muted">
@@ -106,6 +123,28 @@ export function PhoneHome({ title }: { title: string }) {
           <p className="rounded-xl border border-line bg-panel px-4 py-3 text-[14px] text-muted">Nobody right now. After your next chat, they&apos;ll show up here.</p>
         )}
       </section>
+
+      {met.length > 0 && (
+        <section aria-labelledby="met-h">
+          <h2 id="met-h" className="mb-2 text-[13px] font-semibold text-muted">
+            Met at an info session, not emailed yet
+          </h2>
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
+            {met.slice(0, 6).map(({ c, s }) => (
+              <li key={`${s.id}:${c.id}`}>
+                <Link href={`/session-email?session=${encodeURIComponent(s.id)}&id=${encodeURIComponent(c.id)}`} className="flex min-h-14 items-center gap-3 px-4 py-2 active:bg-hover">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-medium text-ink">{c.name}</span>
+                    <span className="block truncate text-[12.5px] text-muted">{sessionName(s)}</span>
+                  </span>
+                  <span className="text-[13px] font-medium text-brass-ink">Write</span>
+                  <ChevronRight className="size-4 text-muted" aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="soon-h">
         <h2 id="soon-h" className="mb-2 text-[13px] font-semibold text-muted">

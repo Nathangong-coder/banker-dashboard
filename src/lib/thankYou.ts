@@ -1,14 +1,17 @@
 import type { Contact, InfoSession, Template } from "./types";
-import { INFO_SESSION_TEMPLATE } from "./defaults";
+import { INFO_SESSION_SUBJECT_V1, INFO_SESSION_TEMPLATE } from "./defaults";
+import { properBankName } from "./banks";
 
 /**
- * Thank-you emails written on the go (/thank-you; owner, 2026-12-24: the phone website's main jobs are thank-you and
- * info session emails). Your words only: the one personal line is what YOU type in "What stood out?", never a model's
+ * The two emails written on the go (components/QuickEmail.tsx; owner, 2026-12-24): a thank-you after a chat, and the
+ * email after an info session (a first email, not a thank-you). Your words only: the one personal line is what YOU type in "What stood out?", never a model's
  * guess. The info-session email is your saved template (`tpl_infosession`) or the default, word for word, its
  * [[AI: …]] blank becoming your note. The caller adds the signature (emailFormat.ts#withSignature).
  */
 export type ThankKind = "chat" | "session";
 
+/** A template with this id (Templates page) replaces the starter chat thank-you below. */
+export const CHAT_THANKS_ID = "tpl_chat_thanks";
 const CHAT_SUBJECT = "Thank you, {{first_name}}";
 const CHAT_BODY = `Hi {{first_name}},
 
@@ -65,8 +68,10 @@ export interface Me {
 /** The email for one person: the template + their details + your note (no signature yet). */
 export function composeThankYou(o: { kind: ThankKind; c: Pick<Contact, "name" | "bank">; note: string; me: Me; templates: Template[]; session?: { title: string; start: string }; sessionName?: string; chatAt?: string; now?: Date }): ThankDraft {
   const note = o.note.trim().replace(/[.!\s]+$/, "");
-  const saved = o.kind === "session" ? (o.templates.find((t) => t.id === INFO_SESSION_TEMPLATE.id) ?? INFO_SESSION_TEMPLATE) : undefined;
-  let subject = saved?.subject ?? CHAT_SUBJECT;
+  // The info-session email = your saved template (else the default). A chat thank-you = your template saved as
+  // CHAT_THANKS_ID when there is one, else the starter wording below.
+  const saved = o.kind === "session" ? (o.templates.find((t) => t.id === INFO_SESSION_TEMPLATE.id) ?? INFO_SESSION_TEMPLATE) : o.templates.find((t) => t.id === CHAT_THANKS_ID);
+  let subject = !saved ? CHAT_SUBJECT : saved.subject.trim() === INFO_SESSION_SUBJECT_V1 ? INFO_SESSION_TEMPLATE.subject : saved.subject;
   let body = saved?.body ?? CHAT_BODY;
   body = body.replace(/\[\[AI:[\s\S]*?\]\]/g, o.kind === "session" && note ? `, I especially liked your perspective on ${lowerFirst(note)}` : "");
   const values: Record<string, string> = {
@@ -87,8 +92,26 @@ export function composeThankYou(o: { kind: ThankKind; c: Pick<Contact, "name" | 
   return { subject, body, resume: o.kind === "session" };
 }
 
-/** The info sessions someone was met at, newest first. */
-export function sessionsOf(c: Pick<Contact, "metAt">, sessions: InfoSession[]): InfoSession[] {
-  const ids = new Set((c.metAt ?? []).map((m) => m.sessionId));
-  return sessions.filter((s) => ids.has(s.id)).sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+/** Info sessions from the last `days` days up to now, newest first (the session email's first screen). */
+export function recentSessions(sessions: InfoSession[], now = Date.now(), days = 30): InfoSession[] {
+  return sessions.filter((s) => Date.parse(s.start) <= now && Date.parse(s.start) > now - days * DAY).sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+}
+
+/** Everyone saved as met at a session. */
+export function metAt(s: Pick<InfoSession, "id">, contacts: Contact[]): Contact[] {
+  return contacts.filter((c) => c.metAt?.some((m) => m.sessionId === s.id));
+}
+
+/**
+ * The session's name for the email. At a bank it's always "<Bank> Investment Banking Info Session" (owner, 2026-12-24:
+ * "removes 2028 SA info session and only says the bank name, stripping all other identifiers so it matches the
+ * template"): "Evercore 2028 SA Diversity Info Session (must go)" never reaches the email. A club's or society's
+ * session keeps its own title, without "(notes)".
+ */
+const CLUB = /\b(club|society|association|fellowship|chapter|council|organization|alliance)\b/i;
+export function sessionNameOf(title: string, firm: string): string {
+  const t = title.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  const f = firm.trim();
+  if (f && !CLUB.test(`${t} ${f}`)) return `${properBankName(f)} Investment Banking Info Session`;
+  return t || `${f} info session`;
 }

@@ -1,4 +1,5 @@
 import { STAGES, STAGE_LABEL, STAGE_TO_JOB, type AppStage } from "./appRecords";
+import { fillScheduling, schedulingOf } from "./scheduling";
 import { JOB_STATUSES, type JobApplication } from "./apply";
 import { canonBank, properBankName } from "./banks";
 import { chatPatch } from "./chatLog";
@@ -732,8 +733,8 @@ export const CONNECTOR_TOOLS: ConnectorTool[] = [
         person: WHO,
         start: S("Start time, e.g. 2026-12-30T15:00 (the user's time zone), or a full ISO time with an offset."),
         minutes: N("Length in minutes (default 30).", { minimum: 10, maximum: 180 }),
-        title: S("Event title (default \"<First name> Coffee Chat\")."),
-        description: S("Event description the guest will see."),
+        title: S("Event title (default: the user's format, \"<their first name> <> <guest's first name> Coffee Chat\")."),
+        description: S("Event description the guest will see (default: \"<user> (<phone>) to call <guest> (<phone>) at <time in the user's zone>\")."),
         notify: B("Email the guest the invite (default true). False = only on the user's own calendar."),
       },
       ["person", "start"],
@@ -751,7 +752,11 @@ export const CONNECTOR_TOOLS: ConnectorTool[] = [
       if (start.getTime() < ctx.now) throw new Error("That time has already passed.");
       const minutes = num(a.minutes, 30, 10, 180);
       const notify = a.notify !== false;
-      const ev = await ctx.google.invite({ email: c.email, title: str(a.title, 200) || `${c.firstName || c.name.split(" ")[0]} Coffee Chat`, description: str(a.description) || undefined, start, minutes, notify });
+      // The user's own invite format (Settings → Email → Scheduling; default "Nathan <> Rohan Coffee Chat").
+      const book = await ctx.book();
+      const sch = schedulingOf(book.settings);
+      const fill = (t: string) => fillScheduling(t, c, book.settings.profile, { theirTz: ctx.tz, at: start, myTz: ctx.tz });
+      const ev = await ctx.google.invite({ email: c.email, title: str(a.title, 200) || fill(sch.inviteTitle), description: str(a.description) || fill(sch.inviteDescription), start, minutes, notify });
       const at = whenLabel(start, ctx.tz);
       return { saved: true, message: notify ? `Google emailed ${c.name} an invite for ${at}.` : `On the user's calendar for ${at}; ${c.name} wasn't emailed.`, name: c.name, email: c.email, when: at, minutes, invited: notify, link: ev.link };
     },

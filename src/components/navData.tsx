@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, GraduationCap, HeartHandshake, Layers, Mail, MailCheck, NotebookPen, Presentation, RefreshCcwDot, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, GraduationCap, HeartHandshake, Layers, Mail, MailCheck, NotebookPen, Presentation, RefreshCcwDot, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -113,7 +113,9 @@ export const STAGES: NavCategory[] = [
     icon: MessagesSquare,
     job: "Answer everyone who's talking to you",
     pages: [
-      { href: "/thank-you", label: "Write a thank-you", icon: HeartHandshake, hint: "After a chat or an info session: what stood out, then a draft in Gmail", phone: true },
+      { href: "/thank-you", label: "Write a thank-you", icon: HeartHandshake, hint: "After a coffee chat or call: what stood out, then a draft in Gmail", phone: true },
+      { href: "/session-email", label: "Info session email", icon: Presentation, hint: "Email someone you met at an info session, from your template", phone: true },
+      { href: "/invite", label: "Calendar invite", icon: CalendarPlus, hint: "Put a coffee chat on your calendar and invite them, in the IB format", phone: true },
       { href: "/owed", label: "What you owe", icon: ListTodo, hint: "Replies, thank-yous, check-ins and reminders, by when they're due", phone: true },
       { href: "/think", label: "Replies & thank-yous", icon: Flame, hint: "Everyone who wrote back or met you, and why they're on the list" },
       { href: "/ongoing", label: "Conversations", icon: MessagesSquare, hint: "Every email thread with a banker, by who owes the next email" },

@@ -36,5 +36,5 @@ export async function createInvite(
   return (await res.json()) as { id: string; htmlLink: string };
 }
 
-/** "Nathan<>Rohan Coffee Chat" when your first name is known (the Gmail address's display name isn't stored). */
-export const inviteTitle = (theirName: string, myFirst?: string) => `${myFirst ? `${myFirst}<>` : ""}${theirName.split(/\s+/)[0]} Coffee Chat`;
+/** "Nathan <> Rohan Coffee Chat" (the owner's format) when your first name is known (the Gmail address's display name isn't stored). */
+export const inviteTitle = (theirName: string, myFirst?: string) => `${myFirst ? `${myFirst} <> ` : ""}${theirName.split(/\s+/)[0]} Coffee Chat`;

@@ -54,6 +54,7 @@ npm run check:meetings                        # calendar events: coffee chat, in
 npm run check:mcp                             # ChatGPT / Claude connector: OAuth rules, every tool on demo data, directory rules, skills name real tools
 npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
 npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
+npm run check:quickemail                      # /thank-you + /session-email: session names cleaned to the bank, the info-session template word for word
 npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
@@ -2762,3 +2763,21 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Checked on the 127.0.0.1 demo at 390 px (home, menu, process, coverage, info sessions, thank-you flow to the
   sign-in stop, practice, settings) and 1400 px (sidebar, step overview): no horizontal scroll, no page errors.
   **Not run:** a real Gmail draft from `/thank-you`, a real phone (iOS Safari / Android Chrome).
+- **Same day, round 2** (`check:quickemail`):
+  - **An info-session email is not a thank-you** (owner): it's a first email to someone met there. `/thank-you` = chats
+    only (`QuickEmail mode="chat"`; owed list without `LABELS.infoSession`); `/session-email` = which session (last 30
+    days) → who you met there (`metAt`) → what they talked about (prefilled from the "Met at …" note) → the email.
+  - **Session names** (`lib/thankYou.ts#sessionNameOf`, used by `InfoSessionActions#sessionName` too): at a bank always
+    "<Bank> Investment Banking Info Session" (no "2028 SA", "Diversity", "(must go)"); clubs / societies keep their title.
+    Subject = the owner's "Great Meeting You at {{bank}} Info Session!" (a saved copy on `INFO_SESSION_SUBJECT_V1` moves).
+    A chat thank-you uses a template saved as `tpl_chat_thanks` when there is one, else starter wording (not the owner's yet).
+  - **Calendar invites in the owner's format** (read off their calendar): "Nathan <> Rohan Coffee Chat" /
+    "Nathan (425-…) to call Rohan (415-…) at 2:30 PM PT", the time in YOUR zone (`{{my_time}}`; `{{time}}` = theirs),
+    30 minutes. The first defaults count as untouched (`scheduling.ts#schedulingOf`). Same format from the connector's
+    `send_calendar_invite` and Twilio texts (`server/invite.ts#inviteTitle`). `/invite` = pick who (replied, no call yet
+    first) → `Scheduling.tsx#CallInvite`; a phone tile and Step 3 · Replies.
+  - **Smart reply** (`components/SmartReply.tsx`): a disabled "Coming soon" button on the phone home and What you owe.
+    When built: drafts only, never sends.
+  - Phone home = 6 tiles (Thank-you email, Info session email, Calendar invite, Info session notes, Prep for a chat,
+    Interview prep) + Smart reply + Owed a thank-you + Met at an info session, not emailed yet + Coming up. The demo
+    has a made-up profile (Alex Kim) and a messy session title (Houlihan Lokey 2028 SA Diversity Info Session).
