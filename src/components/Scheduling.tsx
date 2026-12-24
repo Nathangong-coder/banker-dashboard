@@ -279,8 +279,8 @@ export function CallInvite({ c, onClose }: { c: Contact; onClose: () => void }) 
   const ph = phone ?? c.phone ?? r.parsed?.phone ?? "";
   const at = d && t ? zonedDate(...(d.split("-").map(Number) as [number, number, number]), Number(t.split(":")[0]), Number(t.split(":")[1]), theirTz) : null;
   const who = { ...c, phone: ph };
-  const title = fillScheduling(sch.inviteTitle, who, settings.profile, { theirTz, at: at ?? undefined });
-  const description = fillScheduling(sch.inviteDescription, who, settings.profile, { theirTz, at: at ?? undefined });
+  const title = fillScheduling(sch.inviteTitle, who, settings.profile, { theirTz, at: at ?? undefined, myTz: sch.availability.tz });
+  const description = fillScheduling(sch.inviteDescription, who, settings.profile, { theirTz, at: at ?? undefined, myTz: sch.availability.tz });
 
   const create = async () => {
     if (!at) return toast.err("Pick the date and time of the call.");

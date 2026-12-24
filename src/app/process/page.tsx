@@ -29,6 +29,8 @@ import { cycleName, sponsorWarning } from "@/lib/onboarding";
 import { DeskFocusPicker } from "@/components/DeskFocus";
 import { Tabs } from "@/components/crm";
 import { ProcessByBank } from "@/components/ProcessByBank";
+import { ProcessPhone } from "@/components/ProcessPhone";
+import { usePhone } from "@/lib/usePhone";
 import { deskId, deskLabel, focusOn } from "@/lib/bankDesks";
 
 /**
@@ -118,6 +120,7 @@ export default function ProcessPage() {
   const [detail, setDetail] = useState<BankView | null>(null);
   const [editCols, setEditCols] = useState(false);
   const [moreIn, setMoreIn] = useState<Set<string>>(new Set());
+  const phone = usePhone();
 
   const allTeams = useMemo(() => [...new Set(views.flatMap((v) => v.deskBase.map((d) => d.team)))], [views]);
   const ql = q.trim().toLowerCase();
@@ -194,7 +197,7 @@ export default function ProcessPage() {
         ]}
       />
 
-      {view === "board" && <Legend />}
+      {view === "board" && !phone && <Legend />}
 
       <Card data-tour="process-cycles" className="flex flex-wrap items-center gap-2 p-3">
         {boards.length > 1 ? (
@@ -268,8 +271,10 @@ export default function ProcessPage() {
         </Card>
       )}
 
+      {/* On a phone the steps go top to bottom (components/ProcessPhone.tsx). */}
+      {view === "board" && phone && <ProcessPhone views={shown} cols={cols} cycle={cycle} sortIn={sortIn} onDetail={setDetail} />}
       {/* One lane per bank type; inside it the process, left to right: each step a column, an arrow to the next. */}
-      {view === "board" && lanes.map((lane) => {
+      {view === "board" && !phone && lanes.map((lane) => {
         const isOpen = !!ql || !closed.has(lane.type);
         const sum = laneSummary(lane.items.map((v) => ({ color: healthColor(v.color).bg, step: v.column.id })));
         const steps = cols.map((c) => ({ label: c.label, n: sum.byStep.find((x) => x.step === c.id)?.n ?? 0 })).filter((x) => x.n);
@@ -362,7 +367,7 @@ export default function ProcessPage() {
           </section>
         );
       })}
-      <p hidden={view !== "board"} className="-mt-1 text-[12px] text-muted">
+      <p hidden={view !== "board" || phone} className="-mt-1 text-[12px] text-muted">
         A bank sits where you dragged it; until then it goes by what&apos;s known: an interview → First round, an application in → Applied, anyone emailed → Networking.
         Relationship = 30 once you&apos;ve emailed, more for replies and chats (your ratings count), 88+ with a referral, 100 from a VP or above.
       </p>

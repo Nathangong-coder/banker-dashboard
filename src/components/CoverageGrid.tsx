@@ -14,6 +14,7 @@ import { IconToggleGroup, MenuRow, NeutralButton, ObjectHeader, ViewSwitcher } f
 import { toast } from "./ui";
 import type { BankView } from "./useBankViews";
 import { EditContactButton } from "@/components/EditContact";
+import { usePhone } from "@/lib/usePhone";
 
 /**
  * Bank coverage, CRM style (owner, 2026-11-22; docs/DESIGN.md L-1 + L-4 + D-2): saved views pick the offices, the grid
@@ -67,7 +68,11 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
   const [onlyGuessed, setOnlyGuessed] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const display = view.display ?? "grid";
+  // A phone can't fit a column per office (owner, 2026-12-24: redesign sideways layouts for phones): one "Offices"
+  // column of small squares instead, each labelled with its office.
+  const phone = usePhone();
   const offices = viewOffices(view);
+  const span = phone ? 2 : offices.length + 1;
 
   const pick = (v: CoverageView) => {
     setViewId(v.id);
@@ -201,13 +206,17 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
         list(rows.map((r) => r.v))
       ) : (
         <div className="relative overflow-x-auto rounded-lg border border-line bg-panel shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
-          <table className="w-full min-w-[760px] border-collapse text-[13px]">
+          <table className={cn("w-full border-collapse text-[13px]", !phone && "min-w-[760px]")}>
             <thead>
               <tr className="border-b border-line bg-subtle text-left">
                 <th scope="col" className="w-[34%] px-3 py-2 text-[12px] font-semibold text-muted">
                   Bank
                 </th>
-                {officeSum.map((s) => (
+                {phone ? (
+                  <th scope="col" className="px-3 py-2 text-left text-[12px] font-semibold text-muted">
+                    Offices
+                  </th>
+                ) : officeSum.map((s) => (
                   <th key={s.o} scope="col" className="px-3 py-2 align-bottom">
                     <div className="text-[12px] font-semibold text-ink-2">{s.o}</div>
                     <div className="text-[11.5px] font-normal text-muted">{s.total ? `${s.started} of ${s.total} started` : "not in your plan"}</div>
@@ -223,7 +232,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
                 return (
                   <Fragment key={group.type}>
                     <tr className="border-b border-line bg-subtle">
-                      <th scope="rowgroup" colSpan={offices.length + 1} className="px-3 py-1.5 text-left font-normal">
+                      <th scope="rowgroup" colSpan={span} className="px-3 py-1.5 text-left font-normal">
                         <button type="button" onClick={() => toggleGroup(group.type)} aria-expanded={!shut} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left">
                           {shut ? <ChevronRight className="size-4 text-muted" /> : <ChevronDown className="size-4 text-muted" />}
                           <span className="text-[13px] font-semibold text-ink">{group.type}</span>
@@ -250,7 +259,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
                       <th scope="row" className="px-3 py-2 text-left font-normal">
                         <button type="button" onClick={() => setOpenKey(isOpen ? null : v.r.key)} aria-expanded={isOpen} className="flex w-full items-start gap-2 text-left">
                           {isOpen ? <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted" /> : <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted" />}
-                          <span className="num w-6 shrink-0 pt-px text-right text-[12px] text-muted">{i + 1}</span>
+                          <span className="num w-6 shrink-0 pt-px text-right text-[12px] text-muted max-md:hidden">{i + 1}</span>
                           <span className="min-w-0">
                             <span className="flex items-center gap-1 font-semibold text-ink">
                               {v.r.name}
@@ -260,7 +269,15 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
                           </span>
                         </button>
                       </th>
-                      {cells.map((c) => (
+                      {phone ? (
+                        <td className="px-2 py-2">
+                          <span className="flex justify-end gap-0.5">
+                            {cells.map((c) => (
+                              <MiniCell key={c.office} c={c} />
+                            ))}
+                          </span>
+                        </td>
+                      ) : cells.map((c) => (
                         <td key={c.office} className="px-3 py-2">
                           <Cell c={c} />
                         </td>
@@ -268,7 +285,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
                     </tr>
                     {isOpen && (
                       <tr className="border-b border-line bg-panel">
-                        <td colSpan={offices.length + 1} className="px-3 pt-1 pb-4">
+                        <td colSpan={span} className="px-3 pt-1 pb-4">
                           <BankRowDetail v={v} rank={i + 1} cells={cells} />
                         </td>
                       </tr>
@@ -283,7 +300,7 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
               })}
               {!rows.length && (
                 <tr>
-                  <td colSpan={offices.length + 1} className="px-3 py-10 text-center text-muted">
+                  <td colSpan={span} className="px-3 py-10 text-center text-muted">
                     No banks in this view. Edit the view or clear the search.
                   </td>
                 </tr>
@@ -305,6 +322,30 @@ export function CoverageGrid({ views, list, menu }: { views: BankView[]; list: (
         </div>
       )}
     </div>
+  );
+}
+
+/** One office on a phone: its code over a small square in the progress color ("—" = doesn't hire, "·" = not yours). */
+const SHORT: Record<string, string> = { Chicago: "CHI", Texas: "TX", Other: "Oth" };
+function MiniCell({ c }: { c: GridCell }) {
+  const off = !c.hires || (!c.inPlan && !c.people.length);
+  const what = !c.hires ? "doesn't hire summer analysts" : off ? "not one of your offices" : `${LEVEL_LABEL[c.level]}${c.team ? ` · ${c.team}` : ""}`;
+  return (
+    <span className="flex w-6 flex-col items-center gap-0.5" title={`${c.office}: ${what}`}>
+      <span className="text-[10.5px] font-medium text-muted" aria-hidden="true">
+        {SHORT[c.office] ?? c.office.slice(0, 3).toUpperCase()}
+      </span>
+      {off ? (
+        <span className="grid size-5 place-items-center text-[12px] text-muted/70" aria-hidden="true">
+          {c.hires ? "·" : "—"}
+        </span>
+      ) : (
+        <span className={cn("block size-5 rounded-[4px]", c.level === 0 ? "border-[1.5px] border-line-2" : FILL[c.level])} aria-hidden="true" />
+      )}
+      <span className="sr-only">
+        {c.office}: {what}
+      </span>
+    </span>
   );
 }
 

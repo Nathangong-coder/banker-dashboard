@@ -210,11 +210,9 @@ function ProcessPanel({ path, badge, onPick }: { path: string; badge: (href: str
               </span>
               <span className="text-[14px] font-semibold text-ink group-hover:text-brass-ink">{s.label}</span>
             </Link>
-            {s.pages
-              .filter((p) => !p.href.startsWith("/steps/"))
-              .map((p) => (
-                <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={onPick} compact />
-              ))}
+            {s.pages.map((p) => (
+              <MenuLink key={p.href} p={p} path={path} badge={badge} onPick={onPick} compact />
+            ))}
           </li>
         ))}
       </ol>

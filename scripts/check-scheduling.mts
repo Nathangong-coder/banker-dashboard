@@ -4,7 +4,7 @@
  *   npm run check:scheduling
  */
 import { DEFAULT_AVAILABILITY, formatWindows, freeWindows, narrowTo, parseRanges, phonesIn, rangesText, type Availability } from "../src/lib/availability";
-import { fillScheduling, DEFAULT_INVITE_DESCRIPTION, DEFAULT_INVITE_TITLE } from "../src/lib/scheduling";
+import { fillScheduling, schedulingOf, DEFAULT_INVITE_DESCRIPTION, DEFAULT_INVITE_TITLE } from "../src/lib/scheduling";
 import { looksLikeDecline, stripQuoted } from "../src/lib/gmail";
 import { isVpPlus, vpPlusWarning } from "../src/lib/seniority";
 import { zonedDate } from "../src/lib/sendWindow";
@@ -88,12 +88,15 @@ check("quoted history is cut", stripQuoted(thread) === "Hi Nathan,\n\nHappy to c
 const me = { ...DEFAULT_SETTINGS.profile, name: "Nathan Gong", phone: "425-394-3467" };
 const elixa = { firstName: "Elixa", name: "Elixa Acuña", bank: "Lincoln International", phone: "415-701-1213" };
 const at = zonedDate(2026, 10, 15, 10, 0, PT);
-const title = fillScheduling(DEFAULT_INVITE_TITLE, elixa, me, { theirTz: PT, at });
-const desc = fillScheduling(DEFAULT_INVITE_DESCRIPTION, elixa, me, { theirTz: PT, at });
-check("invite title", title === "Nathan<>Elixa Coffee Chat", title);
+const title = fillScheduling(DEFAULT_INVITE_TITLE, elixa, me, { theirTz: PT, at, myTz: PT });
+const desc = fillScheduling(DEFAULT_INVITE_DESCRIPTION, elixa, me, { theirTz: PT, at, myTz: PT });
+check("invite title", title === "Nathan <> Elixa Coffee Chat", title);
 check("invite description", desc === "Nathan (425-394-3467) to call Elixa (415-701-1213) at 10 AM PT", desc);
-const descNy = fillScheduling(DEFAULT_INVITE_DESCRIPTION, elixa, me, { theirTz: ET, at });
-check("same call for a NY banker reads 1 PM ET", descNy.endsWith("at 1 PM ET"), descNy);
+// The owner's own invites give the time in their zone even for a New York banker (2026-12-24).
+const descNy = fillScheduling(DEFAULT_INVITE_DESCRIPTION, elixa, me, { theirTz: ET, at, myTz: PT });
+check("a NY banker's invite still reads 10 AM PT", descNy.endsWith("at 10 AM PT"), descNy);
+check("{{time}} is still their zone", fillScheduling("{{time}}", elixa, me, { theirTz: ET, at, myTz: PT }) === "1 PM ET");
+check("the first default title moves to the spaced one", schedulingOf({ scheduling: { inviteTitle: "{{my_first_name}}<>{{first_name}} Coffee Chat" } as never }).inviteTitle === DEFAULT_INVITE_TITLE);
 
 // VP and above (your rule: don't email them).
 const vp: [string, boolean][] = [

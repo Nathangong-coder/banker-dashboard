@@ -271,15 +271,15 @@ function InfoSessionsInner() {
             </Empty>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-[13px]">
+              <table className="w-full text-[13px] md:min-w-[640px]">
                 <thead>
                   <tr className="border-b border-line bg-subtle text-left text-[11px] font-medium tracking-[0.06em] text-muted uppercase">
                     <th className="px-4 py-2.5 font-medium">Session</th>
-                    <th className="px-3 py-2.5 font-medium">When</th>
+                    <th className="px-3 py-2.5 font-medium max-md:hidden">When</th>
                     <th className="px-3 py-2.5 font-medium">Status</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Met</th>
-                    <th className="px-3 py-2.5 font-medium">Thank-yous</th>
-                    <th className="w-10" />
+                    <th className="px-3 py-2.5 text-right font-medium max-md:hidden">Met</th>
+                    <th className="px-3 py-2.5 font-medium max-md:hidden">Thank-yous</th>
+                    <th className="w-10 max-md:hidden" />
                   </tr>
                 </thead>
                 <tbody>
@@ -348,18 +348,22 @@ function SessionRow({ session: s, club, selected, onOpen, contacts, now }: { ses
           <div className="min-w-0">
             <div className="truncate font-medium text-ink">{s.firm}</div>
             {second && <div className="max-w-[300px] truncate text-[12px] text-muted">{second}</div>}
+            {/* On a phone only Session and Status fit: the day goes here. */}
+            <div className="text-[12px] text-muted md:hidden">
+              {day} · {time}
+            </div>
           </div>
         </div>
       </td>
-      <td className="px-3 py-2.5 whitespace-nowrap">
+      <td className="px-3 py-2.5 whitespace-nowrap max-md:hidden">
         <div className="text-ink">{day}</div>
         <div className="text-[12px] text-muted">{time}</div>
       </td>
       <td className="px-3 py-2.5">
         <Badge tone={status.tone}>{status.text}</Badge>
       </td>
-      <td className="num px-3 py-2.5 text-right text-ink">{people.length || <span className="text-muted">–</span>}</td>
-      <td className="px-3 py-2.5">
+      <td className="num px-3 py-2.5 text-right text-ink max-md:hidden">{people.length || <span className="text-muted">–</span>}</td>
+      <td className="px-3 py-2.5 max-md:hidden">
         {people.length ? (
           <div className="flex items-center gap-2 text-[12.5px] text-ink-2">
             <div className="h-1.5 w-16 overflow-hidden rounded-full bg-track">
@@ -373,7 +377,7 @@ function SessionRow({ session: s, club, selected, onOpen, contacts, now }: { ses
           <span className="text-muted">–</span>
         )}
       </td>
-      <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
+      <td className="px-2 py-2.5 max-md:hidden" onClick={(e) => e.stopPropagation()}>
         <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           <Menu
             items={[

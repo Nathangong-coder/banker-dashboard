@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, Home, MoreHorizontal } from "lucide-react";
 import Link from "@/components/Link";
 import { cn } from "@/lib/util";
 import { NAV_LAYOUTS, setNavLayout, useNavLayout } from "@/lib/navLayout";
-import { HOME, MORE, STAGES, TODAY, categoryOf, inMore, isActive, type NavCategory, type NavPage } from "./navData";
+import { HOME, MORE, STAGES, TODAY, categoryOf, inMore, isActive, stepHref, type NavCategory, type NavPage } from "./navData";
 import { countName } from "./NavBar";
 
 /**
@@ -17,9 +17,8 @@ import { countName } from "./NavBar";
  */
 type Badge = (href: string) => number;
 const sum = (c: NavCategory, badge: Badge) => c.pages.reduce((n, p) => n + (p.shortcut ? 0 : badge(p.href)), 0);
-const stepPage = (p: NavPage) => p.href.startsWith("/steps/");
-/** A step's own pages, its overview first and called "Overview". */
-const pagesOf = (c: NavCategory) => c.pages.map((p) => (stepPage(p) ? { ...p, label: "Overview" } : p));
+/** A section's pages. A step's overview has no tab of its own: the step's name links there (owner, 2026-12-24). */
+const pagesOf = (c: NavCategory) => c.pages;
 
 /* ---------------- View 1 · C ---------------- */
 
@@ -70,14 +69,21 @@ export function RailNav({ path, badge }: { path: string; badge: Badge }) {
         <nav aria-label={panel.length > 1 ? "More" : panel[0].label} className="w-[196px] overflow-y-auto border-r border-top-line bg-side px-2 py-3 text-side-ink">
           {panel.map((c) => (
             <div key={c.label} className="mb-3 last:mb-0">
-              <div className="flex items-center gap-2 px-2.5 pb-1.5 text-[12px] font-semibold text-side-muted">
-                {c.stage ? (
+              {c.stage ? (
+                <Link
+                  href={stepHref(c)}
+                  title={`${c.job} (overview)`}
+                  aria-current={isActive(stepHref(c), path) ? "page" : undefined}
+                  className={cn("mb-1 flex items-center gap-2 rounded px-2.5 py-1.5 text-[12.5px] font-semibold", isActive(stepHref(c), path) ? "bg-side-active text-side-ink" : "text-side-muted hover:bg-side-hover hover:text-side-ink")}
+                >
                   <span className="num grid size-5 place-items-center rounded-full bg-brass-strong text-[11px] text-white" aria-hidden="true">
                     {c.stage}
                   </span>
-                ) : null}
-                {c.label}
-              </div>
+                  {c.label}
+                </Link>
+              ) : (
+                <div className="px-2.5 pb-1.5 text-[12px] font-semibold text-side-muted">{c.label}</div>
+              )}
               {pagesOf(c).map((p) => (
                 <PanelLink key={p.href} p={p} path={path} badge={badge} />
               ))}

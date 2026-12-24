@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { ArrowRight, LayoutGrid } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader } from "@/components/crm";
-import { STAGES, WHERE_FIRMS } from "@/components/navData";
+import { STAGES, WHERE_FIRMS, stepHref } from "@/components/navData";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { type StageCard } from "@/lib/stageDashboard";
@@ -101,7 +101,7 @@ function StageTile({ card, states }: { card: StageCard; states?: StepState[] }) 
         </span>
         <div className="min-w-0">
           <h2 id={`stage-${card.stage}`} className="text-[14px] leading-tight font-semibold">
-            <Link href={stage.pages[0].href} className="text-ink hover:text-brass-ink hover:underline">
+            <Link href={stepHref(stage)} className="text-ink hover:text-brass-ink hover:underline">
               {stage.label}
             </Link>
           </h2>

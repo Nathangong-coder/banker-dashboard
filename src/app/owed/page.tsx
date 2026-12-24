@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, Bell, Check, CircleCheck, ListTodo, Mail, Undo2, X } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader, QueueGroup } from "@/components/crm";
+import { SmartReplyButton } from "@/components/SmartReply";
 import { ChecklistTodo } from "@/components/Checklists";
 import { Button, Card } from "@/components/ui";
 import { useStore } from "@/lib/store";
@@ -183,9 +184,12 @@ export default function OwedPage() {
         title="What you owe"
         sub={JOB}
         actions={
-          <Button icon={<Bell className="size-3.5" />} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
-            Add reminder
-          </Button>
+          <>
+            <SmartReplyButton />
+            <Button icon={<Bell className="size-3.5" />} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+              Add reminder
+            </Button>
+          </>
         }
       />
       {adding && <AddReminder contacts={contacts} />}

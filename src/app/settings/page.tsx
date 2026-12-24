@@ -1,6 +1,7 @@
 "use client";
 
 import { LayoutPicker } from "@/components/NavViews";
+import { PhoneMore } from "@/components/PhoneMore";
 
 import { TopBanksCard } from "@/components/TopBanks";
 import { AgentSettings } from "@/components/AgentSettings";
@@ -293,6 +294,7 @@ function SettingsBody() {
         right={<Badge tone="green"><ShieldCheck className="size-3" /> Bring your own keys</Badge>}
       />
 
+      <PhoneMore />
       <SettingsTabs tab={tab} sub={sub} onTab={go} />
       <div className="space-y-6">
         {tab === "profile" && (

@@ -162,14 +162,22 @@ export function demoState() {
   const jobs = jobsFor(gradYear - 1).map((j, i) => ({ id: `demo_job_${i}`, url: "https://example.com/careers", createdAt: ago(20 - i * 3), ...j }) as JobApplication);
   const infoSessions: InfoSession[] = [
     { id: "demo_is_1", title: "Barclays Investment Banking Info Session", firm: "Barclays", start: ahead(3, 17), end: ahead(3, 18), allDay: false, source: "manual", people: [] },
-    { id: "demo_is_2", title: "Houlihan Lokey Info Session", firm: "Houlihan Lokey", start: ago(4, 17), end: ago(4, 18), allDay: false, source: "manual", people: [], attended: true, pending: [{ name: "Jamie Rivera", firm: "Houlihan Lokey", note: "Talked about the TMT group", from: "manual" }] },
+    // A calendar title the way firms write them: the email still says "Houlihan Lokey Investment Banking Info Session".
+    { id: "demo_is_2", title: "Houlihan Lokey 2028 SA Diversity Info Session (must go)", firm: "Houlihan Lokey", start: ago(1, 17), end: ago(1, 18), allDay: false, source: "manual", people: [], attended: true, pending: [{ name: "Jamie Rivera", firm: "Houlihan Lokey", note: "Talked about the TMT group", from: "manual" }] },
   ];
+  // Someone met there, saved with what they talked about (the info session email's note).
+  const isDay = new Date(infoSessions[1].start);
+  const priya = contact(["Priya Shah", "Houlihan Lokey", "LA", "Tech", "Associate", "new"], contacts.length);
+  priya.metAt = [{ sessionId: "demo_is_2", at: infoSessions[1].start }];
+  priya.comment = `Met at Houlihan Lokey 2028 SA Diversity Info Session ${isDay.getMonth() + 1}/${isDay.getDate()} — how the TMT group staffs analysts on deals across both coasts`;
+  contacts.push(priya);
   // A sophomore's two cycles (sophomore internship now, junior summer analyst next), as the guided setup makes them.
   const cycles = cyclesFor("sophomore", gradYear).map((c) => ({ ...newCycle(c.summer, c.kind), offices: ["NY", "SF"], teams: ["Generalist", "Tech"] }));
   const settings = {
     ...DEFAULT_SETTINGS,
     // The class year says which summer the Process board is for (without it: next summer, an empty board).
-    profile: { ...DEFAULT_SETTINGS.profile, year: `Class of ${gradYear}` },
+    // A made-up student, so the demo's emails and invites read like real ones (no empty {{my_first_name}}).
+    profile: { ...DEFAULT_SETTINGS.profile, name: "Alex Kim", school: "UCLA", major: "Economics", phone: "555-010-0199", email: "alex.kim@example.com", year: `Class of ${gradYear}` },
     recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
     onboarding: { doneAt: ago(1) },
   };

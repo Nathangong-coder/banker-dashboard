@@ -16,6 +16,7 @@ import { aiFill } from "@/lib/draftFill";
 import { aiReady, googleClientId } from "@/lib/keys";
 import { addManualContact, enrichContacts } from "@/lib/actions";
 import { canonBank, STARTER_TARGETS } from "@/lib/banks";
+import { sessionNameOf } from "@/lib/thankYou";
 import { BANK_DOMAINS, DAY, linkedinSlug, uid } from "@/lib/util";
 import { detectRegion } from "@/lib/region";
 import { emailUsable, rulesOf } from "@/lib/outreach";
@@ -25,7 +26,7 @@ import { fillPlaceholders, hasAiSlots, missingPlaceholders, AI_SLOT } from "@/li
 import { normalizeBody, normalizeSubject, withSignature } from "@/lib/emailFormat";
 import { connectGmail, upsertDraft } from "@/lib/gmail";
 import { notePixelDraft, pixelFor } from "@/lib/trackingActions";
-import { INFO_SESSION_BODY_V1, INFO_SESSION_TEMPLATE } from "@/lib/defaults";
+import { INFO_SESSION_BODY_V1, INFO_SESSION_SUBJECT_V1, INFO_SESSION_TEMPLATE } from "@/lib/defaults";
 import { EMAIL_FONTS, type Contact, type InfoSession, type SessionPerson, type Template } from "@/lib/types";
 
 type St = ReturnType<typeof useStore.getState>;
@@ -570,21 +571,19 @@ function ensureTemplate(): Template {
   const st = useStore.getState();
   const t = st.templates.find((x) => x.id === INFO_SESSION_TEMPLATE.id);
   // A saved copy of the first wording that was never edited gets the owner's 10/2026 wording.
-  if (t && squash(t.body) !== squash(INFO_SESSION_BODY_V1)) return t;
+  if (t && squash(t.body) !== squash(INFO_SESSION_BODY_V1)) {
+    // Your wording, but the first default subject: take the owner's subject (2026-12-24).
+    if (t.subject.trim() !== INFO_SESSION_SUBJECT_V1) return t;
+    const up = { ...t, subject: INFO_SESSION_TEMPLATE.subject };
+    st.upsertTemplate(up);
+    return up;
+  }
   st.upsertTemplate(INFO_SESSION_TEMPLATE);
   return INFO_SESSION_TEMPLATE;
 }
 
-/**
- * The session's name for the email: your calendar title without "(notes)". A bare "<Firm> Info Session" at a bank reads
- * "<Firm> Investment Banking Info Session" (the owner's wording); club and other titles stay as they are.
- */
-export function sessionName(s: Pick<InfoSession, "title" | "firm">) {
-  const t = cleanTitle(s);
-  const m = t.match(/^(.+?)\s+info(?:rmation)?\s+session$/i);
-  if (m && !/investment banking|\bIB\b/i.test(t) && canonBank(m[1]) === canonBank(s.firm)) return `${m[1]} Investment Banking Info Session`;
-  return t || `${s.firm} info session`;
-}
+/** The session's name for the email: "<Bank> Investment Banking Info Session" at a bank (lib/thankYou.ts#sessionNameOf). */
+export const sessionName = (s: Pick<InfoSession, "title" | "firm">) => sessionNameOf(s.title, s.firm);
 
 /** When the session was, as read on the day the email goes out: today, yesterday, on Tuesday, last week, recently. */
 export function sessionWhenWord(start: string, sendAt: Date) {

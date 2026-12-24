@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutDashboard, LayoutGrid, GraduationCap, Mail, MailCheck, NotebookPen, Presentation, RefreshCcwDot, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, GraduationCap, HeartHandshake, Layers, Mail, MailCheck, NotebookPen, Presentation, RefreshCcwDot, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -29,6 +29,9 @@ export type NavPage = {
   hint?: string;
   /** A shortcut into a page another stage owns (a tab of it): listed in this menu, never marks this stage active. */
   shortcut?: boolean;
+  /** One of the few pages a step shows on a phone (owner, 2026-12-24: "each process should be very simple - only the
+   *  things they need"). The phone menu lists only these; the rest stay reachable by link and search. */
+  phone?: boolean;
 };
 export type NavCategory = {
   label: string;
@@ -78,12 +81,12 @@ export const STAGES: NavCategory[] = [
   {
     stage: 1,
     id: "outreach",
+    also: ["/steps/outreach"],
     label: "Cold outreach",
     icon: IceCube,
     job: "Find bankers and send first emails",
     pages: [
-      { href: "/steps/outreach", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
-      { href: "/outreach", label: "Outreach home", icon: Send, hint: "Firms missing people: find, draft and schedule first emails" },
+      { href: "/outreach", label: "Outreach home", icon: Send, hint: "Firms missing people: find, draft and schedule first emails", phone: true },
       { href: "/find", label: "Find people", icon: Search, hint: "Pick firms and who qualifies; Coverage searches LinkedIn in your browser" },
       { href: "/drafts", label: "First-email drafts", icon: Mail, hint: "Write, check and put first emails in Gmail" },
       { href: "/templates", label: "Templates", icon: FileText, hint: "Your email templates, hooks and resume" },
@@ -92,12 +95,12 @@ export const STAGES: NavCategory[] = [
   {
     stage: 2,
     id: "followups",
+    also: ["/steps/followups"],
     label: "Follow-ups",
     icon: Mail,
     job: "Nudge people who haven't replied",
     pages: [
-      { href: "/steps/followups", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
-      { href: "/followups", label: "Follow-ups due", icon: Mail, hint: "Follow-ups to draft and schedule, and who's waiting on a reply" },
+      { href: "/followups", label: "Follow-ups due", icon: Mail, hint: "Follow-ups to draft and schedule, and who's waiting on a reply", phone: true },
       { href: "/outgoing", label: "Scheduled emails", icon: Inbox, hint: "Every email on its way: drafts, scheduled in Gmail, sent" },
       { href: "/reapproach", label: "Re-approach", icon: RefreshCcwDot, hint: "Banks that never answered: what to change, the best times, new wording" },
     ],
@@ -105,55 +108,67 @@ export const STAGES: NavCategory[] = [
   {
     stage: 3,
     id: "replies",
+    also: ["/steps/replies"],
     label: "Replies",
     icon: MessagesSquare,
     job: "Answer everyone who's talking to you",
     pages: [
-      { href: "/steps/replies", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
-      { href: "/owed", label: "What you owe", icon: ListTodo, hint: "Replies, thank-yous, check-ins and reminders, by when they're due" },
+      { href: "/thank-you", label: "Write a thank-you", icon: HeartHandshake, hint: "After a coffee chat or call: what stood out, then a draft in Gmail", phone: true },
+      { href: "/session-email", label: "Info session email", icon: Presentation, hint: "Email someone you met at an info session, from your template", phone: true },
+      { href: "/invite", label: "Calendar invite", icon: CalendarPlus, hint: "Put a coffee chat on your calendar and invite them, in the IB format", phone: true },
+      { href: "/owed", label: "What you owe", icon: ListTodo, hint: "Replies, thank-yous, check-ins and reminders, by when they're due", phone: true },
       { href: "/think", label: "Replies & thank-yous", icon: Flame, hint: "Everyone who wrote back or met you, and why they're on the list" },
       { href: "/ongoing", label: "Conversations", icon: MessagesSquare, hint: "Every email thread with a banker, by who owes the next email" },
-      { href: "/info-sessions", label: "Info sessions", icon: Presentation, hint: "Sessions, who you met, thank-yous" },
+      { href: "/info-sessions", label: "Info sessions", icon: Presentation, hint: "Sessions, who you met, thank-yous", phone: true },
     ],
   },
   {
     stage: 4,
     id: "updates",
+    also: ["/steps/updates"],
     label: "Status updates",
     icon: Wrench,
     job: "Keep every firm's status right",
     pages: [
-      { href: "/steps/updates", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
       { href: "/corrections", label: "Corrections", icon: Wrench, hint: "Fix anything Coverage guessed: firms, offices, people, chats" },
-      { href: "/applications?tab=status", label: "Rejections & rounds", icon: BriefcaseBusiness, hint: "Set an application's step; Coverage reads your emails for it", shortcut: true },
+      { href: "/applications?tab=status", label: "Rejections & rounds", icon: BriefcaseBusiness, hint: "Set an application's step; Coverage reads your emails for it", shortcut: true, phone: true },
     ],
   },
   {
     stage: 5,
     id: "applications",
+    also: ["/steps/applications"],
     label: "Applications",
     icon: BriefcaseBusiness,
     job: "Apply to this cycle's programs and track each firm's process",
     pages: [
-      { href: "/steps/applications", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
-      { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and each bank's steps" },
+      { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and each bank's steps", phone: true },
       { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Where each application stands, from your emails and portals", shortcut: true },
     ],
   },
   {
     stage: 6,
     id: "prep",
+    also: ["/steps/prep"],
     label: "Interview prep",
     icon: Coffee,
     job: "Get ready for calls and interviews",
     pages: [
-      { href: "/steps/prep", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
-      { href: "/prep", label: "Coffee chat prep", icon: Coffee, hint: "Brief, questions and grading for a chat" },
-      { href: "/calendar", label: "Calendar", icon: CalendarDays, hint: "Coffee chats and info sessions on your calendar" },
+      { href: "/prep", label: "Coffee chat prep", icon: Coffee, hint: "Brief, questions and grading for a chat", phone: true },
+      { href: "/practice", label: "Interview practice", icon: Layers, hint: "Flashcards: your story, accounting, valuation, deals", phone: true },
+      { href: "/calendar", label: "Calendar", icon: CalendarDays, hint: "Coffee chats and info sessions on your calendar", phone: true },
       { href: "/log", label: "Activity log", icon: NotebookPen, hint: "Every conversation you've logged" },
     ],
   },
 ];
+
+/**
+ * A step's overview (/steps/<id>) has no entry of its own (owner, 2026-12-24: "remove the 'overview' button from the
+ * step. make the step itself linked to the overview"): the step's number and name link there everywhere. Search still
+ * finds them through these.
+ */
+export const stepHref = (c: NavCategory) => (c.id ? `/steps/${c.id}` : c.pages[0].href);
+export const STEP_PAGES: NavPage[] = STAGES.map((c) => ({ href: stepHref(c), label: `Step ${c.stage} · ${c.label}`, icon: c.icon, hint: c.job }));
 
 /** The bar's Process menu: every step's tools, a column per step. */
 export const PROCESS_MENU: NavCategory = { label: "Process", icon: Workflow, pages: STAGES.flatMap((c) => c.pages) };
@@ -223,7 +238,7 @@ export const TRACKING_PAGES: NavPage[] = TRACKING.pages;
 
 /** Every page once (shortcuts left out), for search and the phone menu. */
 export const NAV_PAGES: NavPage[] = [...NAV, ...MORE].flatMap((c) => c.pages).filter((p) => !p.shortcut);
-export const ALL_PAGES: NavPage[] = [...NAV_PAGES, ...PROFILE_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
+export const ALL_PAGES: NavPage[] = [...STEP_PAGES, ...NAV_PAGES, ...PROFILE_PAGES, ...EMAIL_PAGES.filter((p) => !p.href.startsWith("/settings"))];
 
 export function isActive(href: string, path: string) {
   if (href.includes("?")) return false;
