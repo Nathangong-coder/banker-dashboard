@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     ".claude/**",
     // Built by `npm run build:plugin` (bundled, minified).
     "plugin/recruitify/server/**",
+    // The phone app (Expo): its own package, typecheck and lint (mobile/package.json).
+    "mobile/**",
   ]),
 ]);
 

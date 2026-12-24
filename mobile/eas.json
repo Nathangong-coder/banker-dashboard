@@ -1,0 +1,9 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "development": { "developmentClient": false, "distribution": "internal", "env": { "EXPO_PUBLIC_API_URL": "https://banker-dashboard-three.vercel.app" } },
+    "preview": { "distribution": "internal", "android": { "buildType": "apk" }, "env": { "EXPO_PUBLIC_API_URL": "https://banker-dashboard-three.vercel.app" } },
+    "production": { "autoIncrement": true, "env": { "EXPO_PUBLIC_API_URL": "https://banker-dashboard-three.vercel.app" } }
+  },
+  "submit": { "production": {} }
+}
