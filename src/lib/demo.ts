@@ -6,6 +6,7 @@ import { EMPTY_APPLY } from "./apply";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
 import type { AiUsageLog } from "./aiUsage";
+import { zonedDate } from "./sendWindow";
 
 /**
  * Signed out = the demo (owner, 2026-10-25): a made-up recruiting season so a visitor can click around before signing
@@ -16,6 +17,26 @@ import type { AiUsageLog } from "./aiUsage";
 const day = 86_400_000;
 const ago = (d: number, h = 10) => new Date(Date.now() - d * day + (h - 12) * 3_600_000).toISOString();
 const ahead = (d: number, h = 18) => new Date(Date.now() + d * day + (h - 12) * 3_600_000).toISOString();
+
+/** About `d` days ago, on a Tuesday to Thursday, at `h` o'clock where they are. */
+const workday = (d: number, h: number, tz: string) => {
+  const t = new Date(Date.now() - d * day);
+  while (t.getDay() < 2 || t.getDay() > 4) t.setDate(t.getDate() - 1);
+  return zonedDate(t.getFullYear(), t.getMonth() + 1, t.getDate(), h, 12 + (d % 7) * 6 + 1, tz).toISOString();
+};
+/** A made-up Gmail conversation with no answer: what Re-approach reads (days ago, their local hour). */
+const silent = (id: string, tz: string, ...sent: [days: number, hour: number][]): Partial<Contact> => {
+  const at = sent.map(([d, h]) => workday(d, h, tz));
+  return {
+    followUps: at.length - 1,
+    sentAt: at[0],
+    lastTouchAt: at[at.length - 1],
+    lastEmailedAt: at[at.length - 1],
+    mail: { checkedAt: ago(0, 8), messages: at.map((x, i) => ({ id: `${id}-${i}`, threadId: id, at: x, dir: "out" as const, subject: "UCLA Student Seeking to Connect", snippet: "" })) },
+  };
+};
+const ET = "America/New_York";
+const PT = "America/Los_Angeles";
 
 type P = [name: string, bank: string, region: Contact["region"], team: string, position: string, status: Status, sentDaysAgo?: number, extra?: Partial<Contact>];
 const PEOPLE: P[] = [
@@ -58,6 +79,15 @@ const PEOPLE: P[] = [
     d,
     { threadId: `demo-th-${i}`, followUpDraft: { gmailDraftId: `demo-draft-${i}`, messageId: `demo-msg-${i}`, step: 1, createdAt: ago(0, 9) } },
   ]),
+  // Banks that never answered (Re-approach): one that had every follow-up, with someone new on another team, and one
+  // that reads the emails.
+  ["Harper Quinn", "William Blair", "NY", "Tech", "Analyst", "ignored", 45, silent("wb1", ET, [45, 9], [38, 10], [31, 9])],
+  ["Miles Romero", "William Blair", "NY", "Tech", "Associate", "ignored", 44, silent("wb2", ET, [44, 9], [37, 9], [30, 10])],
+  ["Ivy Tran", "William Blair", "NY", "Healthcare", "Analyst", "new"],
+  ["Caleb Stone", "Stifel", "SF", "Tech", "Analyst", "followed_up", 23, silent("st1", PT, [23, 17], [15, 9])],
+  ["Nora Blake", "Stifel", "SF", "Tech", "Associate", "sent", 9, silent("st2", PT, [9, 10])],
+  ["Simon Achebe", "Robert W. Baird", "NY", "Generalist", "Analyst", "followed_up", 17, silent("bd1", ET, [17, 9], [9, 9])],
+  ["Lila Moreno", "Robert W. Baird", "NY", "Generalist", "Analyst", "sent", 8, silent("bd2", ET, [8, 11])],
 ];
 
 function contact([name, bank, region, team, position, status, sent, extra]: P, i: number): Contact {

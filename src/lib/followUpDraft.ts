@@ -4,7 +4,8 @@ import { useStore } from "./store";
 import { aiFill } from "./draftFill";
 import { connectGmail, upsertDraft } from "./gmail";
 import { notePixelDraft, pixelFor } from "./trackingActions";
-import { fillPlaceholders, followUpTemplate, hasAiSlots, missingPlaceholders, AI_SLOT } from "./template";
+import { followUpFor } from "./timingRun";
+import { fillPlaceholders, hasAiSlots, missingPlaceholders, AI_SLOT } from "./template";
 import { EMAIL_FONTS, type Contact } from "./types";
 import { pendingFollowUpDraft } from "./followups";
 import { addSmartMention } from "./mentionDrafts";
@@ -23,7 +24,8 @@ import { smartFollowUpLines, withSmartLines } from "./followUpSmart";
  */
 export async function draftFollowUp(c: Contact, opts: { mailtoFallback: boolean; templateOnly?: boolean }) {
   const s = useStore.getState();
-  const t = followUpTemplate(c, s.templates);
+  const pick = followUpFor(c, s);
+  const t = pick.template;
   if (!t) throw new Error("Create a follow-up template on the Templates page first.");
   if (!c.email) throw new Error(`${c.name} has no email yet.`);
   const subject = followUpSubject(c, t.subject);
@@ -79,8 +81,8 @@ export async function draftFollowUp(c: Contact, opts: { mailtoFallback: boolean;
   notePixelDraft(pixel, d);
   useStore.getState().updateContact(
     c.id,
-    { followUpDraft: { gmailDraftId: d.id, messageId: d.message.id, step, createdAt: new Date().toISOString(), body, subject } },
-    { at: new Date().toISOString(), type: "note", note: `Follow-up #${step} drafted in Gmail${opts.templateOnly ? " (your template, no AI)" : ""}${smart.length ? ` · added: ${smart.map((l) => l.why).join("; ")}` : ""}` },
+    { followUpWording: s.settings.timing?.wording ? [...(c.followUpWording ?? []).filter((x) => x.step !== step), { step, wording: pick.wording, test: pick.test }] : c.followUpWording, followUpDraft: { gmailDraftId: d.id, messageId: d.message.id, step, createdAt: new Date().toISOString(), body, subject } },
+    { at: new Date().toISOString(), type: "note", note: `Follow-up #${step} drafted in Gmail${opts.templateOnly ? " (your template, no AI)" : ""}${pick.wording === "new" ? " · new wording" : ""}${smart.length ? ` · added: ${smart.map((l) => l.why).join("; ")}` : ""}` },
   );
   return true;
 }

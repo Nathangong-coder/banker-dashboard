@@ -156,6 +156,8 @@ export interface Contact {
    * "Follow-up gap" / "Follow-up day" results (the planner picks 6, 7 or 8 days and Tue / Wed / Thu at random).
    */
   followUpLog?: { step: number; at: string; gapDays: number }[];
+  /** Which follow-up wording each step was drafted with while testing (lib/reapproach.ts); `test` = by the 50/50 split. */
+  followUpWording?: { step: number; wording: "current" | "new"; test: boolean }[];
   repliedAt?: string;
   /** The latest email you sent them, replies included (Gmail sync). Check-ins and thank-yous are timed from it. */
   lastEmailedAt?: string;
@@ -618,6 +620,11 @@ export interface Settings {
   findPeople?: { banks: Record<string, Record<string, number>>; levels: import("./peopleSearch").Seniority[]; verify: boolean; findEmails: boolean; watch?: boolean; at: string };
   /** When sends go out (lib/sendWindow.ts). undefined = 9–11 AM the recipient's time, weekdays. */
   sendWindow?: import("./sendWindow").SendWindow;
+  /**
+   * Suggested follow-up times (lib/sendTiming.ts). `off` = random times in the send window; `wide` = also test Mondays,
+   * Fridays and 1–3 PM; `wording` = test the "something new" follow-ups against yours (lib/reapproach.ts).
+   */
+  timing?: { off?: boolean; wide?: boolean; wording?: boolean };
   /** Open tracking: `on` adds an invisible image to emails Coverage makes (lib/trackingActions.ts). undefined = off. */
   tracking?: {
     on?: boolean;

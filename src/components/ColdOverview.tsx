@@ -51,6 +51,8 @@ export function ColdOverview({ onDue }: { onDue?: (bankKey: string) => void }) {
       }),
     [contacts, now, taste, followUp, banks, running],
   );
+  // Someone at the bank (any office) answered: it isn't a silent bank, so there's nothing to re-approach.
+  const answered = useMemo(() => new Set(sections.flatMap((s) => s.groups.filter((g) => g.replied || g.talking).map((g) => g.bankKey))), [sections]);
   // Gone quiet starts folded: nothing to send there, only people to find.
   const [closed, setClosed] = useState<Set<string>>(() => new Set(["quiet", "process"]));
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -90,7 +92,7 @@ export function ColdOverview({ onDue }: { onDue?: (bankKey: string) => void }) {
             {!folded && (
               <ul className="divide-y divide-line border-t border-line">
                 {s.groups.map((g) => (
-                  <GroupRow key={g.key} g={g} top={inTaste(taste, g.bankKey)} open={open.has(g.key)} onToggle={() => setOpen(flip(open, g.key))} onDue={onDue} />
+                  <GroupRow key={g.key} g={g} silent={!answered.has(g.bankKey) && s.id !== "process"} top={inTaste(taste, g.bankKey)} open={open.has(g.key)} onToggle={() => setOpen(flip(open, g.key))} onDue={onDue} />
                 ))}
               </ul>
             )}
@@ -101,7 +103,7 @@ export function ColdOverview({ onDue }: { onDue?: (bankKey: string) => void }) {
   );
 }
 
-function GroupRow({ g, top, open, onToggle, onDue }: { g: ColdGroup; top: boolean; open: boolean; onToggle: () => void; onDue?: (bankKey: string) => void }) {
+function GroupRow({ g, silent, top, open, onToggle, onDue }: { g: ColdGroup; silent: boolean; top: boolean; open: boolean; onToggle: () => void; onDue?: (bankKey: string) => void }) {
   const place = [g.office || "office unknown", g.teams.join(", ")].filter(Boolean).join(" · ");
   return (
     <li>
@@ -143,9 +145,16 @@ function GroupRow({ g, top, open, onToggle, onDue }: { g: ColdGroup; top: boolea
               </li>
             ))}
           </ul>
-          <Link href={`/bank?key=${encodeURIComponent(g.bankKey)}#desks`} className="mt-1 inline-block text-[12px] font-medium text-brass-ink hover:underline">
-            Open {g.bank}
-          </Link>
+          <span className="mt-1 flex flex-wrap gap-x-4 text-[12px] font-medium text-brass-ink">
+            <Link href={`/bank?key=${encodeURIComponent(g.bankKey)}#desks`} className="hover:underline">
+              Open {g.bank}
+            </Link>
+            {silent && (
+              <Link href={`/reapproach?bank=${encodeURIComponent(g.bankKey)}`} className="hover:underline">
+                What to change here
+              </Link>
+            )}
+          </span>
         </div>
       )}
     </li>

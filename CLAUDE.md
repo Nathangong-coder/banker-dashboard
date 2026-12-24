@@ -42,6 +42,7 @@ npm run check:jobs                            # job finder: career boards from l
 npm run check:sync                            # account sync docs: round trip, one edit = one doc, tombstones, two tabs adding, push batches
 npm run check:outreachhome                    # Outreach home: board ranking, LinkedIn queries / cards, word-for-word follow-ups
 npm run check:followtiming                    # follow-up timing (draft day 5 / warn 6 / due + alert 7), smart lines, alerts
+npm run check:timing                          # follow-up times suggested from your own sends, silent banks: what to change, follow-up wording test
 npm run check:rolodex                         # Rolodex: who replied / talked / referred, order, filters, CSV
 npm run check:pageviews                       # bank page desk sections (everyone once), Cold outreach + Outreach home sections
 npm run check:flow                            # find → bank offices → draft → schedule → deleted draft, schedule runs, LinkedIn v2, tracking status
@@ -2637,3 +2638,27 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   = 1 store read. `bookKey` moved to `banks.ts`. `gmailTrack.ts#plainText` now drops CSS and decodes entities (Workday mail is HTML-only).
 - To-do reminders, the Process board and the job itself are still made by the dashboard the next time it opens.
 - Tested 2026-12-22 with a scratch harness (fake store + Gmail). **Not run:** a deployed tick, a real text, the browser's claim call while signed in.
+
+## Re-approach: suggested times, silent banks, follow-up wording (owner, 2026-12-24; `check:timing`)
+
+- **Why:** the owner picked "Plan 2 with timing": try different days / hours for follow-ups 1 and 2, use what worked at banks of the same caliber, and use the
+  open rate to see whether the content needs changing. No single bank has enough
+  emails to show a best time, so everything is pooled by bank type (then everyone).
+- **`lib/sendTiming.ts`** (pure): `touchesOf` = every cold email before a reply (Gmail ledger, else sheet dates; a date with no time has no hour; met / referred / bounced
+  left out; under 3 days old with no reply = not counted). `learnTiming` = an index per weekday and per hour against what emails of that step usually get, shrunk (type →
+  everyone → 1). `suggester` = one per batch: about 70% the best slot so far, 30% (or all, under 30 emails to that type) the least tried; never a slot that person
+  ignored while another is open; slots others at the bank ignored rank lower; ≤ 8 an hour per zone, and full days spill to the next send days; same answer every
+  time (hash, no random). A time is only called the best with 12+ emails and 3+ answers. `isQuietDay` = Dec 23 – Jan 3,
+  Thanksgiving Wed–Fri, bank holidays.
+- **`planSends` takes `prefer` + `skip`** (nothing passed = as before). `lib/timingRun.ts` reads the store: `planWithTiming` (Coverage's queue + the Gmail list: follow-ups
+  only; first emails stay random, that even spread is the data), `timingPlan` (Schedule dialog's "Suggested for each person", the default when every email is a follow-up).
+  Someone who opened the last email 3+ times on 2+ days may be followed up from day 4 (`soonerWhenHot` in `notBeforeOf`; `lateSends` uses the usual spacing).
+- **/reapproach** (Follow-ups): Silent banks (`lib/reapproach.ts#silentBanks`, one move each: follow up now / change what you say / change when you send / try someone new /
+  give it time; opens compared with similar banks only; works with tracking off; people who had every follow-up are never offered again), Best times (per type, with
+  ranges), Wording. `?bank=<key>`, `?view=times|wording`. Linked from Cold outreach rows, the bank page, the send window settings.
+- **Wording test** (`settings.timing.wording`, off by default): `defaults.ts#FOLLOW_UP_NEW` (one question by email; who else to ask) against the owner's two. `timingRun.ts#followUpFor`
+  picks (50/50 by person; always the new one after an open with no answer, not counted in the test) and `contact.followUpWording` records it. Never use
+  `followUpTemplate` to choose what to draft: it only returns the usual one.
+- Settings: `settings.timing {off, wide, wording}`; `wide` = also Mondays, Fridays, 1–3 PM.
+- Later (owner's idea, not built): other users' opt-in counts (needs enough users + a privacy page update), bank campaigns (Plan 3).
+- Click-tested 2026-12-24 on the 127.0.0.1 demo at 1400 / 390 px. **Not run:** the owner's real data in the browser, a real follow-up drafted with the new wording.
