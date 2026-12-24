@@ -1,5 +1,7 @@
 "use client";
 
+import { usePhone } from "@/lib/usePhone";
+
 import { Check, Puzzle, X } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
@@ -179,7 +181,9 @@ export function GetStarted() {
  */
 export function ConfirmTopBanks() {
   const taste = useTaste();
-  if (taste?.confirmedAt) return null;
+  // A computer job (owner, 2026-12-24): on a phone the "On a computer" banner reminds instead.
+  const phone = usePhone();
+  if (taste?.confirmedAt || phone) return null;
   const names = taste?.firms.map((f) => f.name) ?? [];
   return (
     <Card className="mb-3">

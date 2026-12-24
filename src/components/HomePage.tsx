@@ -13,6 +13,8 @@ import { Badge, Card, CardHeader, PageHeader } from "@/components/ui";
 import { ToVerifyLink } from "@/components/ToVerify";
 import { WorkbookEmpty } from "@/components/WorkbookControls";
 import { ConfirmTopBanks, GetStarted, RecruitingCycles } from "@/components/RecruitingHome";
+import { PhoneHome } from "@/components/PhoneHome";
+import { usePhone } from "@/lib/usePhone";
 import { FunnelCard, PieCards, ProcessStrip, StatCards, TopBanks, WeeklyCharts, useHomeBanks, useHomeData } from "@/components/HomeDashboard";
 
 function greeting(name: string) {
@@ -80,6 +82,9 @@ export function HomePage() {
 
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const title = greeting(profileName);
+  // A phone gets the four things people do on the go (components/PhoneHome.tsx); the charts stay on the computer.
+  const phone = usePhone();
+  if (phone) return <PhoneHome title={title} />;
 
   if (!meta && contacts.length === 0) {
     // Set up (or the guided setup skipped): the checklist and your cycles, with the spreadsheet as one optional way in.

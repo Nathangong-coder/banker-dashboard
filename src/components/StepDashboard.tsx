@@ -35,7 +35,7 @@ export function StepDashboard({ id }: { id: string }) {
   const at = (st: StepState) => rows.filter((r) => r.steps[n - 1]?.state === st);
   const counts = Object.fromEntries((["now", "active", "todo", "done", "na"] as StepState[]).map((st) => [st, at(st).length])) as Record<StepState, number>;
   const total = rows.length || 1;
-  const tools = stage.pages.filter((p) => !p.href.startsWith("/steps/"));
+  const tools = stage.pages;
   const side = [...at("done"), ...at("na")];
 
   return (

@@ -39,6 +39,7 @@ import { useBoot } from "./useBoot";
 import { ContactEditorHost } from "./EditContact";
 import { EmailFinderHost } from "./FindEmail";
 import { TasteFullHost } from "./TasteFull";
+import { DesktopTodos } from "./DesktopTodos";
 import { useSession } from "@/lib/session";
 import { useLandingHome } from "@/lib/homeGate";
 import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadge, linkServerAccount } from "./Account";
@@ -469,6 +470,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {booted && !isPublic && mode === "legacy" && <LegacyBar />}
       {ready && !isPublic && mode === "account" && <AnnouncementBar />}
       {ready && !isPublic && mode !== "demo" && <ExtensionUpdateBar />}
+      {ready && !isPublic && <DesktopTodos />}
 
       <div className="flex min-h-0 flex-1">
         {side}

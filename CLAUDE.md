@@ -2738,3 +2738,27 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   Server routes by curl: PKCE right / wrong verifier / reused code, bad redirects refused, cross-site cookie writes still
   refused. **Not run:** real Google sign-in from a phone (Expo Go / a build), a real Gmail draft, iOS / Android devices.
   **Before App Store review:** Sign in with Apple (guideline 4.8) isn't built.
+
+## The phone website + steps without "Overview" (owner, 2026-12-24)
+
+- **Why:** "the mobile website looks really good and we can just use that - i'd just simplify things down". Phone =
+  under 768 px (`lib/usePhone.ts`; prefer `md:` classes, use the hook where rendering both layouts is heavy).
+- **Steps link to their overview:** the "Step overview" pages are gone from `navData.tsx#STAGES`; a step's number /
+  name links to `/steps/<id>` everywhere (`stepHref`; side rail, View 1 · C panel, phone menu, Process menu, Pipeline
+  cards). `also: ["/steps/<id>"]` keeps the page in its step; `STEP_PAGES` keeps them in global search.
+- **Phone menu** (`AppNav.tsx#MobileMenu`): Home, Pipeline, the 6 steps (name = overview link) with only their
+  `NavPage.phone` pages, one "Settings & more" link (`/settings`, where `PhoneMore.tsx` says it's easier on a computer
+  and lists every page the menu leaves out), light / dark, sign in / out.
+- **Phone home** (`PhoneHome.tsx`, from `HomePage.tsx`): four tiles (Thank-you email → `/thank-you`, Info session
+  notes → `/info-sessions`, Prep for a chat → `/prep`, Interview prep → `/practice`), Owed a thank-you, Coming up.
+- **Desktop-only on a phone:** confirming your top 10 (`ConfirmTopBanks`) and meetings to verify (`ToVerify`,
+  `VerifyList`, `ToVerifyLink`) render nothing; `DesktopTodos.tsx` (under the header, × = until tomorrow) names them.
+- **New pages:** `/thank-you` (who → chat or the info session they were met at → "What stood out?" in your words →
+  editable email → Gmail draft via `upsertDraft`; nothing sent; `lib/thankYou.ts`, your `tpl_infosession` word for
+  word) and `/practice` (flashcards, `lib/prepDecks.ts` = the phone app's decks).
+- **Sideways layouts on a phone:** Process board = steps top to bottom with a "Move" picker (`ProcessPhone.tsx`);
+  Coverage map = one Offices column of small squares (`CoverageGrid.tsx#MiniCell`); Info sessions table = Session +
+  Status only.
+- Checked on the 127.0.0.1 demo at 390 px (home, menu, process, coverage, info sessions, thank-you flow to the
+  sign-in stop, practice, settings) and 1400 px (sidebar, step overview): no horizontal scroll, no page errors.
+  **Not run:** a real Gmail draft from `/thank-you`, a real phone (iOS Safari / Android Chrome).

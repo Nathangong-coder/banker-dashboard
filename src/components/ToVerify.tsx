@@ -10,6 +10,7 @@ import type { Contact } from "@/lib/types";
 import type { ChatRecord } from "@/lib/chatEvidence";
 import { NO_MEETINGS, settled, verifyRows, type MeetingAnswer, type MeetingRec, type VerifyRow } from "@/lib/meetings";
 import { KIND_WORD, answerMeeting } from "@/lib/meetingActions";
+import { usePhone } from "@/lib/usePhone";
 
 /**
  * To verify (owner, 2026-12-24: "under like today there's a to verify… with easy yes/no buttons"): every meeting
@@ -43,7 +44,15 @@ export function useVerifyRows(now: number, only?: (c: Contact) => boolean): Veri
 type Done = { key: string; at: string; who: string; said: string; undo: () => void };
 
 /** The questions themselves (no card around them): also used on a bank's page. */
-export function VerifyList({ rows, compact }: { rows: VerifyRow[]; compact?: boolean }) {
+/**
+ * Meetings to verify are a computer job (owner, 2026-12-24: "meetings to verify should be a desktop-only. just make
+ * sure that some banner will pop up to remind ppl about it"): on a phone these render nothing and the
+ * "On a computer" banner (components/DesktopTodos.tsx) counts them instead.
+ */
+export function VerifyList(props: { rows: VerifyRow[]; compact?: boolean }) {
+  return usePhone() ? null : <VerifyListWide {...props} />;
+}
+function VerifyListWide({ rows, compact }: { rows: VerifyRow[]; compact?: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const [done, setDone] = useState<Done[]>([]);
   const answer = (r: VerifyRow, kind: MeetingAnswer) => {
@@ -127,6 +136,9 @@ export function VerifyList({ rows, compact }: { rows: VerifyRow[]; compact?: boo
 
 /** Home: one line to the list, only when there's something to answer. */
 export function ToVerifyLink() {
+  return usePhone() ? null : <ToVerifyLinkWide />;
+}
+function ToVerifyLinkWide() {
   const [now] = useState(() => Date.now());
   const n = useVerifyRows(now).length;
   if (!n) return null;
@@ -142,6 +154,9 @@ export function ToVerifyLink() {
 }
 
 export function ToVerify() {
+  return usePhone() ? null : <ToVerifyWide />;
+}
+function ToVerifyWide() {
   const contacts = useStore((s) => s.contacts);
   const meetings = useStore((s) => s.coverage.meetings) ?? NO_MEETINGS;
   const [now] = useState(() => Date.now());
