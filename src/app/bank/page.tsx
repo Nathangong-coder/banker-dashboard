@@ -2,11 +2,16 @@
 
 import Link from "@/components/Link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { BookOpen, Briefcase, Building2, ExternalLink, Globe, MessageSquareText, Pencil, Search, Star } from "lucide-react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { BookOpen, Briefcase, Building2, CalendarDays, CircleHelp, ExternalLink, Globe, MessageSquareText, Pencil, Search, Star } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { columnsOf } from "@/lib/processTracker";
 import { chatCount, chatsToCheck } from "@/lib/chatEvidence";
+import { settled } from "@/lib/meetings";
+import { canonBank } from "@/lib/banks";
+import type { Contact } from "@/lib/types";
+import { keepNetworking } from "@/lib/meetingActions";
+import { MeetingTypeMenu, VerifyList, useVerifyRows } from "@/components/ToVerify";
 import { BankPeople } from "@/components/BankPeople";
 import { moveToColumn, toggleStar, useBankViews } from "@/components/useBankViews";
 import { Path, RecordHeader, RelatedCard } from "@/components/crm";
@@ -65,7 +70,9 @@ function Bank() {
       off = true;
     };
   }, [needsInfo, name, key]);
-  const checks = useMemo(() => (v ? v.r.allContacts.flatMap((c) => chatsToCheck(c, now).map((r) => ({ c, r }))) : []), [v, now]);
+  const atBank = useCallback((c: Contact) => canonBank(c.bank) === key, [key]);
+  const checks = useVerifyRows(now, atBank);
+  const interviews = useMemo(() => Object.values(coverage.meetings ?? {}).filter((m) => (m.kind === "interview" || m.kind === "screen") && settled(m) && canonBank(m.firm ?? "") === key).sort((a, b) => b.at.localeCompare(a.at)), [coverage.meetings, key]);
   const talked = useMemo(
     () => (v ? v.r.allContacts.map((c) => ({ c, n: chatCount(c, now), q: chatsToCheck(c, now).length })).filter((x) => x.n || x.q).sort((a, b) => b.n - a.n) : []),
     [v, now],
@@ -215,19 +222,24 @@ function Bank() {
             )}
             <p className="mt-2 text-[12px] text-muted">Counted when your calendar and a thank-you email agree, or you logged / confirmed it.</p>
           </RelatedCard>
-          {checks.length > 0 && (
-            <RelatedCard title="Chats to confirm" icon={<MessageSquareText />} count={checks.length} footer={<Link href="/owed" className="text-brass-ink hover:underline">Confirm them</Link>}>
-              <ul className="grid gap-1.5 text-[13px]">
-                {checks.map(({ c, r }) => (
-                  <li key={`${c.id}|${r.day}`}>
-                    <><Link href={`/person?id=${enc(c.id)}`} className="text-brass-ink hover:underline">
-                      {c.name}
-                    </Link><EditContactButton id={c.id} name={c.name} className="ml-0.5 align-middle" /></>
-                    <span className="text-muted"> · {new Date(`${r.day}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
-                    <div className="text-[12px] text-muted">{r.why}</div>
+          {interviews.length > 0 && (
+            <RelatedCard title="Interviews" icon={<CalendarDays />} count={interviews.length}>
+              <ul className="grid gap-1 text-[13px]">
+                {interviews.map((m) => (
+                  <li key={m.id} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate">
+                      {new Date(m.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                      <span className="text-muted"> · {m.people.map((id) => v.r.allContacts.find((c) => c.id === id)?.name).filter(Boolean).join(", ") || "Interviewer not on the invite"}</span>
+                    </span>
+                    <MeetingTypeMenu target={{ id: m.id, contactIds: m.people, at: m.at, end: m.end, firm: m.firm, title: m.title }} kind={m.kind} round={m.round} />
                   </li>
                 ))}
               </ul>
+            </RelatedCard>
+          )}
+          {checks.length > 0 && (
+            <RelatedCard title="To verify" icon={<CircleHelp />} count={checks.length}>
+              <VerifyList rows={checks} compact />
             </RelatedCard>
           )}
         </div>
@@ -290,6 +302,7 @@ function BankSummary({ v, steps, onChangeStep }: { v: BankView; steps: { id: str
   const first = (name: string) => name.split(" ")[0];
   const step = steps.find((s) => s.id === v.column.id);
   const paused = INTERVIEW_STEPS.has(v.column.id);
+  const ok = useStore((s) => !!s.coverage.screenOk?.[v.r.key]);
   const bits = [
     people.length ? `You know ${people.length} ${people.length === 1 ? "person" : "people"} here` : "You don't know anyone here yet",
     replied ? `${replied} replied` : "",
@@ -305,6 +318,16 @@ function BankSummary({ v, steps, onChangeStep }: { v: BankView; steps: { id: str
           </span>
           <button type="button" onClick={onChangeStep} className="font-medium text-brass-ink hover:underline">
             Change the step
+          </button>
+        </div>
+      )}
+      {!paused && v.screenAt && !ok && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-blue-soft px-4 py-2 text-[13px] text-ink-2">
+          <span>
+            <span className="font-semibold text-ink">Networking eased off here:</span> you spoke with HR on {new Date(v.screenAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, so it&rsquo;s off Outreach.
+          </span>
+          <button type="button" onClick={() => keepNetworking(v.r.key)} className="font-medium text-brass-ink hover:underline">
+            Keep networking
           </button>
         </div>
       )}

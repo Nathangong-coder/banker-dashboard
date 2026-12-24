@@ -1,0 +1,10 @@
+{
+  "name": "coverage",
+  "version": "1.0.0",
+  "description": "Your Coverage recruiting tracker in Claude: see who to follow up with, prepare for coffee chats, log conversations, write outreach and check application deadlines. Works with a free Coverage account.",
+  "author": { "name": "Nathan Gong", "url": "https://banker-dashboard-three.vercel.app" },
+  "homepage": "https://banker-dashboard-three.vercel.app/connectors",
+  "repository": "https://github.com/Nathangong-coder/banker-dashboard",
+  "license": "MIT",
+  "keywords": ["recruiting", "networking", "internships", "investment banking", "productivity"]
+}

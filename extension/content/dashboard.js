@@ -2,16 +2,25 @@
 // It is the bridge between the extension and the dashboard tab, both ways:
 // - extension → dashboard: the worker asks the dashboard to plan an autofill (your application info lives in the
 //   dashboard, not in the extension) and reports how a batch fill is going; the answer comes back here.
-// - dashboard → extension (1.3): "Fill selected" and the opt-in LinkedIn / Handshake job search are started from the
-//   dashboard's buttons. Only a fixed list of commands is relayed, and the worker checks they come from the
+// - dashboard → extension (1.3): "Fill selected" is started from the dashboard's button. Only a fixed list of commands is relayed, and the worker checks they come from the
 //   dashboard address set in Options.
 // - saved logins (1.3.1): the PIN-encrypted vault is kept in your account through the dashboard ("vault"), so it
 //   follows you to other browsers. The PIN never leaves the extension.
 // The dashboard side is src/lib/applyBridge.ts. Messages are only exchanged with this same window.
 (() => {
   const CHANNEL = "coverage-ext";
-  const ALLOWED = new Set(["plan", "planMore", "submitted", "fillStatus", "foundJob", "finderStatus", "vault", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "pixelKey", "pixelSent", "pixelSeen", "pixelStatus", "peopleFound", "peopleStatus", "profileRead", "agentStep", "agentAsk", "agentDone", "timing"]);
-  const COMMANDS = new Set(["fillJobs", "focusJob", "linkedinJobs", "handshakeJobs", "scheduleInGmail", "warmGmail", "findPeople", "readProfiles", "stopPeople", "agentTask", "agentStop"]);
+  const ALLOWED = new Set(["plan", "planMore", "submitted", "fillStatus", "vault"]);
+  const COMMANDS = new Set(["fillJobs", "focusJob"]);
+  const features = { fillJobs: true };
+  let build = "store";
+  // gmail-track:start
+  for (const t of ["pixelKey", "pixelSent", "pixelSeen", "pixelStatus"]) ALLOWED.add(t);
+  // gmail-track:end
+  // lab:start
+  build = "test";
+  for (const t of ["foundJob", "finderStatus", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "peopleFound", "peopleStatus", "profileRead", "agentStep", "agentAsk", "agentDone", "timing"]) ALLOWED.add(t);
+  for (const t of ["linkedinJobs", "handshakeJobs", "scheduleInGmail", "warmGmail", "findPeople", "readProfiles", "stopPeople", "agentTask", "agentStop"]) COMMANDS.add(t);
+  // lab:end
   const pending = new Map();
   // After the extension is reloaded or updated, this copy (already in the open tab) can't reach it any more: every
   // chrome.* call throws "Extension context invalidated". Say so to the page (it shows "reload this tab") instead.
@@ -25,16 +34,19 @@
   const stale = () => window.postMessage({ channel: CHANNEL, kind: "stale" }, location.origin);
   const hello = async () => {
     if (!alive()) return stale();
-    // What this copy can do: the store build has no LinkedIn access, so LinkedIn job search is off there.
-    const { linkedinAgent, handshakeAgent, linkedinPeople, gmailSchedule } = await chrome.storage.local
-      .get(["linkedinAgent", "handshakeAgent", "linkedinPeople", "gmailSchedule"])
-      .catch(() => ({}));
+    // lab:start
+    // What this copy can do, from the switches in Options (test build).
+    const on = await chrome.storage.local.get(["linkedinAgent", "handshakeAgent", "linkedinPeople", "gmailSchedule"]).catch(() => ({}));
+    Object.assign(features, { linkedinJobs: on.linkedinAgent === true, handshakeJobs: on.handshakeAgent === true, linkedinPeople: on.linkedinPeople === true, gmailSchedule: on.gmailSchedule === true });
+    // lab:end
     window.postMessage(
       {
         channel: CHANNEL,
         kind: "hello",
         version: chrome.runtime.getManifest().version,
-        features: { fillJobs: true, linkedinJobs: linkedinAgent === true, handshakeJobs: handshakeAgent === true, linkedinPeople: linkedinPeople === true, gmailSchedule: gmailSchedule === true },
+        features,
+        // "store" = updated by the Chrome Web Store, "test" = loaded unpacked from the repo.
+        build,
       },
       location.origin,
     );

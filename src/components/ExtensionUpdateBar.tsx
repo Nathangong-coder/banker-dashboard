@@ -17,7 +17,9 @@ export function versionNewer(a: string, b: string) {
 /** The extension in this browser is older than the one this dashboard was built with (its newer switches don't reach us). */
 export function useExtensionOutdated() {
   const v = useExtension((s) => s.version);
-  return !!v && versionNewer(SITE.extension.version, v) ? v : null;
+  // A copy from the Chrome Web Store updates itself once Google has approved the new version: nothing to press.
+  const fromStore = useExtension((s) => s.build === "store");
+  return !!v && !fromStore && versionNewer(SITE.extension.version, v) ? v : null;
 }
 
 /**

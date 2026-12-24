@@ -8,9 +8,9 @@ import { callApi } from "./api";
 import { hookFor } from "./hooks";
 import { DEFAULT_GENERAL_QUESTIONS, DEFAULT_GRADING_RULES } from "./defaults";
 import { allocateConversationRow } from "./workbook";
+import { chatPatch, type LogInput } from "./chatLog";
 import { cleanRubric } from "./gradeRubric";
-import { latestIso, uid } from "./util";
-import type { ChatGrade, ChatLog, Contact, ConversationKind, Settings, Status } from "./types";
+import type { ChatGrade, ChatLog, Contact, Settings } from "./types";
 import type { ConversationRow } from "./conversations";
 
 const takenRows = (contacts: Contact[]) => new Set(contacts.flatMap((c) => (c.convRef ? [`${c.convRef.sheet}:${c.convRef.row}`] : [])));
@@ -31,20 +31,7 @@ export function ensureConvRef(contactId: string): boolean {
   return true;
 }
 
-/** Status after a conversation actually happened (never moves a person backwards). */
-const TALKED: Status[] = ["new", "drafted", "sent", "followed_up", "replied"];
-
-export interface LogInput {
-  kind: ConversationKind;
-  at: string;
-  notes?: string;
-  docUrl?: string;
-  /** How it felt (tone the notes don't carry). */
-  feel?: string;
-  transcript?: string;
-  grade?: ChatGrade;
-  source?: string;
-}
+export type { LogInput } from "./chatLog";
 
 /**
  * Record a conversation on a person and update what it implies: an email counts as an email sent (first email or the
@@ -55,29 +42,8 @@ export function logConversation(contactId: string, input: LogInput): { chat: Cha
   const s = useStore.getState();
   const c = s.contacts.find((x) => x.id === contactId);
   if (!c) throw new Error("That person isn't in your contacts anymore.");
-  const chat: ChatLog = {
-    id: uid("chat"),
-    at: input.at,
-    kind: input.kind,
-    notes: input.notes?.trim() || undefined,
-    docUrl: input.docUrl?.trim() || undefined,
-    feel: input.feel?.trim() || undefined,
-    transcript: input.transcript?.trim() || undefined,
-    grade: input.grade,
-    source: input.source ?? "log",
-  };
-  const patch: Partial<Contact> = { chats: [chat, ...(c.chats ?? [])].sort((a, b) => b.at.localeCompare(a.at)) };
-  if (input.kind === "email") {
-    if (!c.sentAt) {
-      patch.sentAt = input.at;
-      patch.lastTouchAt = input.at;
-      if (c.status === "new" || c.status === "drafted") patch.status = "sent";
-    } else patch.lastEmailedAt = latestIso(c.lastEmailedAt, input.at);
-  } else if (input.kind !== "info_session" && input.kind !== "other") {
-    if (TALKED.includes(c.status)) patch.status = "call_scheduled";
-    if (!c.repliedAt && c.sentAt) patch.repliedAt = input.at;
-  }
-  s.updateContact(c.id, patch, { at: new Date().toISOString(), type: "note", note: `Logged: ${input.kind.replace("_", " ")}` });
+  const { chat, patch, note } = chatPatch(c, input);
+  s.updateContact(c.id, patch, { at: new Date().toISOString(), type: "note", note });
   return { chat, row: ensureConvRef(c.id) };
 }
 

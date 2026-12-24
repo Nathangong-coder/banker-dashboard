@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { SITE } from "@/lib/site";
 import { Lexend_Deca, IBM_Plex_Mono } from "next/font/google";
 import { Shell } from "@/components/Shell";
+import { HOME_SCRIPT } from "@/lib/homeScript";
 import "./globals.css";
 
 // Lexend Deca everywhere, headings included (owner, 2026-10-19). Mono is only for code-like text (cell refs, ids).
@@ -16,8 +17,9 @@ export const metadata: Metadata = {
   title: { default: `${SITE.name}: ${SITE.tagline}`, template: `%s · ${SITE.name}` },
   description: SITE.description,
   applicationName: SITE.name,
-  alternates: { canonical: "/" },
-  openGraph: { type: "website", siteName: SITE.name, title: `${SITE.name}: ${SITE.tagline}`, description: SITE.description, url: "/" },
+  // No canonical or og:url here: every page inherits this, and they all used to say they were copies of "/". Public
+  // pages name their own; app pages (behind sign-in, empty for Google) say noindex in their layout.tsx.
+  openGraph: { type: "website", siteName: SITE.name, title: `${SITE.name}: ${SITE.tagline}`, description: SITE.description },
   twitter: { card: "summary_large_image", title: `${SITE.name}: ${SITE.tagline}`, description: SITE.description },
   manifest: "/manifest.webmanifest",
   // Google Search Console ownership (the OAuth consent screen's home page must be a site you verified): the tag's
@@ -31,7 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT + HOME_SCRIPT }} />
       </head>
       <body className="min-h-full">
         <Shell>{children}</Shell>

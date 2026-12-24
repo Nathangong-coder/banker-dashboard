@@ -13,10 +13,10 @@ export const SITE = {
    */
   extension: {
     chromeUrl: "https://chromewebstore.google.com/detail/hjmfcaldipgcjffmcemcljllmlpjlnlp",
-    version: "1.25.0",
+    version: "1.26.0",
   },
   /** The landing page demo (components/landing/DemoVideo.tsx): a YouTube / Vimeo link or an .mp4 / .webm URL. Empty = mocks. */
   demoVideo: "",
   /** Last time the privacy policy / terms were changed (shown on the pages). */
-  legalUpdated: "December 22, 2026",
+  legalUpdated: "December 24, 2026",
 };

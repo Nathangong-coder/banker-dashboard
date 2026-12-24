@@ -51,6 +51,9 @@ npm run bench:autofill | bench:gmail | bench:ui | bench:site  # how long things 
 npm run check:applied                         # "you applied" texts from the server: which emails count, firm, role, the text, what the dashboard pushes
 npm run check:openings                        # opening alerts: Adventis layouts, career boards, roles / offices, the text, what the dashboard pushes
 npm run check:meetings                        # calendar events: coffee chat, interview, info session, group event or neither
+npm run check:mcp                             # ChatGPT / Claude connector: OAuth rules, every tool on demo data, directory rules, skills name real tools
+npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
+npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
 npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
@@ -2639,6 +2642,31 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - To-do reminders, the Process board and the job itself are still made by the dashboard the next time it opens.
 - Tested 2026-12-22 with a scratch harness (fake store + Gmail). **Not run:** a deployed tick, a real text, the browser's claim call while signed in.
 
+## Store approvals + the ChatGPT / Claude connector (owner, 2026-12-24; `check:mcp`, `check:connect`; docs/store-submissions.md)
+
+- **`docs/store-submissions.md` = the one place** for what to upload, paste and expect at Chrome, Edge, Google (Search + OAuth verification + CASA), ChatGPT
+  and Claude. This section replaces what "Claude connector", "Gmail open tracking in the store build" and the extension store notes above say.
+- **Search:** `/` is a server page with the landing (`landing/Landing.tsx`, JSON-LD) for signed-out new visitors; `HOME_SCRIPT` (`lib/homeScript.ts`, no
+  "use client": the layout imports it) hides it before paint for anyone who has started; the dashboard is `components/HomePage.tsx`. App pages are `noindex`
+  in their layouts; `sitemap.ts` lists public pages only. A new app route needs `robots: { index: false }`, a new public one its own canonical + the sitemap.
+- **Connector** (`lib/connector.ts` pure, 19 tools; `api/mcp`; `lib/server/oauth.ts`; rules in `lib/oauthRules.ts`): reads and writes the user's
+  synced docs directly (`readDocs` / `pushDocs`), so it works without automatic sending; only invites, Gmail's Scheduled folder and cancels need Google.
+  Any signed-in user can approve on `/connect` (read, or read + changes). Connections live in `oauthconn:<uid>` (Settings → Account → Connected AI apps);
+  a token dies with its connection. Registration by DCR or client-metadata URL (SSRF-guarded). Never returned: email text, keys, `apply` personal info.
+- **Why it never connected before:** approval was refused unless automatic sending was on, and signing in from the approval page cut the app's request at
+  300 characters. Tokens from before 2026-12-24 don't work; reconnect. `/connect` needs COOP `unsafe-none` (next.config.ts): the app opens it in a popup.
+- **Server code can't import a "use client" lib**, even indirectly (its values become references; `reminders.ts` lost its directive for this). Shared pure parts were split out: `newContact.ts`, `chatLog.ts`,
+  `processColumns.ts`; `demo.ts` lost its directive.
+- **Review login** `/review-login` (`lib/server/review.ts`): on only with `COVERAGE_REVIEW_EMAIL` + `COVERAGE_REVIEW_PASSWORD` (16+). One sample account, reseeded from
+  the demo at each sign-in, never reaches Google. The review cases in `plugin/coverage/plugin.json` name demo people: change them together.
+- **Skills:** `plugin/coverage` (get-started, daily-plan, prep-for-a-chat, log-a-chat, write-outreach, check-applications, weekly-review) is one folder for ChatGPT
+  and Claude. Skills and tool descriptions must not tell the model to use another app or connector (both directories reject it). `plugin/recruitify` = the local .xlsx.
+- **Extension 1.26.0:** nothing runs before "I agree" (`extension/consent.js`; raise `DISCLOSURE` when the data changes). Builds: store (default, no Gmail tracking,
+  no stopwatch, no test-only code), `--with-gmail`, `--with-agent`. A listing answer, `/extension/privacy`, `consent.js` and the manifest must always agree.
+- **Scopes:** Connect Google no longer asks `calendar.events.readonly` (`calendar.events` covers it).
+- Tested 2026-12-24: `check:connect` (desktop + 390 px), the official MCP client library against the local build, the store ZIP loaded in Chromium. **Not run:** the real Claude
+  / ChatGPT apps, real Google sign-in on `/connect`, Postgres with the new calls, any store's own upload checks.
+
 ## Re-approach: suggested times, silent banks, follow-up wording (owner, 2026-12-24; `check:timing`)
 
 - **Why:** the owner picked "Plan 2 with timing": try different days / hours for follow-ups 1 and 2, use what worked at banks of the same caliber, and use the
@@ -2662,3 +2690,26 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Settings: `settings.timing {off, wide, wording}`; `wide` = also Mondays, Fridays, 1–3 PM.
 - Later (owner's idea, not built): other users' opt-in counts (needs enough users + a privacy page update), bank campaigns (Plan 3).
 - Click-tested 2026-12-24 on the 127.0.0.1 demo at 1400 / 390 px. **Not run:** the owner's real data in the browser, a real follow-up drafted with the new wording.
+
+## What type of meeting: chat, interview or HR screener (owner, 2026-12-24; `check:meetings`)
+
+- **Why:** a first round was counted as a chat (its thank-you was due within 2 hours), and one titled exactly like a coffee chat was an
+  interview that only the emails gave away. The type is per MEETING, never per person (the same banker had two chats, then interviewed the owner).
+- **Reading it** (`meetingKind.ts#weigh`, rules only): your answer > group / personal / practice rules > signs added up. Interview: title, invite text or their
+  email says it, you thanked them "for the interview", a hiring system sent it, they wrote first about a role, HR. Chat: you sent the invite, your own
+  cold email started the thread, coffee in the title, "thanks for the chat". Mixed, or "interview" / HR with no round named = `sure: false` = asked, and until
+  answered it isn't counted and moves nothing. Emails: `api/server/meetings` (needs Gmail read; 60 days before to 4 after; returns only
+  `meetingWords.ts#readMeetingMail`'s reading), once per meeting and once more after it.
+- **Records** = `coverage.meetings` (`cm:` docs; `lib/meetings.ts`: `recordMeetings`, `meetingPatches`, `verifyRows`), times in UTC (Google's have an offset;
+  compared as text with email dates). `lib/meetingActions.ts#applyMeetings` / `answerMeeting` are the ONLY ways to put one into effect (undo included).
+- **Interview:** `contact.interviews`, off the chat count (with its thank-you email), bank to First round / Superday on its summer's board (moves an
+  earlier step you'd set, back if you say it wasn't one), thank-you due 2 h after it ends (`THANK_WITHIN`; to-do + a text from the tick), then no nudges, cold
+  follow-ups or move-on for them. No interviewer on the invite: people at that firm you thanked within 36 h, else "thank whoever interviewed you".
+  HR who only set up a round (`scheduler`) isn't owed one.
+- **HR screener:** not a chat; does NOT set First round (that would read as "applied" and drop the reminders to apply). The bank leaves Outreach
+  (Filtered banks → HR screener; "Bring back" / "Keep networking" = `coverage.screenOk`).
+- **To verify** (`components/ToVerify.tsx`): Pipeline, What you owe, Calendar, Corrections → Chats, a bank's page; one line on Home. Yes / No, No asks what
+  it was, says what it changed, Undo. "Already sorted" and every listed meeting have a type menu (`MeetingTypeMenu`).
+- The server's texts use the same rules plus the synced types (`account.meetings`, 9 days back to 45 ahead).
+- Tested 2026-12-24: 62 made-up events; the owner's own calendar run locally (not in the repo); the 127.0.0.1 demo at 1400 / 390 px. **Not run:** the
+  email-reading route and the 2-hour text on a deployed server.

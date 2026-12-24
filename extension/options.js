@@ -1,6 +1,10 @@
 import { DEFAULT_DASHBOARD, getDashboard, setDashboard } from "./settings.js";
 import { APPLICATION_SITES } from "./sites/apply.js";
-import { createVault, deleteLogin, deleteVault, keepUnlocked, listLogins, lockVault, saveLogin, setVaultOn, unlockVault, vaultStatus } from "./vault.js";
+import { consentGiven, withdrawConsent } from "./consent.js";
+import { createVault, deleteLogin, deleteVault, listLogins, lockVault, saveLogin, setVaultOn, unlockVault, vaultStatus } from "./vault.js";
+// lab:start
+import { keepUnlocked } from "./vault.js";
+// lab:end
 
 const $ = (id) => document.getElementById(id);
 
@@ -114,7 +118,8 @@ $("wipe").addEventListener("click", async () => {
 });
 showVault();
 
-/* LinkedIn / Handshake job search (test build only; the store build strips these sections and has no access to either site) */
+// extra:start
+/* Optional switches that need access to one more site */
 function siteToggle(box, status, origin, flag, button, after) {
   if (!box) return;
   const show = async () => {
@@ -133,7 +138,7 @@ function siteToggle(box, status, origin, flag, button, after) {
     } else {
       chrome.storage.local.set({ [flag]: false }).then(async () => {
         after?.(false, true);
-        // Two switches share LinkedIn access (jobs, people): keep it while the other one is on.
+        // Another switch may use the same site: keep the access while it's on.
         const others = Object.entries(SHARED).filter(([f, o]) => f !== flag && o === origin).map(([f]) => f);
         const on = others.length ? await chrome.storage.local.get(others) : {};
         if (!others.some((f) => on[f] === true)) chrome.permissions.remove({ origins: [origin] }).catch(() => {});
@@ -145,7 +150,12 @@ function siteToggle(box, status, origin, flag, button, after) {
 }
 // Switches that share one site's access: turning one off keeps the access while another is on. (2026-11-30: Gmail
 // scheduling and open tracking both use mail.google.com, and turning tracking off took Gmail scheduling's access away.)
-const SHARED = { linkedinAgent: "https://www.linkedin.com/*", linkedinPeople: "https://www.linkedin.com/*", gmailSchedule: "https://mail.google.com/*", gmailTrack: "https://mail.google.com/*" };
+const SHARED = { gmailTrack: "https://mail.google.com/*" };
+// lab:start
+Object.assign(SHARED, { linkedinAgent: "https://www.linkedin.com/*", linkedinPeople: "https://www.linkedin.com/*", gmailSchedule: "https://mail.google.com/*" });
+// lab:end
+// extra:end
+// lab:start
 siteToggle($("liOn"), $("liStatus"), "https://www.linkedin.com/*", "linkedinAgent", "Search LinkedIn");
 siteToggle($("liPeopleOn"), $("liPeopleStatus"), "https://www.linkedin.com/*", "linkedinPeople", "Find people on LinkedIn");
 siteToggle($("hsOn"), $("hsStatus"), "https://*.joinhandshake.com/*", "handshakeAgent", "Search Handshake");
@@ -154,6 +164,8 @@ siteToggle($("anySiteOn"), $("agentStatus"), "<all_urls>", "anySite", "Fill sele
 siteToggle($("gsOn"), $("gsStatus"), "https://mail.google.com/*", "gmailSchedule", "", (ok) => {
   $("gsStatus").textContent = ok ? "On. Use “Schedule N in Gmail” on Cold outreach → Scheduled." : "Off.";
 });
+// lab:end
+// gmail-track:start
 // Gmail open tracking: the worker registers / unregisters sites/gmail.js (extension/tracking.js#ensureGmailScript).
 siteToggle($("gmOn"), $("gmStatus"), "https://mail.google.com/*", "gmailTrack", "", (ok, turnedOff) => {
   chrome.runtime.sendMessage({ type: "gmailScript" }).then(
@@ -165,7 +177,9 @@ siteToggle($("gmOn"), $("gmStatus"), "https://mail.google.com/*", "gmailTrack", 
     (e) => ($("gmStatus").textContent = e.message),
   );
 });
+// gmail-track:end
 
+// lab:start
 /* Benchmark mode + vision helper (test build): prefs.benchmark, prefs.vision { provider, model }. */
 const benchBox = $("benchOn");
 if (benchBox) {
@@ -219,12 +233,14 @@ if (fillAgentBox) {
 const paceSel = $("pace");
 chrome.storage.local.get("pace").then(({ pace }) => (paceSel.value = pace === "careful" ? "careful" : "fast"));
 paceSel.addEventListener("change", () => chrome.storage.local.set({ pace: paceSel.value }));
+// lab:end
 
 /* Applications filled at once in the background (fillWidth, 1-4, default 2). */
 const widthSel = $("fillWidth");
 chrome.storage.local.get("fillWidth").then(({ fillWidth }) => (widthSel.value = [1, 2, 3, 4].includes(Number(fillWidth)) ? String(fillWidth) : "2"));
 widthSel.addEventListener("change", () => chrome.storage.local.set({ fillWidth: Number(widthSel.value) }));
 
+// lab:start
 /*
  * Auto mode (test build): autoMode, off unless turned on. Turning it on asks for access to any site (the click is the
  * gesture Chrome needs), and keeps your saved logins unlocked on this device so new accounts' passwords are kept.
@@ -264,3 +280,14 @@ if (autoModeBox) {
   chrome.storage.onChanged.addListener((c, area) => area === "local" && ("vault" in c || "vaultKeyDevice" in c) && showAuto());
   showAuto();
 }
+// lab:end
+
+/* What Coverage does with your data: the agreement from the first run (consent.js) */
+async function showConsent() {
+  const ok = await consentGiven();
+  $("consentStatus").textContent = ok ? "You agreed to it. Coverage reads a page only when you use it there." : "You haven't agreed yet, so Coverage reads and fills nothing.";
+  $("consentOff").hidden = !ok;
+}
+$("consentReview").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }));
+$("consentOff").addEventListener("click", () => withdrawConsent().then(showConsent));
+showConsent();

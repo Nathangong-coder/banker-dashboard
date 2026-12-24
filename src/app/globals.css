@@ -536,3 +536,15 @@ thead th {
     top: 48px;
   }
 }
+
+/* "/" is the landing page for new visitors and the dashboard for everyone else (lib/homeGate.ts): someone coming back
+   sees a spinner while their data loads, never a flash of the landing. */
+[data-landing-wait] {
+  display: none;
+}
+[data-home="app"] [data-landing] {
+  display: none;
+}
+[data-home="app"] [data-landing-wait] {
+  display: flex;
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "coverage": {
+      "type": "streamable-http",
+      "url": "https://banker-dashboard-three.vercel.app/api/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://banker-dashboard-three.vercel.app/connect",
+            "tokenUrl": "https://banker-dashboard-three.vercel.app/api/oauth/token",
+            "registrationUrl": "https://banker-dashboard-three.vercel.app/api/oauth/register",
+            "baseScopes": ["coverage:read", "coverage:write"],
+            "client": { "mode": "dcr" }
+          }
+        }
+      }
+    }
+  }
+}

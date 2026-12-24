@@ -63,7 +63,7 @@ export async function start({ app = root, port = 3921, httpsPort = 8843, handler
       args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP *:443 127.0.0.1:${httpsPort}`, "--window-size=1400,900"],
     });
     const worker = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker"));
-    await worker.evaluate((d) => chrome.storage.sync.set({ dashboard: d }), base);
+    await worker.evaluate((d) => Promise.all([chrome.storage.sync.set({ dashboard: d }), chrome.storage.local.set({ consent: { v: 1, at: new Date().toISOString() } })]), base);
     const dash = ctx.pages()[0] ?? (await ctx.newPage());
     await dash.goto(`${base}/privacy`);
     await dash.evaluate(async (s) => {

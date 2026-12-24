@@ -5,6 +5,7 @@ import { DAY, dateFormat, latestIso } from "./util";
 import { chatDayKey, chatRecords } from "./chatEvidence";
 import { lastExchange } from "./mailLedger";
 import { pendingSend } from "./followups";
+import { thankBy } from "./meetings";
 
 /**
  * Things to think about (owner, 2026-11-21): replies you haven't answered, people who replied and then went quiet
@@ -277,6 +278,8 @@ export interface TodoRow {
   /** One line: why it's listed. */
   why: string;
   chatted: boolean;
+  /** A thank-you for an interview / HR screener: due 2 hours after it ends. */
+  interview?: true;
   /** Hidden, and why (shown under "Filtered out" with a way back). */
   hidden?: { by: "ai" | "rule"; reason: string; why: string };
 }
@@ -350,7 +353,9 @@ function todoForRaw(c: Contact, now: number, isReferrer: (c: Contact) => boolean
     // A chat you said didn't happen (Chats to confirm → No) isn't owed a thank-you.
     .filter((x): x is string => !!x && Date.parse(x) <= now && c.chatVerdicts?.[chatDayKey(x)] !== "no")
     .sort();
-  const lastCall = calls[calls.length - 1];
+  // An interviewer is owed a thank-you too, within 2 hours (owner, 2026-12-24); HR who only set it up isn't.
+  const iv = (c.interviews ?? []).filter((x) => !x.scheduler && Date.parse(x.at) <= now).pop();
+  const lastCall = [calls[calls.length - 1], iv?.at].filter((x): x is string => !!x).sort().pop();
   // Any meeting you didn't rule out (an unconfirmed one still means you talked, for the nudge timing).
   const chatted = !!lastCall || chatRecords(c, now).some((r) => r.state !== "rejected");
   const mk = (kind: TodoKind, at: string, due: string, key: string, why: string, t?: { text: string; summary?: string }): TodoRow => ({
@@ -367,7 +372,11 @@ function todoForRaw(c: Contact, now: number, isReferrer: (c: Contact) => boolean
     chatted,
   });
   // A thank-you for a call / chat in the last 2 weeks with no email since.
-  if (lastCall && !(you && you > lastCall) && now - Date.parse(lastCall) < 14 * DAY) return mk("thank", lastCall, lastCall, `thank:${lastCall}`, `You talked ${md(lastCall)}; no email to them since.`);
+  if (lastCall && !(you && you > lastCall) && now - Date.parse(lastCall) < 14 * DAY) {
+    if (iv && lastCall === iv.at)
+      return { ...mk("thank", lastCall, thankBy(iv), `thank:${lastCall}`, `${iv.kind === "screen" ? "HR screener" : `Interview${iv.round ? ` (${iv.round.toLowerCase()})` : ""}`} ${md(lastCall)}: send it within 2 hours of it ending.`), interview: true };
+    return mk("thank", lastCall, lastCall, `thank:${lastCall}`, `You talked ${md(lastCall)}; no email to them since.`);
+  }
   // A call still ahead: nothing to chase.
   if (c.call && Date.parse(c.call.at) > now) return null;
   const t = theirText(c, heard);
@@ -376,6 +385,9 @@ function todoForRaw(c: Contact, now: number, isReferrer: (c: Contact) => boolean
     const row = mk("reply", heard, heard, `reply:${t?.id ?? heard}`, `They wrote ${md(heard)}${you ? `; your last email was ${md(you)}` : ""}.`, t);
     return withHidden(row, c, t?.text);
   }
+  // Your latest meeting was an interview (or one is ahead): once thanked, the next word is theirs. No nudges.
+  const lastIv = (c.interviews ?? []).map((x) => x.at).sort().pop();
+  if (lastIv && !calls.some((x) => x > lastIv)) return null;
   // A chat set up outside email (LinkedIn, text, a referral) counts as them engaging (owner, 2026-11-22: the BMO chat
   // with Rohan Desai wasn't on the list: he never replied by email, so after the thank-you nothing tracked him).
   const replied = heard ?? c.repliedAt ?? (chatted ? lastCall : undefined);

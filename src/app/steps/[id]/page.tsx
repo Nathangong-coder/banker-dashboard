@@ -20,7 +20,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const name = STEPS[(await params).id];
-  return name ? { title: name, alternates: { canonical: `/steps/${(await params).id}` } } : {};
+  return name ? { title: name, robots: { index: false } } : {};
 }
 
 export default async function StepPage({ params }: { params: Promise<{ id: string }> }) {

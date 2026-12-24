@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "@/components/Link";
 import { Search } from "lucide-react";
+import { ToVerify } from "@/components/ToVerify";
 import { useStore } from "@/lib/store";
 import { bestOffice, SOURCE_LABEL } from "@/lib/officeEvidence";
 import { DEFAULT_TEAMS, locationForRegion, teamOf } from "@/lib/locationTeam";
@@ -187,7 +188,7 @@ export function ChatsTab() {
     () =>
       contacts
         .flatMap((c) => chatRecords(c).map((r) => ({ c, r })))
-        .filter(({ r }) => r.state === "check" || r.state === "rejected" || r.state === "likely")
+        .filter(({ r }) => r.state === "rejected" || r.state === "likely")
         .sort((a, b) => ({ check: 0, likely: 1, rejected: 2 })[a.r.state as "check"] - ({ check: 0, likely: 1, rejected: 2 })[b.r.state as "check"] || b.r.day.localeCompare(a.r.day)),
     [contacts],
   );
@@ -201,9 +202,11 @@ export function ChatsTab() {
   const TONE = { check: "amber", likely: "blue", rejected: "neutral", confirmed: "green" } as const;
   const WORD = { check: "Only one source", likely: "Likely", rejected: "You said no", confirmed: "Confirmed" } as const;
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
+    <div className="grid gap-3">
+      <ToVerify />
+      <div className="grid gap-3 lg:grid-cols-2">
       <Card>
-        <div className="border-b border-line px-4 py-2.5 text-[14px] font-semibold text-ink">Chats to check · {list.length}</div>
+        <div className="border-b border-line px-4 py-2.5 text-[14px] font-semibold text-ink">Waiting on a thank-you, or not counted · {list.length}</div>
         {list.length === 0 ? (
           <Empty title="Every chat is backed by your calendar and email" />
         ) : (
@@ -258,6 +261,7 @@ export function ChatsTab() {
           </ul>
         )}
       </Card>
+      </div>
     </div>
   );
 }

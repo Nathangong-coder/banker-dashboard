@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export const metadata: Metadata = {
   title: "Email lab",
   description: "Which subject lines, wording, fonts and send times get replies, by bank type, team and office.",
-  alternates: { canonical: "/lab" },
+  robots: { index: false }, // behind sign-in: nothing here for a search engine
 };
 
 export default function Layout({ children }: { children: ReactNode }) {

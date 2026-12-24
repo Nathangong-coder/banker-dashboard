@@ -1,37 +1,23 @@
 import type { MetadataRoute } from "next";
 import { SITE } from "@/lib/site";
+import { PRODUCTS } from "@/components/landing/features";
 
-/** Every page. App pages show a sign-in-free shell to crawlers; the legal pages are the ones with indexable text. */
+/**
+ * Only the pages meant for Google: the public ones, each its own canonical. App pages sit behind sign-in and say
+ * noindex, so listing them only produced "Crawled - currently not indexed". Change `updated` when a page's text does
+ * (Google ignores dates that move on every deploy).
+ */
+const PAGES: { path: string; updated: string }[] = [
+  { path: "", updated: "2026-12-24" },
+  ...PRODUCTS.map((p) => ({ path: `/welcome/${p.id}`, updated: "2026-12-24" })),
+  { path: "/connectors", updated: "2026-12-24" },
+  { path: "/extension", updated: "2026-12-24" },
+  { path: "/extension/support", updated: "2026-12-24" },
+  { path: "/extension/privacy", updated: "2026-12-24" },
+  { path: "/privacy", updated: "2026-12-24" },
+  { path: "/terms", updated: "2026-12-24" },
+];
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  const pages: [string, number][] = [
-    ["", 1],
-    ["/welcome", 0.9],
-    ["/welcome/outreach", 0.8],
-    ["/welcome/followups", 0.8],
-    ["/welcome/coverage", 0.8],
-    ["/welcome/prep", 0.8],
-    ["/outreach", 0.6],
-    ["/extension", 0.8],
-    ["/extension/privacy", 0.5],
-    ["/extension/support", 0.4],
-    ["/coverage", 0.6],
-    ["/process", 0.5],
-    ["/find", 0.6],
-    ["/drafts", 0.6],
-    ["/tracking", 0.4],
-    ["/templates", 0.5],
-    ["/applications", 0.5],
-    ["/followups", 0.6],
-    ["/sheet", 0.5],
-    ["/lab", 0.4],
-    ["/prep", 0.4],
-    ["/info-sessions", 0.4],
-    ["/log", 0.4],
-    ["/calendar", 0.4],
-    ["/settings", 0.3],
-    ["/privacy", 0.5],
-    ["/terms", 0.5],
-  ];
-  const lastModified = new Date();
-  return pages.map(([path, priority]) => ({ url: `${SITE.url}${path}`, lastModified, changeFrequency: "monthly", priority }));
+  return PAGES.map(({ path, updated }) => ({ url: `${SITE.url}${path}`, lastModified: updated }));
 }

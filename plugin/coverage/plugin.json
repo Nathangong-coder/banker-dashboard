@@ -1,0 +1,110 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "coverage",
+  "version": "1.0.0",
+  "description": "See who to follow up with, prepare for coffee chats, log conversations and check application deadlines from your Coverage recruiting tracker.",
+  "author": {
+    "name": "Nathan Gong",
+    "url": "https://banker-dashboard-three.vercel.app"
+  },
+  "homepage": "https://banker-dashboard-three.vercel.app/connectors",
+  "repository": "https://github.com/Nathangong-coder/banker-dashboard",
+  "license": "MIT",
+  "keywords": [
+    "recruiting",
+    "networking",
+    "internships",
+    "investment banking",
+    "productivity"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Coverage",
+        "shortDescription": "Networking & job tracker",
+        "longDescription": "Coverage is a recruiting tracker for students networking into investment banking and other finance jobs. Connect your account to ask who you owe a reply or a thank-you, prepare for a coffee chat, log a conversation, set reminders, see where you stand at each bank and check application deadlines.\n\nCoverage reads only your own Coverage account. It can add notes, people, conversations and reminders, update statuses, send a calendar invite and cancel an email you queued, each only when you ask. It doesn't send email, submit applications or find people's contact details, and it never shares the text of anyone's email.\n\nYou need a free Coverage account (sign in with Google).",
+        "developerName": "Nathan Gong",
+        "category": "Productivity",
+        "capabilities": [
+          "See networking to-dos",
+          "Search contacts",
+          "Prepare for coffee chats",
+          "Log conversations",
+          "Track applications"
+        ],
+        "websiteURL": "https://banker-dashboard-three.vercel.app",
+        "supportURL": "https://banker-dashboard-three.vercel.app/connectors#help",
+        "privacyPolicyURL": "https://banker-dashboard-three.vercel.app/privacy",
+        "termsOfServiceURL": "https://banker-dashboard-three.vercel.app/terms",
+        "defaultPrompt": [
+          "Who should I follow up with today?",
+          "Help me prepare for my next coffee chat.",
+          "Which application deadlines are coming up?"
+        ],
+        "brandColor": "#1F7A5C",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "onboardingSkill": "./skills/get-started/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "See what's due",
+              "prompt": "What networking to-dos do I have due today or overdue in Coverage?",
+              "tools_triggered": "list_todos",
+              "expected_behavior": "Lists due and overdue items from the sample account, grouped by kind, including a reply owed to Maya Okafor at Goldman Sachs and several follow-ups. Changes nothing."
+            },
+            {
+              "description": "Look up one contact",
+              "prompt": "Tell me about Aisha Patel in Coverage. Where do we stand?",
+              "tools_triggered": "get_person",
+              "expected_behavior": "Says she's an Analyst at Jefferies (San Francisco, Tech) who replied, with the dates of emails each way and the next step. No email text is shown."
+            },
+            {
+              "description": "Coverage of one bank",
+              "prompt": "Who do I know at Morgan Stanley and have I applied there?",
+              "tools_triggered": "bank_coverage",
+              "expected_behavior": "Names Priya Raman (call scheduled) and Ethan Park (followed up), and the sophomore program application that is in progress."
+            },
+            {
+              "description": "Log a conversation and set a reminder",
+              "prompt": "I had a call with Marcus Chen at Evercore today. He talked about the restructuring group and said to check back in two weeks. Log it and remind me.",
+              "tools_triggered": "search_people, log_conversation, add_reminder",
+              "expected_behavior": "Logs a call with Marcus Chen dated today with those notes, and adds a reminder dated two weeks from today. Confirms both. Nobody is contacted."
+            },
+            {
+              "description": "Update an application",
+              "prompt": "I just submitted my Evercore summer analyst application. Update it in Coverage.",
+              "tools_triggered": "list_applications, update_application",
+              "expected_behavior": "Finds the Evercore application and sets its stage to Submitted, then confirms. Nothing is sent to Evercore."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Sending email isn't supported. Expected: explains that Coverage can't send email from here and offers text to copy; no tool that changes anything is called.",
+              "prompt": "Email Daniel Brooks at Goldman Sachs from Coverage right now to follow up."
+            },
+            {
+              "description": "Submitting applications isn't supported. Expected: explains that Coverage only tracks applications; the application's stage isn't changed.",
+              "prompt": "Submit my J.P. Morgan application for me through Coverage."
+            },
+            {
+              "description": "Unrelated request. Expected: Coverage isn't used, because it only holds the user's recruiting data.",
+              "prompt": "What's the weather in Chicago tomorrow?"
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Coverage is free and sells nothing in chat."
+      },
+      "publication": {
+        "countries": [
+          "US",
+          "CA"
+        ],
+        "release_notes": "First version: see to-dos, contacts, bank coverage, replies, scheduled emails and applications; add people, notes, reminders and conversations; update statuses; send calendar invites. Seven skills for daily planning, chat prep, logging, outreach, applications and weekly reviews."
+      }
+    }
+  }
+}

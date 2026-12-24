@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "coverage": {
+      "type": "http",
+      "url": "https://banker-dashboard-three.vercel.app/api/mcp"
+    }
+  }
+}

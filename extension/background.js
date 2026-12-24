@@ -13,17 +13,17 @@
 // turned that on (vault.js), and reporting back a status per job. Only sites you allowed are filled this way.
 // "Watch it work" fills one tab at a time in front of you, typing visibly, with a Stop button on the page.
 //
+// lab:start
 // LinkedIn / Handshake job search (opt-in, test build only): reads a job search in your own browser at a human pace
 // and hands each job to your dashboard, where the AI reviews it. The store build has no access to either site.
 // Fill selected on a Handshake posting presses "Apply externally" and fills the bank's form it opens.
 //
+// lab:end
 // The job page never talks to the extension: it only gets values typed into its fields.
 import { getDashboard } from "./settings.js";
-import { loginFor, saveLogin, vaultStatus } from "./vault.js";
+import { loginFor } from "./vault.js";
 import {
   clickNext,
-  createAccount,
-  switchToCreateAccount,
   fillForm,
   isBlockedSite,
   isMultiPageSite,
@@ -38,19 +38,28 @@ import {
   stopRequested,
   switchToSignIn,
 } from "./sites/apply.js";
+// lab:start
+import { saveLogin, vaultStatus } from "./vault.js";
+import { createAccount, switchToCreateAccount } from "./sites/apply.js";
 import { captureLinkedInJob, isLinkedInWall, linkedinJobsUrl, readLinkedInJobs, readLinkedInPeople, readLinkedInProfile } from "./sites/linkedin.js";
 import { runFill, runTask, gateOf, paced } from "./agent/agent.js";
 import { careful } from "./pace.js";
+import { scheduleDraftInPage } from "./sites/gmailSchedule.js";
+import { captureHandshakeJob, clickApplyExternally, handshakeJobUrl, handshakePage, isHandshake, isHandshakeWall, readHandshakeJobs } from "./sites/handshake.js";
+// lab:end
+import { consentGiven, watchConsent } from "./consent.js";
+// gmail-track:start
 // Tracking never opens a tab: with no Coverage tab open its calls fail fast and wait in the outbox.
 const askQuiet = (type, payload) => askDashboard(type, payload, { create: false });
 import { GMAIL_ORIGIN, TRACKING_TYPES, flushOutbox, fromGmail, syncPixelKey, watchGmailScript } from "./tracking.js";
-import { scheduleDraftInPage } from "./sites/gmailSchedule.js";
-import { captureHandshakeJob, clickApplyExternally, handshakeJobUrl, handshakePage, isHandshake, isHandshakeWall, readHandshakeJobs } from "./sites/handshake.js";
+// gmail-track:end
 
 const progress = (tabId, text) => chrome.runtime.sendMessage({ type: "autofill-progress", tabId, text }).catch(() => {});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// lab:start
 const LINKEDIN = "https://www.linkedin.com/*";
 const HANDSHAKE = "https://*.joinhandshake.com/*";
+// lab:end
 
 /**
  * The open Coverage tab (or a new one), with its bridge answering. Tabs are found by asking each one: only the bridge
@@ -155,7 +164,10 @@ async function fillPage(tabId, confirmed, opts = {}) {
     throw new Error("No form fields on this page. Open the application form itself (after any 'Apply' button).");
   }
 
-  const auto = await autoMode();
+  let auto = false;
+  // lab:start
+  auto = await autoMode();
+  // lab:end
   progress(tabId, `Found ${scan.fields.length} fields. Asking Coverage what goes in them…`);
   const ask = {
     url: scan.url,
@@ -242,6 +254,7 @@ async function remember(tabId, result) {
   return r;
 }
 
+// lab:start
 /**
  * Auto mode, from the toolbar button: get from wherever the tab is to the form (sign in with a saved login, create an
  * account, open the application from the job page). Returns a note when it needs you.
@@ -286,6 +299,7 @@ async function reachForm(tabId) {
   }
   return null;
 }
+// lab:end
 
 /** Press the job page's Apply (rules: Workday, Lever, any "Apply now" button or link). The label, or null. */
 async function openApplication(tabId) {
@@ -298,12 +312,16 @@ async function openApplication(tabId) {
 }
 
 async function autofill(tabId, confirmed) {
-  const auto = await autoMode();
+  let auto = false;
+  // lab:start
+  auto = await autoMode();
   if (auto) {
     const why = await reachForm(tabId);
     if (why) throw new Error(why);
   }
+  // lab:end
   let r = await remember(tabId, await fillPage(tabId, confirmed || auto));
+  // lab:start
   // Auto mode: the next pages too (Workday), without stopping to read AI drafts (you read the review page).
   if (auto && r.multi && !r.stopped && (await hasAccess(r.url))) r = await remember(tabId, await continuePages(tabId, { batch: true }));
   // The toolbar button gets the same backup as Fill selected: the AI agent finishes what the rules / Jev / the
@@ -315,6 +333,7 @@ async function autofill(tabId, confirmed) {
       .finally(() => detachDebugger(tabId));
     return { ...r, agent: true };
   }
+  // lab:end
   return r;
 }
 
@@ -430,6 +449,7 @@ async function loaded(tabId) {
   return chrome.tabs.get(tabId);
 }
 
+// lab:start
 /* ---------------- real clicks and typing (test build, 1.11; owner 2026-10-26) ----------------
  * Greenhouse's dropdowns (react-select) and similar widgets ignore script-made events: a dispatched mousedown /
  * keydown / input never opens them (checked on a live Greenhouse form). Chrome's debugging protocol delivers input
@@ -545,6 +565,7 @@ async function autoAccountsOn() {
   const { autoAccounts, autoMode: auto } = await chrome.storage.local.get(["autoAccounts", "autoMode"]);
   return autoAccounts === true || auto === true;
 }
+// lab:end
 
 /**
  * How many applications fill at once in the background (Options; default 2). Each is a full browser tab (a Workday
@@ -555,6 +576,7 @@ async function fillWidth() {
   return [1, 2, 3, 4].includes(Number(n)) ? Number(n) : 2;
 }
 
+// lab:start
 /** A strong password: 20 characters with upper / lower / digit / symbol (what application sites require). */
 function newPassword() {
   const sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!@#$%*?"];
@@ -585,6 +607,7 @@ async function makeAccount(tabId, url, job) {
   await askDashboard("accountCreated", { jobId: job.id, origin, email: me.email, clicked: !!r?.clicked }).catch(() => {});
   return r?.clicked ? { clicked: true } : { why: r?.why ?? "Filled the account form; press Create Account in that tab." };
 }
+// lab:end
 
 /** All of a batch's tabs go in one "Coverage" tab group in the dashboard's window. */
 async function addToGroup(tabId) {
@@ -619,12 +642,15 @@ async function drive(tabId, job) {
   };
   let signInTries = 0;
   let started = false;
+  // lab:start
   let created = false;
   let verifyTries = 0;
   const since = Date.now();
+  // lab:end
   for (let step = 0; step < 12; step++) {
     if (await inTab(tabId, stopRequested)) return report(job.id, "stopped", "You pressed Stop on the page.");
     let tab = await chrome.tabs.get(tabId);
+    // lab:start
     if (isHandshake(tab.url) && !isHandshakeWall(tab.url)) {
       progress(tabId, "Pressing Apply externally on Handshake…");
       const h = await handshakeHandOff(tabId, job);
@@ -633,8 +659,9 @@ async function drive(tabId, job) {
       if (h.tabId !== tabId) return drive(h.tabId, job);
       tab = await chrome.tabs.get(tabId);
     }
+    // lab:end
     if (!(await hasAccess(tab.url)))
-      return wait("access", `The application moved to ${new URL(tab.url).hostname}. Allow that site in the extension's Options${typeof runFill === "function" ? ' (or "Fill applications on any site")' : ""}, then press Fill again.`);
+      return wait("access", `The application moved to ${new URL(tab.url).hostname}. Allow that site in the extension's Options, then press Fill again.`);
     const ls = await inTab(tabId, loginState);
     if (ls?.kind === "signin" || ls?.kind === "signup") {
       const cred = await loginFor(tab.url);
@@ -644,6 +671,7 @@ async function drive(tabId, job) {
         await pastLogin(tabId, "signup", 3000);
         continue;
       }
+      // lab:start
       // A sign-in page and no saved login for this site: open its "Create Account" (Workday shows sign-in first).
       if (ls.kind === "signin" && !cred.username && !created && signInTries === 0 && (await autoAccountsOn())) {
         const sw = await inTab(tabId, switchToCreateAccount);
@@ -665,7 +693,8 @@ async function drive(tabId, job) {
         }
         return wait("account", made.why);
       }
-      if (ls.kind === "signup") return wait("account", `${new URL(tab.url).hostname} wants an account. Create it in that tab (Chrome can make and save the password), or turn on "Create accounts for me" in the extension's Options; Coverage carries on once you're in.`);
+      // lab:end
+      if (ls.kind === "signup") return wait("account", `${new URL(tab.url).hostname} wants an account. Create it in that tab (Chrome can make and save the password); Coverage carries on once you're in.`);
       if (cred.username && signInTries < 2) {
         progress(tabId, "Signing in with your saved login…");
         const r = await inTab(tabId, signIn, [cred.username, cred.password, new URL(tab.url).origin]);
@@ -684,6 +713,7 @@ async function drive(tabId, job) {
       return wait("signin", signInTries ? "Your saved login didn't get in. Sign in in that tab; Coverage carries on once you're in." : why);
     }
     if (ls?.kind === "verify") {
+      // lab:start
       // The site emailed a verification link: your Coverage tab finds it in Gmail; it's opened here, then sign-in
       // (saved login) and the application carry on.
       if (verifyTries < 2 && (await autoAccountsOn())) {
@@ -700,6 +730,7 @@ async function drive(tabId, job) {
           continue;
         }
       }
+      // lab:end
       return wait("account", "Verify your email (check your inbox), then sign in in that tab. Coverage carries on once you're in.");
     }
 
@@ -715,11 +746,16 @@ async function drive(tabId, job) {
       }
     }
     if (!scan?.fields?.length) {
+      // lab:start
       // No form the rules can read (a careers page with its own Apply flow, an unusual site): the AI agent takes it.
       const run = await agentFinish(tabId, job);
+      if (run) {
+        await chrome.storage.session.remove(key);
+        return agentReport(job, run, "");
+      }
+      // lab:end
       await chrome.storage.session.remove(key);
-      if (run) return agentReport(job, run, "");
-      return report(job.id, "error", "No application form on that page. Open it there and use the Coverage icon (or pick an agent model in the agent test bench to let the AI do it).");
+      return report(job.id, "error", "No application form on that page. Open it there and use the Coverage icon.");
     }
 
     let r = await remember(tabId, await fillPage(tabId, true, { jobId: job.id, watch: job.watch, scanned }));
@@ -728,11 +764,16 @@ async function drive(tabId, job) {
       await chrome.storage.session.remove(key);
       return report(job.id, "stopped", "You pressed Stop on the page.");
     }
+    // lab:start
     // The AI agent is the backup (owner, 2026-10-26: "use the other frameworks for most of the stuff"): it only runs
     // when the rules, Jev and the answer model left something it could do.
     const run = needsAgent(r) ? await agentFinish(tabId, job) : null;
+    if (run) {
+      await chrome.storage.session.remove(key);
+      return agentReport(job, run, `Rules filled ${r.filled ?? 0} field${r.filled === 1 ? "" : "s"}.`);
+    }
+    // lab:end
     await chrome.storage.session.remove(key);
-    if (run) return agentReport(job, run, `Rules filled ${r.filled ?? 0} field${r.filled === 1 ? "" : "s"}.`);
     if (r.needsYou?.length) return report(job.id, "needs_you", `${r.needsYou.length} required question${r.needsYou.length === 1 ? "" : "s"} left for you.`, r.needsYou.slice(0, 10));
     if (r.review || !r.multi)
       return report(job.id, "ready", `${r.multi ? "On the review page" : `Filled ${r.filled} field${r.filled === 1 ? "" : "s"}`}${r.ai ? " (AI drafts to read)" : ""}. Check it and submit it yourself.`);
@@ -769,7 +810,9 @@ async function fillOne(job, active) {
   return drive(tab.id, job)
     .catch((e) => report(job.id, "error", e instanceof Error ? e.message : String(e)))
     .finally(async () => {
+      // lab:start
       await detachDebugger(tab.id);
+      // lab:end
       // Done with it: Workday keeps the application on its side page by page, so Chrome may free this tab's memory
       // when it needs to (it reloads where it was when you open it). Single-page forms (Greenhouse, Lever) would lose
       // their typed answers, so those stay in memory until you close them.
@@ -787,16 +830,10 @@ function fillJobs({ jobs, watch }) {
     const queue = [];
     for (const job of list) {
       if (isBlockedSite(job.url)) await report(job.id, "error", "That's a LinkedIn listing: add the bank's own application link to the job.");
-      else if (!(await hasAccess(job.url)))
-        await report(
-          job.id,
-          "access",
-          isHandshake(job.url)
-            ? "Turn on Handshake job search in the extension's Options (test build), then press Fill again."
-            : typeof runFill === "function"
-              ? `Coverage can't open ${new URL(job.url).hostname} yet: extension Options → "Fill applications on any site" (or allow just this site), then press Fill again.`
-              : `Allow Coverage on ${new URL(job.url).hostname} (extension Options → Application sites), then press Fill again.`,
-        );
+      // lab:start
+      else if (isHandshake(job.url) && !(await hasAccess(job.url))) await report(job.id, "access", "Turn on Handshake job search in the extension's Options (test build), then press Fill again.");
+      // lab:end
+      else if (!(await hasAccess(job.url))) await report(job.id, "access", `Allow Coverage on ${new URL(job.url).hostname} (extension Options → Application sites), then press Fill again.`);
       else queue.push({ ...job, watch });
     }
     // How many at once is yours to set (Options, 1-4, default 2: every tab is a full page). The AI's model calls are
@@ -842,6 +879,7 @@ async function focusJob(jobId) {
   return { found: true };
 }
 
+// lab:start
 /* ---------------- AI agent finishes the application (test build, 1.5) ---------------- */
 
 /**
@@ -1330,6 +1368,7 @@ async function handshakeHandOff(tabId, job) {
   if (r?.internal) return { needs: "This one applies inside Handshake: pick your resume there and submit it yourself." };
   return { error: "Couldn't find Handshake's Apply externally button. Carry on in that tab." };
 }
+// lab:end
 
 /* ---------------- saved logins sync (1.3.1) ---------------- */
 
@@ -1339,6 +1378,7 @@ async function handshakeHandOff(tabId, job) {
 const okVault = (b) => b === null || (b && b.v === 1 && ["salt", "iv", "data"].every((k) => typeof b[k] === "string" && b[k].length < 400_000));
 let lastAdopted = null;
 let vaultBusy = false;
+// lab:start
 /**
  * Your AI keys from the Coverage dashboard (Settings → Data), so the agent test bench, Mix models and the vision helper
  * can use them without typing them again (owner, 2026-10-27). Runs when your Coverage tab opens. A key you typed in the
@@ -1356,6 +1396,7 @@ async function syncAiKeys() {
   }
   await chrome.storage.local.set({ keys: S.keys, bases: S.bases, models: S.models, aiKeysAt: new Date().toISOString() });
 }
+// lab:end
 
 async function syncVault() {
   if (vaultBusy) return { busy: true };
@@ -1375,7 +1416,9 @@ async function syncVault() {
       }
       // Another browser's copy (maybe another PIN / salt): this device's kept key doesn't open it.
       await chrome.storage.session.remove("vaultKey");
+      // lab:start
       await chrome.storage.local.remove("vaultKeyDevice");
+      // lab:end
       return { synced: true, from: "account" };
     }
     if (localAt && localAt > remoteAt) {
@@ -1400,12 +1443,14 @@ chrome.storage.onChanged.addListener((changes, area) => {
 /* ---------------- messages ---------------- */
 
 const ID = /^[A-Za-z0-9_-]{1,60}$/;
+// lab:start
 /**
  * A dashboard contact id: "c_ab12…" for people added in Coverage, "s:<tab>:<row>" for spreadsheet rows, and a tab name
  * can hold spaces, "(NY)", "&". The job-style ID above silently dropped every spreadsheet person from Gmail scheduling
  * (owner, 2026-12-03: Ian / Abhishek / Leo stayed "waiting" with no error). Echoed back only, never put in a URL.
  */
 const CONTACT_ID = /^[^\u0000-\u001f<>"`]{1,200}$/;
+// lab:end
 function cleanJobs(raw) {
   return (Array.isArray(raw) ? raw : []).slice(0, 50).flatMap((j) => {
     // https only (plain http just for a local dev server, as in settings.js).
@@ -1414,6 +1459,7 @@ function cleanJobs(raw) {
   });
 }
 
+// lab:start
 /* ---------------- Gmail Schedule send (test build; owner, 2026-11-23) ----------------
  * The dashboard's "to schedule in Gmail" list (src/lib/handoff.ts): open each draft in your Gmail tab and use Gmail's
  * own Schedule send at its time (sites/gmailSchedule.js). One at a time, 2 s apart, real input with the visible cursor.
@@ -1735,18 +1781,29 @@ async function agentTask(p) {
   for (const w of agentWins) await chrome.windows.remove(w).catch(() => {});
   if (agentWins.length) await chrome.storage.session.set({ agentWins: [] }).catch(() => {});
 })();
+// lab:end
 
 /** Commands from your Coverage tab (through content/dashboard.js), only from the dashboard address you set. */
 async function fromDashboard(msg, sender) {
   const dashboard = await getDashboard();
   if (sender.frameId !== 0 || !sender.url || new URL(sender.url).origin !== dashboard) throw new Error("Not your Coverage dashboard.");
+  // Nothing is read, filled or synced before you agreed to what Coverage does (consent.js).
+  if (!(await consentGiven())) {
+    if (msg.type === "vaultSync") return { synced: false };
+    throw new Error("Click the Coverage icon in Chrome's toolbar once and read what it does with your data. Fill selected works after you agree.");
+  }
   const p = msg.payload ?? {};
   if (msg.type === "vaultSync") {
+    // lab:start
     syncAiKeys().catch(() => {});
+    // lab:end
+    // gmail-track:start
     syncPixelKey(askQuiet).then(() => flushOutbox(askQuiet)).catch(() => {});
+    // gmail-track:end
     return syncVault();
   }
   if (msg.type === "fillJobs") return fillJobs({ jobs: cleanJobs(p.jobs), watch: p.watch === true });
+  // lab:start
   if (msg.type === "scheduleInGmail") return scheduleInGmail(cleanSchedule(p.items), { agent: p.agent, vision: p.vision, onlyAgent: p.onlyAgent === true });
   if (msg.type === "warmGmail") return warmGmail(p.off === true);
   if (msg.type === "agentTask") return agentTask(cleanAgentTask(p));
@@ -1755,7 +1812,9 @@ async function fromDashboard(msg, sender) {
     r?.ctrl.abort();
     return { stopped: !!r };
   }
+  // lab:end
   if (msg.type === "focusJob" && ID.test(String(p.jobId))) return focusJob(String(p.jobId));
+  // lab:start
   const runId = String(p.runId ?? "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
   if (msg.type === "findPeople") return findPeople({ searches: cleanSearches(p.searches), perSearch: Math.min(Math.max(Number(p.perSearch) || 10, 1), 20), watch: p.watch === true, home: sender.tab.id, runId });
   if (msg.type === "readProfiles") {
@@ -1783,11 +1842,14 @@ async function fromDashboard(msg, sender) {
     if (!urls.every((u) => /^https:\/\/app\.joinhandshake\.com\/(job-search|stu\/postings|jobs)\b/.test(u))) throw new Error("Not a Handshake job search.");
     return readJobs("handshake", { urls, max, watch: p.watch === true, known });
   }
+  // lab:end
   throw new Error("Unknown command.");
 }
 
-// Gmail open tracking (test build, opt-in): registers / unregisters sites/gmail.js.
+// gmail-track:start
+// Gmail open tracking (opt-in): registers / unregisters sites/gmail.js.
 watchGmailScript();
+// gmail-track:end
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
@@ -1796,11 +1858,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     setTimeout(() => sendResponse(true), Math.min(Math.max(Number(msg.ms) || 0, 0), 10_000));
     return true;
   }
+  // lab:start
   // Real clicks / typing for the page scripts Coverage injects (test build; false = use dispatched events).
   if (msg?.type === "cov-click" || msg?.type === "cov-type" || msg?.type === "cov-key") {
     trustedInput(msg, sender).then(sendResponse, () => sendResponse(false));
     return true;
   }
+  // lab:end
   // A page script's dropdowns, through the page's own component (sites/apply.js#reactList), in the frame that asked.
   if (msg?.type === "cov-list") {
     const ids = (Array.isArray(msg.id) ? msg.id : [msg.id]).map(String);
@@ -1820,15 +1884,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   };
   // The dashboard bridge (a content script on the dashboard's own pages only).
   if (sender.tab && msg?.from === "dashboard") return reply(fromDashboard(msg, sender));
+  // gmail-track:start
   // Open tracking, from the Gmail content script: top frame of mail.google.com only (see tracking.js).
   if (sender.tab && TRACKING_TYPES.has(msg?.type) && sender.frameId === 0 && sender.url && new URL(sender.url).origin === GMAIL_ORIGIN) return reply(fromGmail(msg, askQuiet));
+  // gmail-track:end
+  // lab:start
   // The stopwatch you started from the popup (sites/stopwatch.js): numbers only, checked again by the dashboard.
   if (sender.tab && msg?.type === "timing" && sender.frameId === 0)
     return reply(askDashboard("timing", { tool: msg.tool, kind: msg.kind, ms: msg.ms, firstMs: msg.firstMs, done: msg.done, total: msg.total, site: new URL(sender.url).hostname }));
+  // lab:end
   // Everything else: only the popup / options (extension pages, not a content script in some tab).
   if (sender.tab || !sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
-  if (msg?.type === "autofill" && Number.isInteger(msg.tabId)) return reply(autofill(msg.tabId, msg.confirmed === true));
+  if (msg?.type === "autofill" && Number.isInteger(msg.tabId)) return reply(consentGiven().then((ok) => (ok ? autofill(msg.tabId, msg.confirmed === true) : Promise.reject(new Error("Agree to what Coverage does with your data first.")))));
   if (msg?.type === "continue" && Number.isInteger(msg.tabId)) return reply(continuePages(msg.tabId));
   if (msg?.type === "submitted" && typeof msg.url === "string") return reply(askDashboard("submitted", { url: msg.url }));
   return false;
 });
+
+// On install, and once after an update that changes what Coverage does with your data: the page that explains it.
+watchConsent();

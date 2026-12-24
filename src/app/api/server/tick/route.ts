@@ -1,7 +1,7 @@
 import { cleanLayout } from "@/lib/textLayout";
 import { errorResponse } from "@/lib/server/http";
 import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, unseal, type Account } from "@/lib/server/accounts";
-import { accessToken, infoSessionsBetween, listEvents } from "@/lib/server/google";
+import { accessToken, infoSessionsOf, listEvents, plainText } from "@/lib/server/google";
 import { verifyQstash } from "@/lib/server/jobs";
 import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
 import { runApplied } from "@/lib/server/applied";
@@ -15,7 +15,8 @@ import { sendNtfy } from "@/lib/server/ntfy";
 import { sendTelegram } from "@/lib/server/telegram";
 import { channelNote, channelParts, channelsOf, sendEverywhere, type ChannelTally, type NightChannel } from "@/lib/nightChannels";
 import { LABELS, TEXT_HOUR, afterCallLines, jobRunLine, nextTextDay, nightMessages, type CallPerson, type DigestItem } from "@/lib/digestFormat";
-import { meetingReader } from "@/lib/meetingKind";
+import { meetingReader, type MeetingAnswer } from "@/lib/meetingKind";
+import { THANK_WITHIN } from "@/lib/meetings";
 import { followUpTiming, reminderDue } from "@/lib/infoSessions";
 
 export const maxDuration = 300;
@@ -38,12 +39,13 @@ async function calendarItems(a: Account, day: string, tracked: Record<string, Tr
     const items: DigestItem[] = [];
     const met: CallPerson[] = [];
     const listed = new Set<string>();
+    const answers = answersOf(a);
     const read = meetingReader({ people, banks: [...(a.applied?.banks ?? []), ...(a.openings?.banks ?? [])].map((b) => b.name) });
     for (const e of events) {
       const at = new Date(e.start);
       const eDay = localNow(a.tz, at).day;
-      const m = read({ id: e.id, title: e.summary, attendees: e.attendees });
-      const interview = m.kind === "interview";
+      const m = read(eventOf(e, answers));
+      const interview = m.kind === "interview" || m.kind === "screen";
       if (m.kind !== "chat" && !interview) continue;
       if (eDay === tomorrow && at.getTime() > now) {
         // An interview is one line by its title; a chat is one per person.
@@ -70,6 +72,43 @@ async function calendarItems(a: Account, day: string, tracked: Record<string, Tr
   } catch (e) {
     return { items: [], met: [], note: `(Couldn't read Google Calendar: ${(e as Error).message.slice(0, 80)})` };
   }
+}
+
+type Listed = Awaited<ReturnType<typeof listEvents>>[number];
+/** What the dashboard (or you) already sorted each event as; the server's own rules cover the rest. */
+const answersOf = (a: Account) => new Map((a.meetings ?? []).map((m) => [m.id, m.kind]));
+const eventOf = (e: Listed, answers: Map<string, MeetingAnswer>) => ({ id: e.id, title: e.summary, allDay: e.allDay, attendees: e.attendees, organizer: e.organizer, about: plainText(e.description).slice(0, 600), answer: answers.get(e.id) });
+
+/**
+ * After an interview (owner, 2026-12-24: "a thank-you email needed to be sent within 2 hours"): one text as soon as the
+ * hourly run sees it has ended, with who to thank and by when. Not for HR's scheduling address, not once you've emailed
+ * them, and not more than 2 hours after (the 9 PM text still lists it). Follows Reminders → Application news.
+ */
+async function interviewThanks(a: Account, app: string, events: Listed[]) {
+  if (a.applied?.news === false) return 0;
+  const now = Date.now();
+  const ended = events.filter((e) => !e.allDay && Date.parse(e.end) <= now && now - Date.parse(e.end) < THANK_WITHIN);
+  if (!ended.length) return 0;
+  const people = a.people ?? [];
+  const answers = answersOf(a);
+  const read = meetingReader({ people, banks: [...(a.applied?.banks ?? []), ...(a.openings?.banks ?? [])].map((b) => b.name) });
+  const tracked = a.google?.read ? await trackStates(a.id) : {};
+  let sent = 0;
+  for (const e of ended) {
+    const m = read(eventOf(e, answers));
+    if ((m.kind !== "interview" && m.kind !== "screen") || !m.thank) continue;
+    const owed = m.people.filter((p) => ![p.thankedAt, tracked[p.contactId]?.result.lastEmailedAt].some((t) => t && Date.parse(t) >= Date.parse(e.start)));
+    if (m.people.length && !owed.length) continue;
+    const key = `ivthanks:${a.id}:${e.id}`;
+    if ((await db().set(key, 1, { nx: true, ex: 259200 })) !== "OK") continue;
+    const by = timeIn(a.tz, new Date(Date.parse(e.end) + THANK_WITHIN));
+    const firm = m.firm ?? m.people[0]?.bank;
+    const who = owed.length ? owed.map((p) => `${p.name}${p.email ? ` (${p.email})` : ""}`).join(", ") : `whoever interviewed you${firm ? ` at ${firm}` : ""}`;
+    const text = `${m.kind === "screen" ? "HR call" : (m.round ?? "Interview")}${firm ? ` with ${firm}` : ""} just ended. Thank ${who} by ${by}. ${app}/owed`;
+    if (await sendEverywhere(channelsOf(a), (ch) => sendOn(a, ch, "Coverage: thank-you due", text), new Map(), textSecrets(a))) sent++;
+    else await db().del(key);
+  }
+  return sent;
 }
 
 const shortDay = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "numeric", day: "numeric" }).format(new Date(iso));
@@ -206,10 +245,12 @@ async function infoSessionReminders(a: Account, req: Request) {
   const channels = channelsOf(a);
   if (!a.google?.calendar || !channels.length) return 0;
   const now = Date.now();
-  const sessions = (await infoSessionsBetween(a, new Date(now - 3 * 3600_000).toISOString(), new Date(now + 3 * 3600_000).toISOString())).filter((s) => !s.allDay);
-  let sent = 0;
+  // One calendar read an hour, for these and for interviews that just ended.
+  const events = await listEvents(await accessToken(a), new Date(now - 3 * 3600_000).toISOString(), new Date(now + 3 * 3600_000).toISOString());
+  const sessions = infoSessionsOf(events).filter((s) => !s.allDay);
   let capture: string | undefined;
   const app = appUrl(req);
+  let sent = await interviewThanks(a, app, events).catch((e: Error) => (console.warn(`[interview-thanks] ${a.id}: ${e.message.slice(0, 200)}`), 0));
   for (const s of sessions) {
     const start = new Date(s.start);
     const end = new Date(s.end);

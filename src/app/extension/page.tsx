@@ -6,7 +6,7 @@ import { Logo } from "@/components/Logo";
 
 export const metadata: Metadata = {
   title: "Browser extension",
-  description: `The ${SITE.name} extension for Chrome and Edge: send the LinkedIn profile or People search you're viewing to your ${SITE.name} dashboard in one click.`,
+  description: `The ${SITE.name} extension for Chrome and Edge: save the LinkedIn profile or job you're viewing to your recruiting tracker, and fill job applications from the info you saved.`,
   alternates: { canonical: "/extension" },
 };
 
@@ -15,16 +15,16 @@ const REPO = "https://github.com/Nathangong-coder/banker-dashboard/tree/main/ext
 const PERMISSIONS = [
   ["Your current tab, after you click (activeTab)", "Lets the button read the LinkedIn page or application form you're on, only when you click it. It can't see other tabs, other sites or anything in the background."],
   ["Run a script on that tab (scripting)", "On LinkedIn: reads the profile text you can already see, never clicking or scrolling. On an application: reads the form's questions, then types your answers in. It never presses Submit."],
-  ["Storage", "Saves your dashboard's address, the last autofill summary for a tab until the browser closes, and (only if you turn them on) your saved logins, encrypted with your PIN."],
+  ["Storage", "Saves your dashboard's address, the last autofill summary for a tab until the browser closes, your settings, and (only if you turn them on) your saved logins, encrypted with your PIN."],
   ["Tab groups", "Puts the jobs “Fill selected” opens into one “Coverage” tab group."],
   [
     "Application sites you allow (optional)",
     "Asked from the popup one site at a time, or all at once in the extension's settings (Workday, Greenhouse, Lever…), for page-by-page filling, Fill selected, or a form embedded from that site. Nothing is granted at install.",
   ],
-  [`${SITE.name}'s own site`, "A small bridge script on your dashboard's pages only, so autofill can ask your open dashboard what goes in each field. Your application info stays there."],
+  [`${SITE.name}'s own site`, "A small bridge script on your dashboard's pages only, so autofill can ask your open dashboard what goes in each field."],
 ];
 
-const NOT = ["Access to all websites", "Your browsing history", "Chrome's saved passwords (it can't read them)", "Submitting anything for you", "Code loaded from the internet", "Analytics or tracking", "Any server of ours (the text goes straight to your dashboard)"];
+const NOT = ["Access to all websites", "Your browsing history", "Chrome's saved passwords (it can't read them)", "Submitting anything for you", "Code loaded from the internet", "Analytics or advertising"];
 
 const FAQ: [string, string][] = [
   ["Is it free?", `Yes, like ${SITE.name}.`],
@@ -33,7 +33,9 @@ const FAQ: [string, string][] = [
     "Will LinkedIn flag my account?",
     "It does what you'd do by copying the page yourself: it reads what's on your screen once, when you click. It doesn't browse, scroll, click or visit profiles for you, which is the kind of automation LinkedIn restricts.",
   ],
-  ["Where does the profile go?", `To your own ${SITE.name} dashboard in a new tab, which keeps it in your browser. Nothing passes through our server.`],
+  ["Where does the profile go?", `To your own ${SITE.name} dashboard, which saves the people you add in your ${SITE.name} account (encrypted on our server), so they're on every browser you sign in to. Nobody else gets it.`],
+  ["Does it submit applications for me?", "No. It fills the fields and stops. You check every answer and press Submit yourself."],
+  ["What does it ask when I install it?", "It opens a page that says what it reads and where that goes. It does nothing until you agree, and you can take that back in its settings."],
   ["Can I point it at my own copy of the dashboard?", "Yes: right-click the extension icon → Options, and enter its https address (or http://localhost for development)."],
 ];
 
@@ -79,17 +81,17 @@ export default function ExtensionPage() {
     <>
       <section className="grid items-center gap-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
-          <h1 className="text-[34px] leading-[1.1] font-medium tracking-tight text-balance text-ink sm:text-[46px]">Send any LinkedIn profile to {SITE.name} in one click.</h1>
+          <h1 className="text-[34px] leading-[1.1] font-medium tracking-tight text-balance text-ink sm:text-[46px]">Save bankers and fill applications in one click.</h1>
           <p className="mt-4 max-w-[520px] text-[16px] leading-relaxed text-ink-2">
-            Looking at a banker&apos;s profile? Click the {SITE.name} button to prep a coffee chat or add them to your tracker. On a People search, send everyone listed to Find
-            people. For Chrome and Edge.
+            On LinkedIn, the {SITE.name} button saves the profile, search or job you&apos;re viewing to your recruiting tracker. On a job application, it fills the form from
+            the info you saved. You check it and submit. For Chrome and Edge.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-4">
             <InstallButton big />
             {!SITE.extension.chromeUrl && <span className="text-[13px] text-muted">Coming soon to the Chrome Web Store</span>}
           </div>
           <p className="mt-4 flex items-center gap-1.5 text-[13px] text-muted">
-            <ShieldCheck className="size-4 text-green" aria-hidden="true" /> Reads the page only when you click. No access to other sites.
+            <ShieldCheck className="size-4 text-green" aria-hidden="true" /> Reads a page only when you click, and never submits anything.
           </p>
         </div>
         <PopupMock />
@@ -97,9 +99,9 @@ export default function ExtensionPage() {
 
       <section className="mt-20 grid gap-4 sm:grid-cols-3" aria-label="What it does">
         {[
-          [Coffee, "On a profile", "Opens Coffee chat prep with their career path, so you can add them to your tracker or prep the call."],
-          [Users, "On a People search", "Sends everyone listed (scroll first so they load) to Find people, where you screen and add them."],
-          [EyeOff, "Everywhere else", "Nothing. It doesn't run in the background, and it can't see any page until you click it there."],
+          [Coffee, "On LinkedIn", "Adds the banker you're viewing to your tracker, sends a People search to Find people, or saves a job to Applications."],
+          [Users, "On a job application", "Fills your contact details, education, work authorization and resume, and drafts open questions if you added an AI key. You submit."],
+          [EyeOff, "Everywhere else", "Nothing. It can't see a page until you click it there."],
         ].map(([Icon, t, b]) => {
           const I = Icon as typeof Coffee;
           return (
@@ -121,8 +123,8 @@ export default function ExtensionPage() {
         <ol className="mt-5 grid gap-4 sm:grid-cols-3">
           {[
             [MousePointerClick, "Pin it", "Click the puzzle-piece icon in your toolbar, then the pin next to Coverage."],
-            [Search, "Open LinkedIn", "Go to a banker's profile, or a People search (scroll so the results load)."],
-            [ArrowRight, "Click and send", "Click the Coverage icon → Send. Your dashboard opens with them in a new tab."],
+            [Search, "Open a page", "A banker's LinkedIn profile, a LinkedIn job, or a job application form."],
+            [ArrowRight, "Click Coverage", "Pick Add to tracker, Track this job or Autofill this page. The first time, it shows what it reads and asks you to agree."],
           ].map(([Icon, t, b], i) => {
             const I = Icon as typeof Coffee;
             return (

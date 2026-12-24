@@ -9,7 +9,7 @@ import { callApi } from "./api";
 import { textMe } from "./phone";
 import { aiReady, googleClientId, hasKey } from "./keys";
 import { gmailReadableQuietly, verificationLink } from "./gmail";
-import { FILL_LABELS, NEVER_FILL, NEVER_LEARN, chooseResume, gradFor, learnKey, platformOf, knownJobSite, type FillRun, addRace, planFill, readRace, sameJobSite, type ApplyState, type FillItem, type FillStatus, type FormField, type JobApplication } from "./apply";
+import { FILL_LABELS, NEVER_FILL, NEVER_LEARN, chooseResume, gradFor, learnKey, platformOf, knownJobSite, type FillRun, addRace, planFill, readRace, sameJobSite, type ApplyState, withoutContact, type FillItem, type FillStatus, type FormField, type JobApplication } from "./apply";
 import { jobKey, type FoundJob } from "./jobFinder";
 import { toast } from "@/components/ui";
 import { uid } from "./util";
@@ -62,10 +62,12 @@ export const useExtension = create<{
   features: ExtensionFeatures;
   /** The extension was reloaded / updated after this tab opened: its bridge here is dead until the tab reloads. */
   stale?: boolean;
-  setVersion: (v: string, f: ExtensionFeatures) => void;
+  /** "store" = installed from the Chrome Web Store (updates itself), "test" = loaded unpacked; unset before 1.26. */
+  build?: "store" | "test";
+  setVersion: (v: string, f: ExtensionFeatures, build?: "store" | "test") => void;
 }>((set) => ({
   features: {},
-  setVersion: (version, features) => set({ version, features, stale: false }),
+  setVersion: (version, features, build) => set({ version, features, build, stale: false }),
 }));
 
 /** Progress of the LinkedIn job search (session only). */
@@ -163,7 +165,7 @@ async function resumeFile(job?: JobApplication, pageText = "") {
   const key = `${pick ?? ""}|${useStore.getState().resumeAddedAt ?? ""}|${r.name}|${r.data.byteLength}`;
   if (resumeCache?.key === key && Date.now() - resumeCache.at < 600_000) return resumeCache.file;
   // Its text is the AI's main source of facts for open questions (read here, in the browser; never stored).
-  const text = await documentText(r.name, r.data).catch(() => "");
+  const text = withoutContact(await documentText(r.name, r.data).catch(() => ""), me);
   const file = { name: r.name, type: r.type || "application/pdf", base64: base64(r.data), text: text.slice(0, 15000) };
   resumeCache = { key, at: Date.now(), file };
   return file;
@@ -990,11 +992,11 @@ export function useExtensionBridge(ready: boolean) {
     const onMessage = async (e: MessageEvent) => {
       // Only messages from this same page (the content script shares the page's window), never from frames or popups.
       if (e.source !== window || e.origin !== window.location.origin) return;
-      const m = e.data as Partial<Omit<Req, "kind">> & { kind?: string; version?: string; features?: ExtensionFeatures };
+      const m = e.data as Partial<Omit<Req, "kind">> & { kind?: string; version?: string; features?: ExtensionFeatures; build?: string };
       if (!m || m.channel !== CHANNEL) return;
       if (m.kind === "stale") useExtension.setState({ stale: true });
       if (m.kind === "hello" && typeof m.version === "string")
-        useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true, gmailSchedule: m.features?.gmailSchedule === true });
+        useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true, gmailSchedule: m.features?.gmailSchedule === true }, m.build === "store" || m.build === "test" ? m.build : undefined);
       if (m.kind !== "request" || typeof m.id !== "string" || typeof m.type !== "string") return;
       // peopleRun.ts imports this module too: its handlers are looked up now, not spread in at load (an import cycle).
       const handler = HANDLERS[m.type] ?? PEOPLE_HANDLERS[m.type] ?? AGENT_HANDLERS[m.type];

@@ -70,6 +70,16 @@ export async function pullDocs(uid: string, since: number) {
   return { rev: top, docs, removed, more: false };
 }
 
+/** Current values of the docs `want` picks (the ChatGPT / Claude connector reads only what its tools need). */
+export async function readDocs(uid: string, want: (key: string) => boolean): Promise<Record<string, string>> {
+  const keys = ((await db().hkeys(DOCS(uid))) ?? []).map(String).filter(want);
+  const chunks = Array.from({ length: Math.ceil(keys.length / 200) }, (_, i) => keys.slice(i * 200, i * 200 + 200));
+  const parts = await Promise.all(chunks.map((c) => db().hmget<Record<string, string | null>>(DOCS(uid), ...c)));
+  const out: Record<string, string> = {};
+  for (const p of parts) for (const [k, v] of Object.entries(p ?? {})) if (v !== null && v !== undefined) out[k] = unseal(String(v));
+  return out;
+}
+
 export async function dataStatus(uid: string) {
   const rev = Number((await db().get<number>(REV(uid))) ?? 0);
   const docs = await db().hlen(DOCS(uid));

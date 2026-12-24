@@ -42,6 +42,7 @@ export function useOutreachBoard(opts: { held?: boolean } = {}): { board: BoardR
         offices: v.desks.map((d) => ({ office: d.office, team: d.team })),
         picked: !!coverage.deskPick?.[v.r.key]?.length,
         column: v.column.id,
+        screenAt: coverage.screenOk?.[v.r.key] ? undefined : v.screenAt,
       }));
     const rows = outreachBoard(inputs, { cap: settings.followUp.livePerBank, taste, stars: starsOf(coverage), held: opts.held ? (c) => seniorBlocked(c, settings) : undefined });
     const viewOf = new Map(views.map((v) => [v.r.key, v]));

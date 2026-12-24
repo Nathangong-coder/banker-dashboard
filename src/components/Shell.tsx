@@ -22,6 +22,7 @@ import { GlobalSearch } from "./GlobalSearch";
 import { lastRun, runBackgroundJobs, syncEveryMs } from "@/lib/backgroundJobs";
 import { ConsentBanner } from "./Consent";
 import { aiReady, googleClientId, hasKey } from "@/lib/keys";
+import { NO_MEETINGS } from "@/lib/meetings";
 import { sendWhatsAppDigest, textTime, whatsappDigest } from "@/lib/reminders";
 import { sendPhone, type PhoneChannel } from "@/lib/phone";
 import { telegramFor } from "@/lib/telegram";
@@ -39,15 +40,16 @@ import { ContactEditorHost } from "./EditContact";
 import { EmailFinderHost } from "./FindEmail";
 import { TasteFullHost } from "./TasteFull";
 import { useSession } from "@/lib/session";
+import { useLandingHome } from "@/lib/homeGate";
 import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadge, linkServerAccount } from "./Account";
 
 // Every Gmail draft gets the signature logo saved in Settings (gmail.ts stays store-free for the check scripts).
 setSignatureLogoSource(savedSignatureLogo);
 
 /** Pages that render without waiting for the local store (no personal data on them). */
-const PUBLIC_PATHS = ["/privacy", "/terms", "/capture", "/agent-practice", "/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist"];
+const PUBLIC_PATHS = ["/privacy", "/terms", "/capture", "/agent-practice", "/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist", "/connect", "/connectors", "/review-login"];
 /** Pages with their own chrome (the landing page): no app header or sidebar. */
-const BARE_PATHS = ["/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist"];
+const BARE_PATHS = ["/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist", "/connect", "/connectors", "/review-login"];
 
 /**
  * Edits made in Excel while the dashboard is open (Referral? ticked, a status changed) are read back when you come
@@ -326,7 +328,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { ready: booted, move, finishMove } = useBoot();
   const mode = useSession((s) => s.mode);
   const ready = booted && mode !== "blocked";
-  const isPublic = PUBLIC_PATHS.includes(path) || path.startsWith("/welcome/");
+  // "/" is the landing page for anyone new, and until we know who this is (lib/homeGate.ts).
+  const landingHome = useLandingHome() && !move;
+  const isPublic = landingHome || PUBLIC_PATHS.includes(path) || path.startsWith("/welcome/");
   useSaveShortcut();
   // The header's counts follow a moment after a change, so what you clicked or typed shows first.
   const contacts = useDeferredValue(useStore((s) => s.contacts));
@@ -401,6 +405,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const toReview = useStore((s) => s.infoSessions.reduce((n, x) => n + (x.pending?.length ?? 0), 0));
   // To-do: what's due now (overdue + today), the same list the page shows (lib/todoList.ts).
   const reminders = useStore((s) => s.coverage.reminders);
+  const meetings = useStore((s) => s.coverage.meetings) ?? NO_MEETINGS;
   // A clock that moves every 10 minutes, so things that come due while the tab is open are counted.
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -409,12 +414,12 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
   // One job per page (spec 2026-12-18): Today counts only its own queue (what you owe people talking to you), Send
   // emails the follow-ups due, Scheduled what's on its way: every to-do in exactly one queue (lib/queues.ts).
-  const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock), contacts, clock, settings), [contacts, banks, fu, reminders, clock, settings]);
+  const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock, undefined, meetings), contacts, clock, settings), [contacts, banks, fu, reminders, meetings, clock, settings]);
   // Counts sit on the tool that clears them (owner, 2026-12-19: the 7 stages): Inbox → What you owe, Follow-ups →
   // Follow-ups due. Today is a dashboard and has no count of its own.
   const badge = (href: string) => (href === "/owed" ? counts.today : href === "/followups" ? counts.followUpsDue : href === "/info-sessions" ? toReview : 0);
 
-  if (BARE_PATHS.includes(path) || path.startsWith("/welcome/"))
+  if (landingHome || BARE_PATHS.includes(path) || path.startsWith("/welcome/"))
     return (
       <>
         {children}
@@ -504,7 +509,7 @@ export function Shell({ children }: { children: ReactNode }) {
  * needs onboarding; "make it required, not a skip for now"). Anyone with contacts or a workbook never sees it.
  * Settings and the pages its steps link to stay reachable (keys, Google's return).
  */
-const SETUP_OK = ["/start", "/settings", "/extension", "/privacy", "/terms", "/admin"];
+const SETUP_OK = ["/connect", "/connectors", "/start", "/settings", "/extension", "/privacy", "/terms", "/admin"];
 function useFirstRunSetup(on: boolean, path: string) {
   const router = useRouter();
   const done = useStore((s) => !!s.settings.onboarding?.doneAt);

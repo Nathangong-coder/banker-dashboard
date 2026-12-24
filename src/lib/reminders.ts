@@ -1,5 +1,3 @@
-"use client";
-
 import type { TextLayout } from "./textLayout";
 import type { BankMeta, Contact, Settings } from "./types";
 import { nextAction } from "./followups";

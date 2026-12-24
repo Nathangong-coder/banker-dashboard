@@ -1,3 +1,10 @@
+## Store approvals (2026-12-24): only the owner can do these; steps in docs/store-submissions.md
+
+- [ ] Set `COVERAGE_REVIEW_EMAIL`, `COVERAGE_REVIEW_PASSWORD` in Vercel, redeploy, reconnect Claude / ChatGPT and try it.
+- [ ] Decide on a custom domain (needed for Google's verification; changes the extension and plugin addresses too).
+- [ ] Chrome + Edge: upload 1.26.0 with the new privacy answers. Then ChatGPT and Claude directories (videos, identity check).
+- [ ] Google OAuth: decide whether Docs / Drive access is worth a second restricted scope, then branding → scopes → CASA.
+
 ## Speed: what's left (2026-12-22; docs/benchmarks.md)
 
 - Time Simplify and Claude in Chrome with the popup's "Time a tool here" (same blank form, 3 runs each) and add the numbers.
@@ -8,8 +15,8 @@
 1. **Re-approach:** "Plan 2 with timing" built 2026-12-24 (/reapproach, `check:timing`; CLAUDE.md). Left: look at it with the owner's real data; after ~30 sends per wording
    pick one; then bank campaigns (3–4 new people at a time, Plan 3) and other users' opt-in timing data (counts only; privacy page first). Bank coverage should still show the
    best team per bank, and at first all teams flagged as needing outreach.
-2. **Meeting detection:** done 2026-12-22 (`lib/meetingKind.ts`, `check:meetings`): 28 real chats of 1,214 events, none false, none lost. Left: look
-   at the calendar page's "Not counted as chats" list on the owner's account and turn any wrong one into a test case.
+2. **Meeting detection:** done 2026-12-24 (chat / interview / HR screener, from the title, who sent the invite and the emails around
+   it; "To verify" asks when unsure; `check:meetings`). Left: turn any wrong one you correct into a test case (made-up names).
 3. **Smart replies** (step 3): auto-draft replies to bankers. Not trusted yet; build with review, never auto-send.
 4. **Interview prep / post-chat subtab** (step 7): decide whether post-coffee-chat needs its own page.
 5. **Tech recruiting** (after the sectors work): needs its own flow, integrated with the leading models through MCP
