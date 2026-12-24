@@ -404,6 +404,48 @@ Kind regards,
 ];
 
 /**
+ * Follow-ups that add something (owner, 2026-12-24: "see if the content itself needs tweaking"): the usual two only say
+ * "following up on my last email". #1 asks one question they can answer by email, #2 asks who else to talk to. No claims
+ * about you or them. Not starter templates: Re-approach → Wording adds them to your templates when you turn the test on.
+ */
+export const FOLLOW_UP_NEW: Template[] = [
+  {
+    id: "tpl_followup_new_1",
+    name: "First follow-up: one question",
+    whenToUse: "Tested against your first follow-up (Re-approach → Wording).",
+    kind: "follow_up",
+    step: 1,
+    attachResume: false,
+    subject: "Re: {{original_subject}}",
+    body: `Hi {{first_name}},
+
+I know your weeks fill up quickly, so I'll keep this short. If a call is hard to fit in, would you be open to answering one question by email instead: what would you tell a student to focus on before applying to {{bank}}?
+
+If a quick call is easier, I'm happy to work around your schedule. Thank you!
+
+Regards,
+{{my_first_name}}`,
+  },
+  {
+    id: "tpl_followup_new_2",
+    name: "Second follow-up: who else to ask",
+    whenToUse: "Tested against your second follow-up (Re-approach → Wording).",
+    kind: "follow_up",
+    step: 2,
+    attachResume: false,
+    subject: "Re: {{original_subject}}",
+    body: `Hi {{first_name}},
+
+I don't want to crowd your inbox, so just one small ask. If now isn't a good time to talk, is there someone else on your team you'd suggest I reach out to? Even a name would help me a lot.
+
+If a short call suits you better later on, I'd be glad to follow your schedule. Thank you for your time!
+
+Kind regards,
+{{my_first_name}}`,
+  },
+];
+
+/**
  * Thank-you after a firm info session (app/info-sessions). Not a starter template: the info-sessions page adds it the
  * first time it drafts thank-yous. The [[AI: …]] slot is written from your note about the person (in their Comment after
  * "Met at …") and removed before drafting when there's no note.

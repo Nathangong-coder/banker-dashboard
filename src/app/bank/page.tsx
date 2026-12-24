@@ -320,6 +320,14 @@ function BankSummary({ v, steps, onChangeStep }: { v: BankView; steps: { id: str
             .
           </>
         )}
+        {!paused && !replied && !talked && people.some((c) => c.sentAt) && (
+          <>
+            {" "}
+            <Link href={`/reapproach?bank=${encodeURIComponent(v.r.key)}`} className="font-medium text-brass-ink hover:underline">
+              Nobody has answered: what to change
+            </Link>
+          </>
+        )}
         {!paused && !next && !people.length && (
           <>
             {" "}

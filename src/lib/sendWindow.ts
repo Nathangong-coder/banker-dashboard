@@ -128,6 +128,13 @@ export function planSends<C extends Pick<Contact, "id" | "region" | "location">>
     spreadDays?: number;
     /** The gap `notBefore` stands for (default 6), for the `why` text only. */
     minGapDays?: number;
+    /**
+     * Suggested times (lib/sendTiming.ts): picks one of the open days and an hour in it. An overdue follow-up may take
+     * any of the next 3 send days, not just the first. Nothing back = the random pick as always.
+     */
+    prefer?: (c: C, days: { from: number; close: number }[], held: boolean) => { i: number; from: number; close: number; why: string } | undefined;
+    /** Days to leave out for this person (holidays). */
+    skip?: (c: C, y: number, m: number, d: number) => boolean;
   } = {},
 ) {
   const now = opts.now ?? new Date();
@@ -152,34 +159,48 @@ export function planSends<C extends Pick<Contact, "id" | "region" | "location">>
     const first = partsIn(new Date(Math.max(now.getTime(), notBefore)), tz);
     // Allowed days with the window still open, from the first possible one on.
     const days: { n: number; wd: string; from: number; close: number }[] = [];
+    let held = false;
     for (let add = 0; add < 40 && days.length < 12; add++) {
       const day = partsIn(zonedDate(first.y, first.m, first.d + add, 12, 0, tz), tz);
       const n = day.y * 10_000 + day.m * 100 + day.d;
       if (!w.days.includes(WD.indexOf(day.wd)) || n < nbDay) continue;
+      if (opts.skip?.(c, day.y, day.m, day.d)) {
+        if (!days.length) held = true;
+        continue;
+      }
       const from = Math.max(zonedDate(day.y, day.m, day.d, w.start, 0, tz).getTime(), earliest);
       const close = zonedDate(day.y, day.m, day.d, w.end, 0, tz).getTime();
       if (from < close - MINUTE) days.push({ n, wd: day.wd, from, close });
     }
     if (!days.length) continue;
-    const inRange = notBefore ? days.filter((d) => daysBetween(nbDay, d.n) <= spread) : days.slice(0, FIRST_EMAIL_DAYS);
-    const pool = inRange.length ? inRange : days.slice(0, 1);
-    const day = pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))];
+    // With suggested times a day takes about one send per 6 minutes of its window; a big overdue batch then runs on
+    // into the following send days instead of piling up on the first ones.
+    const roomy = opts.prefer ? days.filter((d) => (used.get(keyFor(tz, d.n)) ?? []).length < Math.max(4, (d.close - d.from) / MINUTE / 6)) : days;
+    const open = roomy.length ? roomy : days;
+    const inRange = notBefore ? open.filter((d) => daysBetween(nbDay, d.n) <= spread) : open.slice(0, FIRST_EMAIL_DAYS);
+    const pool = inRange.length ? inRange : open.slice(0, opts.prefer ? FIRST_EMAIL_DAYS : 1);
+    const wish = opts.prefer?.(c, pool, held);
+    const day = wish ? pool[wish.i] : pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))];
     const spots = used.get(keyFor(tz, day.n)) ?? [];
     const ok = (t: number) => t < day.close && new Date(t).getUTCMinutes() % 5 !== 0 && spots.every((s) => Math.abs(s - t) >= MIN_APART_MIN * MINUTE);
-    const minutes = Math.floor((day.close - day.from) / MINUTE);
-    const base = Math.ceil(day.from / MINUTE) * MINUTE;
     // A random minute, else the first free one from a random point (wrapping), so a busy day still fits.
-    let at: number | undefined;
-    const startAt = Math.floor(rand() * minutes);
-    for (let i = 0; i < minutes && at === undefined; i++) {
-      const t = base + ((startAt + i) % minutes) * MINUTE;
-      if (ok(t)) at = t;
-    }
-    // Every minute taken (hundreds of sends in one zone and day): any non-round minute will do.
-    at ??= base + MINUTE;
+    const freeIn = (from: number, close: number) => {
+      const minutes = Math.floor((close - from) / MINUTE);
+      const base = Math.ceil(from / MINUTE) * MINUTE;
+      const startAt = Math.floor(rand() * minutes);
+      for (let i = 0; i < minutes; i++) {
+        const t = base + ((startAt + i) % minutes) * MINUTE;
+        if (ok(t)) return t;
+      }
+      return undefined;
+    };
+    // The suggested hour is full: any free minute that day. Every minute taken (hundreds of sends in one zone and
+    // day): any non-round minute will do.
+    const at = (wish && freeIn(wish.from, wish.close)) ?? freeIn(day.from, day.close) ?? Math.ceil(day.from / MINUTE) * MINUTE + MINUTE;
     out.set(c.id, new Date(at));
     mark(at);
-    if (notBefore) {
+    if (wish) opts.why?.set(c.id, wish.why);
+    else if (notBefore) {
       const gap = (opts.minGapDays ?? 6) + daysBetween(nbDay, day.n);
       opts.why?.set(c.id, `${day.wd}, ${gap} days after your last email${inRange.length ? "" : " (first send day after the 6-8 day range)"}`);
     } else if (pool.length > 1) opts.why?.set(c.id, `${day.wd} (picked at random from your next ${pool.length} send days)`);
@@ -216,9 +237,10 @@ export interface BatchOptions {
   day: { mode: "keep" | "date" | "auto"; date?: string };
   /**
    * keep = each email's current time of day; spread = from `start` to `end`, `gap` minutes apart; exact = everyone at
-   * `at` (+gap each); asap = starting 10 minutes from now, `gap` minutes apart (the day is today).
+   * `at` (+gap each); asap = starting 10 minutes from now, `gap` minutes apart (the day is today); suggested = a day and
+   * hour per person from what worked before (lib/sendTiming.ts; needs `timing`).
    */
-  time: { mode: "keep" | "spread" | "exact" | "asap"; start?: number; end?: number; at?: number };
+  time: { mode: "keep" | "spread" | "exact" | "asap" | "suggested"; start?: number; end?: number; at?: number };
   basis: "recipient" | "mine";
   /** Minutes between sends in the same zone on the same day (0 = all at once). */
   gap: number;
@@ -236,6 +258,13 @@ export interface BatchPlan {
   warn?: string;
   /** A time that had already passed and was moved to the next free minute today. */
   note?: string;
+}
+
+/** What `planSends` needs to suggest times (lib/timingRun.ts). `window` may be wider than your send window. */
+export interface TimingPlan<C> {
+  window: SendWindow;
+  prefer: NonNullable<NonNullable<Parameters<typeof planSends<C & Pick<Contact, "id" | "region" | "location">>>[2]>["prefer"]>;
+  skip: (c: C, y: number, m: number, d: number) => boolean;
 }
 
 /** Sends never leave sooner than this after you press Schedule (Gmail and the extension need a moment). */
@@ -268,8 +297,16 @@ export function planBatch<C extends Pick<Contact, "id" | "region" | "location">>
   now = new Date(),
   notBefore?: (c: C) => Date | undefined,
   random: () => number = Math.random,
+  timing?: TimingPlan<C>,
+  taken: Date[] = [],
 ): Map<string, BatchPlan> {
   const mine = myTz();
+  if (opts.time.mode === "suggested" && timing) {
+    const why = new Map<string, string>();
+    const w1: SendWindow = { ...timing.window, basis: opts.basis };
+    const at = planSends(people, w1, { now, notBefore, random, why, taken, prefer: timing.prefer, skip: timing.skip });
+    return new Map(people.map((c) => [c.id, { at: at.get(c.id) ?? new Date(now.getTime() + DAY_MS), tz: opts.basis === "recipient" ? recipientTz(c) : mine, note: why.get(c.id) }]));
+  }
   const out = new Map<string, BatchPlan>();
   const win: SendWindow = { ...w, basis: opts.basis, days: opts.anyDay ? [0, 1, 2, 3, 4, 5, 6] : w.days };
   const autoPlan = opts.day.mode === "auto" ? planSends(people, win, { now, jitter: () => 0, notBefore }) : new Map<string, Date>();
