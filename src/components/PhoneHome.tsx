@@ -6,6 +6,8 @@ import { CalendarClock, CalendarPlus, ChevronRight, Coffee, HeartHandshake, Laye
 import { metAt, recentSessions } from "@/lib/thankYou";
 import { sessionName } from "./InfoSessionActions";
 import { SmartReplyButton } from "./SmartReply";
+import { EmailFlowPicker } from "./EmailFlowPicker";
+import { useEmailFlow } from "@/lib/emailFlow";
 import { useStore } from "@/lib/store";
 import { relationshipItem } from "@/lib/reminders";
 import { LABELS } from "@/lib/digestFormat";
@@ -71,6 +73,9 @@ function Tile({ href, icon: Icon, title, line, count }: { href: string; icon: Co
 export function PhoneHome({ title }: { title: string }) {
   const owed = useOwedThanks();
   const met = useSessionFollowUps();
+  // Together (one Thank-you email screen) or Separate (a tile each): lib/emailFlow.ts.
+  const together = useEmailFlow() === "together";
+  const sessionLink = (sid: string, cid: string) => `${together ? "/thank-you" : "/session-email"}?session=${encodeURIComponent(sid)}&id=${encodeURIComponent(cid)}`;
   const contacts = useStore((s) => s.contacts);
   const sessions = useStore((s) => s.infoSessions);
   const toReview = sessions.reduce((n, x) => n + (x.pending?.length ?? 0), 0);
@@ -91,8 +96,14 @@ export function PhoneHome({ title }: { title: string }) {
       <h1 className="pt-1 text-[24px] leading-tight font-bold text-ink">{title}</h1>
 
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
-        <Tile href="/thank-you" icon={HeartHandshake} title="Thank-you email" line="After a coffee chat or call" count={owed.length} />
-        <Tile href="/session-email" icon={Presentation} title="Info session email" line="To someone you met there" count={met.length} />
+        {together ? (
+          <Tile href="/thank-you" icon={HeartHandshake} title="Thank-you email" line="After a coffee chat or an info session" count={owed.length + met.length} />
+        ) : (
+          <>
+            <Tile href="/thank-you" icon={HeartHandshake} title="Thank-you email" line="After a coffee chat or call" count={owed.length} />
+            <Tile href="/session-email" icon={Presentation} title="Info session email" line="To someone you met there" count={met.length} />
+          </>
+        )}
         <Tile href="/invite" icon={CalendarPlus} title="Calendar invite" line="Set up a coffee chat" />
         <Tile href="/info-sessions" icon={NotebookPen} title="Info session notes" line="Who you met, what they said" count={toReview} />
         <Tile href="/prep" icon={Coffee} title="Prep for a chat" line="Brief and questions" />
@@ -132,7 +143,7 @@ export function PhoneHome({ title }: { title: string }) {
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
             {met.slice(0, 6).map(({ c, s }) => (
               <li key={`${s.id}:${c.id}`}>
-                <Link href={`/session-email?session=${encodeURIComponent(s.id)}&id=${encodeURIComponent(c.id)}`} className="flex min-h-14 items-center gap-3 px-4 py-2 active:bg-hover">
+                <Link href={sessionLink(s.id, c.id)} className="flex min-h-14 items-center gap-3 px-4 py-2 active:bg-hover">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-medium text-ink">{c.name}</span>
                     <span className="block truncate text-[12.5px] text-muted">{sessionName(s)}</span>
@@ -176,6 +187,13 @@ export function PhoneHome({ title }: { title: string }) {
         Where every step stands
         <ChevronRight className="size-4 text-muted" aria-hidden="true" />
       </Link>
+
+      <section aria-labelledby="view-h" className="grid gap-2">
+        <h2 id="view-h" className="text-[13px] font-semibold text-muted">
+          Thank-you & info session emails
+        </h2>
+        <EmailFlowPicker compact />
+      </section>
     </div>
   );
 }

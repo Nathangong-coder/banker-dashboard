@@ -13,6 +13,7 @@ import { isDark, toggleDark } from "./ThemePicker";
 import { SignInButton, signOut } from "./Account";
 import { startTour } from "./Tour";
 import { LayoutPicker } from "./NavViews";
+import { useEmailFlow } from "@/lib/emailFlow";
 
 const Count = ({ n }: { n: number }) =>
   n > 0 ? (
@@ -229,6 +230,8 @@ export function MobileMenu({ path, badge, footer }: { path: string; badge: (href
   const user = useSession((s) => s.user);
   const mode = useSession((s) => s.mode);
   const signedIn = !!user && mode === "account";
+  // The Together email view (lib/emailFlow.ts) folds the info-session email into "Write a thank-you".
+  const together = useEmailFlow() === "together";
   useEffect(() => {
     if (!open) return;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
@@ -283,7 +286,7 @@ export function MobileMenu({ path, badge, footer }: { path: string; badge: (href
                       </span>
                       <span className="flex-1 font-medium">{st.label}</span>
                     </Link>
-                    {st.pages.filter((p) => p.phone).map((p) => pageLink(p, true))}
+                    {st.pages.filter((p) => p.phone && !(together && p.href === "/session-email")).map((p) => pageLink(p, true))}
                   </div>
                 );
               })}

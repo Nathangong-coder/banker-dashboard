@@ -12,7 +12,7 @@ import { normalizeBody, withSignature } from "@/lib/emailFormat";
 import { EMAIL_FONTS, type Contact, type InfoSession } from "@/lib/types";
 import { composeThankYou, recentSessions, metAt } from "@/lib/thankYou";
 import { noteFor, sessionName } from "./InfoSessionActions";
-import { useOwedThanks } from "./PhoneHome";
+import { useOwedThanks, useSessionFollowUps } from "./PhoneHome";
 import { Input, toast } from "./ui";
 import { cn } from "@/lib/util";
 
@@ -25,21 +25,29 @@ import { cn } from "@/lib/util";
  *   your info-session template word for word. Which session → who you met there → what they talked about → the email.
  *   The session's name is cleaned to "<Bank> Investment Banking Info Session" (InfoSessionActions.ts#sessionName).
  */
-export type QuickMode = "chat" | "session";
-type Step = "session" | "who" | "note" | "email" | "done";
+/** "any" = the Together view (owner, 2026-12-24: "a native thank-you email screen on 'who is it for' and then choosing
+ *  between coffee / info session"): who → what it's for (only when they were met at a session) → note → email. */
+export type QuickMode = "chat" | "session" | "any";
+type Step = "session" | "who" | "what" | "note" | "email" | "done";
 
 export function QuickEmail({ mode }: { mode: QuickMode }) {
   const contacts = useStore((s) => s.contacts);
   const sessions = useStore((s) => s.infoSessions);
-  const owed = useOwedThanks();
+  const owedChats = useOwedThanks();
+  const metFollowUps = useSessionFollowUps();
+  // The Together view lists both: thank-yous owed after chats, then people met at a session and not emailed yet.
+  const owed = mode === "any" ? [...owedChats, ...metFollowUps.filter((m) => !owedChats.some((o) => o.c.id === m.c.id)).map(({ c, s }) => ({ c, label: `Met at ${sessionName(s)}` }))] : owedChats;
   const q = new URLSearchParams(window.location.search);
   const [sessionId, setSessionId] = useState(() => q.get("session") ?? "");
   const [id, setId] = useState(() => q.get("id") ?? "");
-  const session = mode === "session" ? sessions.find((s) => s.id === sessionId) : undefined;
+  const [kind, setKind] = useState<"chat" | "session">(() => (mode === "session" || (mode === "any" && q.get("session")) ? "session" : "chat"));
+  const session = kind === "session" ? sessions.find((s) => s.id === sessionId) : undefined;
   const c = contacts.find((x) => x.id === id);
-  const order: Step[] = mode === "session" ? ["session", "who", "note", "email"] : ["who", "note", "email"];
+  const met = useMemo(() => (c ? sessions.filter((s) => metAt(s, [c]).length).sort((a, b) => Date.parse(b.start) - Date.parse(a.start)) : []), [c, sessions]);
+  const order: Step[] = mode === "session" ? ["session", "who", "note", "email"] : mode === "any" ? ["who", "what", "note", "email"] : ["who", "note", "email"];
   const [step, setStep] = useState<Step>(() => {
     if (mode === "session") return !session ? "session" : c ? "note" : "who";
+    if (mode === "any" && c && !session && sessions.some((s) => metAt(s, [c]).length)) return "what";
     return c ? "note" : "who";
   });
   const [note, setNote] = useState(() => (session && c ? noteFor(c, session) : ""));
@@ -53,7 +61,21 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
   };
   const pickPerson = (x: Contact) => {
     setId(x.id);
+    if (mode === "any") {
+      // Only ask what it's for when they were met at an info session; otherwise it's a chat thank-you.
+      const theirs = sessions.filter((s) => metAt(s, [x]).length);
+      setKind("chat");
+      setNote("");
+      setStep(theirs.length ? "what" : "note");
+      return;
+    }
     setNote(session ? noteFor(x, session) : "");
+    setStep("note");
+  };
+  const pickWhat = (s?: InfoSession) => {
+    setKind(s ? "session" : "chat");
+    setSessionId(s?.id ?? "");
+    setNote(s && c ? noteFor(c, s) : "");
     setStep("note");
   };
   const write = () => {
@@ -61,7 +83,7 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
     const st = useStore.getState();
     const p = st.settings.profile;
     const d = composeThankYou({
-      kind: mode,
+      kind,
       // An info-session email names the firm that hosted it, spelled properly (the person's own bank field can differ).
       c: { name: c.name, bank: session ? properBankName(session.firm) || c.bank : c.bank },
       note,
@@ -75,7 +97,7 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
     setStep("email");
   };
   const toGmail = async () => {
-    if (!c || askSignIn(`put this ${mode === "chat" ? "thank-you" : "email"} in your Gmail drafts`)) return;
+    if (!c || askSignIn(`put this ${kind === "chat" ? "thank-you" : "email"} in your Gmail drafts`)) return;
     if (!draft.to.trim()) return toast.err(`Add ${first(c)}'s email address first.`);
     setBusy(true);
     try {
@@ -90,7 +112,7 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
         attachment: resume ?? undefined,
         font: EMAIL_FONTS[st.settings.emailStyle.font]?.css,
       });
-      st.updateContact(c.id, {}, { at: new Date().toISOString(), type: "note", note: mode === "chat" ? "Thank-you put in Gmail drafts" : `Info session email put in Gmail drafts (${session?.title ?? ""})` });
+      st.updateContact(c.id, {}, { at: new Date().toISOString(), type: "note", note: kind === "chat" ? "Thank-you put in Gmail drafts" : `Info session email put in Gmail drafts (${session?.title ?? ""})` });
       setStep("done");
     } catch (e) {
       toast.err((e as Error).message);
@@ -98,7 +120,7 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
       setBusy(false);
     }
   };
-  const back = () => setStep(order[Math.max(0, order.indexOf(step) - 1)]);
+  const back = () => setStep(step === "note" && mode === "any" && !met.length ? "who" : order[Math.max(0, order.indexOf(step) - 1)]);
   const restart = () => {
     setId("");
     setNote("");
@@ -115,7 +137,9 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
             ? `Email ${first(c)}`
             : "Who did you meet?"
           : c && step !== "who"
-            ? `Thank ${first(c)}`
+            ? kind === "session"
+              ? `Email ${first(c)}`
+              : `Thank ${first(c)}`
             : "Write a thank-you";
 
   return (
@@ -139,22 +163,38 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
         (mode === "session" && session ? (
           <MetPicker session={session} contacts={contacts} onPick={pickPerson} />
         ) : (
-          <Who owed={owed} contacts={contacts} onPick={pickPerson} />
+          <Who owed={owed} contacts={contacts} onPick={pickPerson} heading={mode === "any" ? "Owed an email" : undefined} />
         ))}
+
+      {step === "what" && c && (
+        <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
+          <h2 className="text-[15px] font-semibold text-ink">It&apos;s for…</h2>
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
+            {met.map((s) => (
+              <li key={s.id}>
+                <WhatButton title={sessionName(s)} sub={`Info session · ${new Date(s.start).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · your info-session email`} onClick={() => pickWhat(s)} />
+              </li>
+            ))}
+            <li>
+              <WhatButton title={c.call?.at ? `Your chat, ${new Date(c.call.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "A coffee chat or call"} sub="A thank-you for their time" onClick={() => pickWhat()} />
+            </li>
+          </ul>
+        </section>
+      )}
 
       {step === "note" && c && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <label className="grid gap-1.5">
-            <span className="text-[15px] font-semibold text-ink">{mode === "session" ? `What did ${first(c)} talk about?` : "What stood out?"}</span>
+            <span className="text-[15px] font-semibold text-ink">{kind === "session" ? `What did ${first(c)} talk about?` : "What stood out?"}</span>
             <span className="text-[13px] text-muted">
-              One thing, in your words. It goes into the email as written{mode === "session" ? ` ("I especially liked your perspective on …")` : ""}. Leave it empty to skip that line.
+              One thing, in your words. It goes into the email as written{kind === "session" ? ` ("I especially liked your perspective on …")` : ""}. Leave it empty to skip that line.
             </span>
             <textarea
               autoFocus
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={4}
-              placeholder={mode === "session" ? "how small deal teams give analysts more responsibility" : "their move from consulting into tech banking"}
+              placeholder={kind === "session" ? "how small deal teams give analysts more responsibility" : "their move from consulting into tech banking"}
               className="rounded-lg border border-line-2 bg-panel p-3 text-[16px] text-ink focus:border-brass-strong focus:outline-none"
             />
           </label>
@@ -205,7 +245,7 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
   );
 }
 
-const STEP_LABEL: Record<Step, string> = { session: "Session", who: "Who", note: "What stood out", email: "Email", done: "Done" };
+const STEP_LABEL: Record<Step, string> = { session: "Session", who: "Who", what: "What for", note: "What stood out", email: "Email", done: "Done" };
 function Steps({ order, step }: { order: Step[]; step: Step }) {
   const at = order.indexOf(step);
   return (
@@ -281,7 +321,19 @@ function MetPicker({ session, contacts, onPick }: { session: InfoSession; contac
   );
 }
 
-function Who({ owed, contacts, onPick }: { owed: { c: Contact; label: string }[]; contacts: Contact[]; onPick: (c: Contact) => void }) {
+function WhatButton({ title, sub, onClick }: { title: string; sub: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-left active:bg-hover">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-semibold text-ink">{title}</span>
+        <span className="block text-[13px] text-muted">{sub}</span>
+      </span>
+      <ChevronRight className="size-4 text-muted" aria-hidden="true" />
+    </button>
+  );
+}
+
+function Who({ owed, contacts, onPick, heading = "Owed a thank-you" }: { owed: { c: Contact; label: string }[]; contacts: Contact[]; onPick: (c: Contact) => void; heading?: string }) {
   const [q, setQ] = useState("");
   const t = q.trim().toLowerCase();
   const hits = t ? contacts.filter((x) => `${x.name} ${x.bank}`.toLowerCase().includes(t)).slice(0, 12) : [];
@@ -296,7 +348,7 @@ function Who({ owed, contacts, onPick }: { owed: { c: Contact; label: string }[]
       ) : owed.length || contacts.length === 0 ? (
         <section aria-labelledby="owed-h" className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h2 id="owed-h" className="text-[13px] font-semibold text-muted">
-            Owed a thank-you
+            {heading}
           </h2>
           <PeopleList people={owed} onPick={onPick} empty="Nobody's waiting on one. Search above for anyone else." />
         </section>
