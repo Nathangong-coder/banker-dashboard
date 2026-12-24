@@ -51,18 +51,30 @@ export function cookie(req: Request, name: string, value: string, maxAge: number
   return `${name}=${encodeURIComponent(value)}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure(req) ? "; Secure" : ""}`;
 }
 
-/** A new session for the user: returns the Set-Cookie header value. */
-export async function createSession(req: Request, uid: string) {
+/** A new session for the user: the raw token (the phone app keeps it; lib/server/mobile.ts). */
+export async function createSessionToken(uid: string) {
   const token = randomBytes(32).toString("base64url");
   const hash = sha(token);
   await db().set(SESS(hash), { uid, at: new Date().toISOString() }, { ex: SESSION_DAYS * 86400 });
   await db().sadd(USER_SESSIONS(uid), hash);
-  return cookie(req, SESSION_COOKIE, token, SESSION_DAYS * 86400);
+  return token;
 }
+
+/** A new session for the user: returns the Set-Cookie header value. */
+export async function createSession(req: Request, uid: string) {
+  return cookie(req, SESSION_COOKIE, await createSessionToken(uid), SESSION_DAYS * 86400);
+}
+
+/**
+ * The phone app sends its session in this header instead of a cookie. A header is never sent by another site on its
+ * own (unlike a cookie), so it needs no Origin check.
+ */
+export const SESSION_HEADER = "x-coverage-session";
+const headerToken = (req: Request) => req.headers.get(SESSION_HEADER);
 
 /** Sign out this browser: deletes its session. Returns the Set-Cookie header that clears the cookie. */
 export async function endSession(req: Request) {
-  const token = readCookie(req, SESSION_COOKIE);
+  const token = headerToken(req) ?? readCookie(req, SESSION_COOKIE);
   if (token) {
     const hash = sha(token);
     const s = await db().get<{ uid: string }>(SESS(hash));
@@ -98,9 +110,10 @@ function sameOrigin(req: Request) {
 
 /** The signed-in user, or null. Slides the session's expiry forward when it's past half its life. */
 export async function currentUser(req: Request): Promise<User | null> {
-  const token = readCookie(req, SESSION_COOKIE);
+  const fromHeader = headerToken(req);
+  const token = fromHeader ?? readCookie(req, SESSION_COOKIE);
   if (!token || token.length < 32) return null;
-  if (!sameOrigin(req)) throw new HttpError(403, "This request came from another site.");
+  if (!fromHeader && !sameOrigin(req)) throw new HttpError(403, "This request came from another site.");
   const hash = sha(token);
   const s = await db().get<{ uid: string; at?: string }>(SESS(hash));
   if (!s) return null;

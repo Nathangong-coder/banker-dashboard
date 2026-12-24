@@ -64,6 +64,7 @@
     "check:applied": "tsx scripts/check-applied.mts",
     "check:meetings": "tsx scripts/check-meetings.mts",
     "check:stages": "tsx scripts/check-stages.mts",
+    "check:mobile": "tsx --conditions=react-server scripts/check-mobile.mts",
     "check:openings": "tsx scripts/check-openings.mts"
   },
   "dependencies": {

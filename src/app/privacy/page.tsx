@@ -35,6 +35,13 @@ export default function PrivacyPage() {
         decrypted to send them to you. Each browser also keeps a copy (IndexedDB) so pages load quickly; signing out removes that copy.
       </p>
       <p className="mt-3">
+        <b>The phone app.</b> The {SITE.name} app for iPhone and Android signs in with the same Google sign-in and uses the same account. It keeps its
+        session token in the phone&apos;s secure keychain (iOS Keychain / Android Keystore) and a copy of your account&apos;s data on the phone so it
+        opens offline; signing out removes both. Thank-you emails you write in the app go into your Gmail drafts through your Connect Google connection
+        (your resume attached for info-session thank-yous); nothing is sent from the app. You can delete your account from the app (You → Delete my
+        account), which deletes it everywhere.
+      </p>
+      <p className="mt-3">
         <b>What stays in one browser:</b> the link to a spreadsheet file on your computer that Coverage saves into, your color theme and similar display
         preferences, and the capture key on your phone&apos;s capture page. Data saved in a browser before accounts existed stays there until you move
         it into your account (we offer a full backup download first) and click <b>Remove this browser&apos;s old copy</b>. Signed out, you see a demo

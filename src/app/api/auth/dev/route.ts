@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { errorResponse } from "@/lib/server/http";
-import { createSession, saveUser, loadUser, type User } from "@/lib/server/users";
+import { createSession, createSessionToken, saveUser, loadUser, type User } from "@/lib/server/users";
 import { admit } from "@/lib/server/admin";
 
-const Body = z.object({ email: z.string().email(), name: z.string().max(80).optional() });
+const Body = z.object({ email: z.string().email(), name: z.string().max(80).optional(), mobile: z.boolean().optional() });
 
 /**
  * Local testing only (no Google): signs in as a throwaway user. Answers 404 unless the server was started with
@@ -25,6 +25,8 @@ export async function POST(req: Request) {
     }
     const u: User = had ?? { id, email: b.email.toLowerCase(), name: b.name, createdAt: now };
     await saveUser({ ...u, lastSignInAt: now });
+    // The phone app's local tests get the token itself, like a real sign-in's code exchange.
+    if (b.mobile) return Response.json({ ok: true, token: await createSessionToken(id) });
     return Response.json({ ok: true }, { headers: { "Set-Cookie": await createSession(req, id) } });
   } catch (e) {
     return errorResponse(e);

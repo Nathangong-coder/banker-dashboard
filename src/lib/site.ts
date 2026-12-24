@@ -18,5 +18,5 @@ export const SITE = {
   /** The landing page demo (components/landing/DemoVideo.tsx): a YouTube / Vimeo link or an .mp4 / .webm URL. Empty = mocks. */
   demoVideo: "",
   /** Last time the privacy policy / terms were changed (shown on the pages). */
-  legalUpdated: "December 22, 2026",
+  legalUpdated: "December 24, 2026",
 };

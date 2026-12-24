@@ -2637,3 +2637,28 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   = 1 store read. `bookKey` moved to `banks.ts`. `gmailTrack.ts#plainText` now drops CSS and decodes entities (Workday mail is HTML-only).
 - To-do reminders, the Process board and the job itself are still made by the dashboard the next time it opens.
 - Tested 2026-12-22 with a scratch harness (fake store + Gmail). **Not run:** a deployed tick, a real text, the browser's claim call while signed in.
+
+## Phone app (owner, 2026-12-24; `mobile/README.md`, `check:mobile`)
+
+- **`mobile/`** = Expo SDK 58 (React Native, TypeScript, expo-router), its own package / typecheck / eslint (excluded
+  from the root tsconfig + eslint). Tabs Home / People / Prep / You; Home = four big tiles (Thank-you email, Info
+  session notes, Prep for a chat, Interview prep) + "Owed a thank-you" + "Coming up". Screens: `thank-you` (who → chat or
+  info session → "What stood out?" in your words → editable email → Put in Gmail drafts), `sessions` + `session/[id]`
+  (start by firm name, add people with what they said → the session's `pending`, the website's confirm flow),
+  `chat-prep/[id]` (contact.prep brief + tick-off questions → `prep.asked` / `prep.notes`), `deck/[id]` (flashcards,
+  `lib/prepDecks.ts`). Sample data (`lib/demo.ts`) when signed out. Theme = the website's tokens (`lib/theme.ts`).
+- **Sign-in** (`src/lib/server/mobile.ts`): `/api/auth/google/start?app=<coverage:// or exp:// redirect>&challenge=<sha256
+  hex>` → the usual Google callback → `mauth:<code>` (5 min, one use) → `<app>?code=` → `POST /api/auth/mobile/token
+  {code, verifier}` → session token. `users.ts#currentUser` also accepts `x-coverage-session` (no Origin check: a header
+  isn't ambient like a cookie); `endSession`, signout and `/api/auth/delete` work with it. Dev login `mobile: true`
+  returns the token. `proxy.ts` answers CORS only for localhost origins on the app's routes (Expo's web preview).
+- **Drafts:** `POST /api/mobile/draft {to, subject, body, resume}` → Gmail draft via the user's Connect Google refresh
+  token (`draftFromPhone`; `mime` like gmail.ts#buildMime; resume read from the synced `blob:resume` parts, gunzipped,
+  `decodeResume`). Phone text = `mobile/src/lib/compose.ts` (your `tpl_infosession` or the website's default, the AI
+  blank = your note, the website's signature rules). Nothing is ever sent from the phone.
+- **Tested 2026-12-24** on 127.0.0.1 (next start + local redis behind an Upstash-REST shim, dev login, Expo web export at
+  390 px in headless Chromium): sign-in, pull, owed list, thank-you compose (Gmail step stops at "Connect Google first",
+  no Google locally), info session start / add person / write thank-you, prep deck, chat prep tick saved, delete account.
+  Server routes by curl: PKCE right / wrong verifier / reused code, bad redirects refused, cross-site cookie writes still
+  refused. **Not run:** real Google sign-in from a phone (Expo Go / a build), a real Gmail draft, iOS / Android devices.
+  **Before App Store review:** Sign in with Apple (guideline 4.8) isn't built.

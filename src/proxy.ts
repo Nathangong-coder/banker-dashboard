@@ -42,7 +42,31 @@ function syncLimited(ip: string) {
   return ++h.n > 30;
 }
 
+/**
+ * The phone app's web preview (Expo on another local port) calls the API cross-origin. Native apps send no Origin and
+ * need none of this. Only localhost origins, only the routes the app uses; its session rides in a header, never a cookie.
+ */
+const APP_PATHS = ["/api/sync/pull", "/api/sync/push", "/api/auth/me", "/api/auth/dev", "/api/auth/signout", "/api/auth/delete", "/api/auth/mobile/", "/api/mobile/"];
+const appPreview = (req: NextRequest) => {
+  const o = req.headers.get("origin") ?? "";
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) && APP_PATHS.some((p) => req.nextUrl.pathname.startsWith(p)) ? o : null;
+};
+const corsHeaders = (origin: string) => ({
+  "Access-Control-Allow-Origin": origin,
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "content-type, x-coverage-session",
+  Vary: "Origin",
+});
+
 export async function proxy(req: NextRequest) {
+  const preview = appPreview(req);
+  if (preview && req.method === "OPTIONS") return new NextResponse(null, { status: 204, headers: corsHeaders(preview) });
+  const res = await guard(req);
+  if (preview) for (const [k, v] of Object.entries(corsHeaders(preview))) res.headers.set(k, v);
+  return res;
+}
+
+async function guard(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (path.startsWith("/api/sync/")) {
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";

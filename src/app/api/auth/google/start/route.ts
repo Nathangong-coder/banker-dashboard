@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { appUrl, db } from "@/lib/server/accounts";
 import { SIGNIN_CALLBACK, signInUrl } from "@/lib/server/googleSignIn";
 import { SIGNIN_COOKIE, cookie } from "@/lib/server/users";
+import { appRedirect, validChallenge } from "@/lib/server/mobile";
 
 const RETURN = /^\/[A-Za-z0-9/_?=&.%-]*$/;
 
@@ -16,7 +17,11 @@ export async function GET(req: Request) {
   const returnTo = RETURN.test(r) && !r.startsWith("//") ? r.slice(0, 300) : "/";
   try {
     const state = randomBytes(24).toString("base64url");
-    await db().set(`signin:${state}`, { returnTo }, { ex: 600 });
+    // From the phone app: where to send the one-time code, and the hash of the app's secret (lib/server/mobile.ts).
+    const app = appRedirect(u.searchParams.get("app"));
+    const challenge = u.searchParams.get("challenge");
+    if (u.searchParams.get("app") && (!app || !validChallenge(challenge))) throw new Error("This sign-in link from the app isn't valid. Update the app and try again.");
+    await db().set(`signin:${state}`, app ? { returnTo, app, challenge } : { returnTo }, { ex: 600 });
     const hint = u.searchParams.get("hint") ?? undefined;
     return new Response(null, {
       status: 302,
