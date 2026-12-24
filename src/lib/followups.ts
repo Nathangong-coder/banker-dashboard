@@ -81,6 +81,9 @@ export function nextAction(c: Contact, s: Settings["followUp"], bank?: BankMeta,
   if (c.status === "new") return { kind: "reach_out", isDue: false, label: c.email ? "Draft email" : "Find email" };
   if (c.status === "drafted") return { kind: "send", isDue: true, label: "Send draft" };
 
+  // They interviewed you (or it's booked): past cold follow-ups. The thank-you is on What you owe (thinkAbout.ts).
+  if (c.interviews?.length) return { kind: "none", isDue: false, label: "Interviewed you" };
+
   // A scheduled send whose time has passed went out then (until a Gmail sync confirms the exact time).
   // Gmail's latest sent date counts too: the server's tracking updates it when a follow-up you scheduled in Gmail goes out.
   const last = lastEmailOf(c, now);

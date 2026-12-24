@@ -1,11 +1,11 @@
-"use client";
-
 import type { Contact, InfoSession, Status } from "./types";
 import type { JobApplication } from "./apply";
 import { EMPTY_APPLY } from "./apply";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
 import type { AiUsageLog } from "./aiUsage";
+import { zonedDate } from "./sendWindow";
+import { meetingPatches, type MeetingRec, type Meetings } from "./meetings";
 
 /**
  * Signed out = the demo (owner, 2026-10-25): a made-up recruiting season so a visitor can click around before signing
@@ -16,6 +16,26 @@ import type { AiUsageLog } from "./aiUsage";
 const day = 86_400_000;
 const ago = (d: number, h = 10) => new Date(Date.now() - d * day + (h - 12) * 3_600_000).toISOString();
 const ahead = (d: number, h = 18) => new Date(Date.now() + d * day + (h - 12) * 3_600_000).toISOString();
+
+/** About `d` days ago, on a Tuesday to Thursday, at `h` o'clock where they are. */
+const workday = (d: number, h: number, tz: string) => {
+  const t = new Date(Date.now() - d * day);
+  while (t.getDay() < 2 || t.getDay() > 4) t.setDate(t.getDate() - 1);
+  return zonedDate(t.getFullYear(), t.getMonth() + 1, t.getDate(), h, 12 + (d % 7) * 6 + 1, tz).toISOString();
+};
+/** A made-up Gmail conversation with no answer: what Re-approach reads (days ago, their local hour). */
+const silent = (id: string, tz: string, ...sent: [days: number, hour: number][]): Partial<Contact> => {
+  const at = sent.map(([d, h]) => workday(d, h, tz));
+  return {
+    followUps: at.length - 1,
+    sentAt: at[0],
+    lastTouchAt: at[at.length - 1],
+    lastEmailedAt: at[at.length - 1],
+    mail: { checkedAt: ago(0, 8), messages: at.map((x, i) => ({ id: `${id}-${i}`, threadId: id, at: x, dir: "out" as const, subject: "UCLA Student Seeking to Connect", snippet: "" })) },
+  };
+};
+const ET = "America/New_York";
+const PT = "America/Los_Angeles";
 
 type P = [name: string, bank: string, region: Contact["region"], team: string, position: string, status: Status, sentDaysAgo?: number, extra?: Partial<Contact>];
 const PEOPLE: P[] = [
@@ -58,6 +78,15 @@ const PEOPLE: P[] = [
     d,
     { threadId: `demo-th-${i}`, followUpDraft: { gmailDraftId: `demo-draft-${i}`, messageId: `demo-msg-${i}`, step: 1, createdAt: ago(0, 9) } },
   ]),
+  // Banks that never answered (Re-approach): one that had every follow-up, with someone new on another team, and one
+  // that reads the emails.
+  ["Harper Quinn", "William Blair", "NY", "Tech", "Analyst", "ignored", 45, silent("wb1", ET, [45, 9], [38, 10], [31, 9])],
+  ["Miles Romero", "William Blair", "NY", "Tech", "Associate", "ignored", 44, silent("wb2", ET, [44, 9], [37, 9], [30, 10])],
+  ["Ivy Tran", "William Blair", "NY", "Healthcare", "Analyst", "new"],
+  ["Caleb Stone", "Stifel", "SF", "Tech", "Analyst", "followed_up", 23, silent("st1", PT, [23, 17], [15, 9])],
+  ["Nora Blake", "Stifel", "SF", "Tech", "Associate", "sent", 9, silent("st2", PT, [9, 10])],
+  ["Simon Achebe", "Robert W. Baird", "NY", "Generalist", "Analyst", "followed_up", 17, silent("bd1", ET, [17, 9], [9, 9])],
+  ["Lila Moreno", "Robert W. Baird", "NY", "Generalist", "Analyst", "sent", 8, silent("bd2", ET, [8, 11])],
 ];
 
 function contact([name, bank, region, team, position, status, sent, extra]: P, i: number): Contact {
@@ -151,6 +180,19 @@ export function demoState() {
     demo_r1: { id: "demo_r1", due: today, note: "Send Aisha my updated resume", contactId: contacts.find((c) => c.name === "Aisha Patel")?.id, bank: "Jefferies", createdAt: ago(2), source: "manual" as const },
   };
   if (maya) maya.signals = [{ id: "ai:demo-sig", kind: "promise", at: ago(2), text: "Happy to connect again, reach out next week once our deal closes.", threadId: "dt-maya" } as never];
+  // Meetings (2026-12-24): one Coverage isn't sure about, one HR call to check, and ones it sorted itself.
+  const who = (name: string) => contacts.find((c) => c.name === name)!;
+  const meet = (id: string, name: string, d: number, r: Partial<MeetingRec>): [string, MeetingRec] => {
+    const c = who(name);
+    return [id, { id, at: ago(d, 14), end: ago(d, 14.5), title: `Nathan <> ${c.firstName} | ${c.bank}`, kind: "chat", sure: true, why: "It came from your own email to them", people: [c.id], firm: c.bank, ...r }];
+  };
+  const meetings: Meetings = Object.fromEntries([
+    meet("demo-mt-1", "Sam Whitaker", 2, { kind: "interview", sure: false, why: "They wrote to you first about the Summer Analyst program, but the title reads like a chat" }),
+    meet("demo-mt-2", "Ella Fischer", 5, { kind: "screen", sure: false, title: "Interview with Mizuho: Students & Graduates", why: "It's with recruiting / HR, but no round is named" }),
+    meet("demo-mt-3", "Nina Kowalski", 6, { kind: "interview", round: "First round", title: "First Round Interview (Wells Fargo)", why: "The title says “first round”" }),
+    meet("demo-mt-4", "Marcus Chen", 9, { why: "You sent the invite" }),
+  ]);
+  for (const p of meetingPatches(meetings, contacts, { now: Date.now() })) Object.assign(contacts.find((c) => c.id === p.id)!, p.patch);
   // Email tracking (2026-12-16): a tracked first email to each emailed demo person; about 2 in 3 opened in Gmail.
   const UA = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
   const messages = contacts
@@ -172,5 +214,5 @@ export function demoState() {
       };
     });
   settings.tracking = { ...(settings.tracking ?? {}), on: true, since: ago(40) } as typeof settings.tracking;
-  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders } };
+  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
 }

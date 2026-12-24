@@ -1,7 +1,10 @@
 // LinkedIn → Coverage. captureLinkedIn / captureLinkedInJob run ONLY when you click the popup, and read only the page
 // you're on (a profile, a People search, a job). They never click, scroll or send requests to LinkedIn: automated
-// activity breaks LinkedIn's User Agreement (§8.2) and gets accounts restricted. The one exception is the opt-in
-// LinkedIn job search at the bottom (test build only, owner accepted the account risk, 2026-10-24).
+// activity breaks LinkedIn's User Agreement (§8.2) and gets accounts restricted.
+// lab:start
+// The one exception is the opt-in LinkedIn job / people search at the bottom (test build only, owner accepted the
+// account risk, 2026-10-24).
+// lab:end
 //
 // Same logic as the dashboard's bookmarklet (src/lib/linkedinCapture.ts#captureScript); keep the two in step. The
 // payload format is what the dashboard's parseCapture expects (#li=…).
@@ -122,6 +125,7 @@ export function jobCaptureUrl(dashboard, job) {
   return `${dashboard}/applications#job=${encodeURIComponent(JSON.stringify(job))}`;
 }
 
+// lab:start
 /**
  * Opt-in LinkedIn job search (test build only: the store build has no LinkedIn site access to run it with). A Jobs
  * search address with your words, the past month, internships.
@@ -274,3 +278,4 @@ export async function readLinkedInProfile() {
   const slug = ((location.pathname.match(/\/in\/([^/]+)/) || [])[1] || "").slice(0, 120);
   return { slug: decodeURIComponent(slug), text };
 }
+// lab:end

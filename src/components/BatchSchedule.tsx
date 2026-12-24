@@ -7,6 +7,7 @@ import { notBeforeOf, sendableDraft } from "@/lib/serverSync";
 import { pendingSend } from "@/lib/followups";
 import { isoDayIn, planBatch, windowOf, daysLabel, type BatchOptions, type BatchPlan } from "@/lib/sendWindow";
 import { scheduleAtTimes, seniorBlocked, sendModeOf } from "@/lib/outreachRun";
+import { timingPlan } from "@/lib/timingRun";
 import { BATCH_SIZE, fillBatch, shortBatch, shortBatchText } from "@/lib/outreachBatches";
 import { NameWarning } from "./NameWarning";
 import { EmailGuessNote } from "@/components/EmailGuessNote";
@@ -84,10 +85,13 @@ export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { con
     }
   };
   const anyQueued = usable0.some((c) => currentAt(c));
+  // Follow-ups start on suggested times (lib/sendTiming.ts); first emails keep the even spread the suggestions learn from.
+  const suggest = !settings.timing?.off;
+  const allFollowUps = usable0.length > 0 && usable0.every((c) => (sendableDraft(c)?.step ?? 0) > 0);
   const [dayPick, setDayPick] = useState<DayPick>(anyQueued ? "keep" : "auto");
   const [date, setDate] = useState(plusDays(0));
   const [opts, setOpts] = useState<Omit<BatchOptions, "day">>({
-    time: { mode: anyQueued ? "keep" : "spread", start: w.start * 60, end: w.end * 60, at: w.start * 60 },
+    time: { mode: anyQueued ? "keep" : suggest && allFollowUps ? "suggested" : "spread", start: w.start * 60, end: w.end * 60, at: w.start * 60 },
     basis: w.basis,
     gap: 4,
     randomize: true,
@@ -108,13 +112,15 @@ export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { con
 
   const usable = useMemo(() => usable0.filter((c) => !dropped.has(c.id)), [usable0, dropped]);
   const plan = useMemo(() => {
+    const here = new Set(usable.map((c) => c.id));
+    const taken = everyone.flatMap((c) => (!here.has(c.id) && currentAt(c) && Date.parse(currentAt(c)!) > now ? [new Date(currentAt(c)!)] : []));
     const current = new Map(usable.flatMap((c) => (currentAt(c) ? [[c.id, new Date(currentAt(c)!)] as const] : [])));
     const day: BatchOptions["day"] =
       dayPick === "today" ? { mode: "date", date: plusDays(0) } : dayPick === "tomorrow" ? { mode: "date", date: plusDays(1) } : dayPick === "date" ? { mode: "date", date } : { mode: dayPick };
-    const out = planBatch(usable, { ...opts, day }, windowOf({ sendWindow: saved }), current, new Date(now), notBeforeOf, seeded(seed));
+    const out = planBatch(usable, { ...opts, day }, windowOf({ sendWindow: saved }), current, new Date(now), notBeforeOf, seeded(seed), opts.time.mode === "suggested" ? timingPlan() : undefined, taken);
     for (const [id, at] of overrides) if (out.has(id)) out.set(id, { ...out.get(id)!, at, warn: at.getTime() < now + 60_000 ? "that time has already passed" : undefined, note: "set by you" });
     return out;
-  }, [usable, opts, dayPick, date, saved, overrides, seed, now]);
+  }, [usable, everyone, opts, dayPick, date, saved, overrides, seed, now]);
   // Batches of 5 first emails (owner, 2026-12-04: "I don't want it so sometimes you only get 1 in a batch"): 1–4 new
   // first emails need "Schedule anyway"; ready people (same desk, then bank, then anyone) can be added. Follow-ups and
   // re-timed emails don't count.
@@ -136,26 +142,28 @@ export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { con
   const fmt = (d: Date, tz: string) => `${d.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ${tzLabel(tz, d)}`;
   const mine = (d: Date, p: BatchPlan) => (p.tz === Intl.DateTimeFormat().resolvedOptions().timeZone ? "" : ` · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} your time`);
   const asap = opts.time.mode === "asap";
+  const suggested = opts.time.mode === "suggested";
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
         <Field label="Day">
           <div className="flex flex-wrap gap-2">
-            <Select className="min-w-0 flex-1" value={asap ? "today" : dayPick} disabled={asap} onChange={(e) => setDayPick(e.target.value as DayPick)}>
+            <Select className="min-w-0 flex-1" value={asap ? "today" : suggested ? "auto" : dayPick} disabled={asap || suggested} onChange={(e) => setDayPick(e.target.value as DayPick)}>
               {anyQueued && <option value="keep">Keep each one&apos;s day</option>}
               <option value="today">Today</option>
               <option value="tomorrow">Tomorrow</option>
               <option value="date">Pick a day…</option>
-              <option value="auto">Next send day ({opts.anyDay ? "any day" : daysLabel(w.days)})</option>
+              <option value="auto">{suggested ? "Suggested for each person" : `Next send day (${opts.anyDay ? "any day" : daysLabel(w.days)})`}</option>
             </Select>
-            {dayPick === "date" && !asap && <Input type="date" className="w-auto" value={date} min={plusDays(0)} onChange={(e) => setDate(e.target.value)} aria-label="Date" />}
+            {dayPick === "date" && !asap && !suggested && <Input type="date" className="w-auto" value={date} min={plusDays(0)} onChange={(e) => setDate(e.target.value)} aria-label="Date" />}
           </div>
         </Field>
         <Field label="Time">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
             <Select className="min-w-0 flex-1" value={opts.time.mode} onChange={(e) => set({ time: { ...opts.time, mode: e.target.value as BatchOptions["time"]["mode"] } })}>
               {anyQueued && <option value="keep">Keep each one&apos;s time</option>}
+              {suggest && <option value="suggested">Suggested for each person</option>}
               <option value="asap">As soon as possible (from 10 min)</option>
               <option value="spread">Spread between…</option>
               <option value="exact">Starting at…</option>
@@ -176,8 +184,8 @@ export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { con
             <option value="mine">Mine</option>
           </Select>
         </Field>
-        <Field label="Minutes between sends" hint="Per time zone, same day. 0 = all at once.">
-          <Input type="number" min={0} max={120} value={opts.gap} onChange={(e) => set({ gap: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
+        <Field label="Minutes between sends" hint={suggested ? "Suggested times are always at least 3 minutes apart." : "Per time zone, same day. 0 = all at once."}>
+          <Input type="number" min={0} max={120} disabled={suggested} value={opts.gap} onChange={(e) => set({ gap: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
         </Field>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[12.5px] text-ink-2">
@@ -186,7 +194,7 @@ export function BatchSchedule({ contacts: initial, onClose, onScheduled }: { con
             <Checkbox checked={!!opts.randomize} onChange={(v) => set({ randomize: v })} /> Random minutes (never :00 / :05)
           </label>
         )}
-        {dayPick === "auto" && !asap && (
+        {dayPick === "auto" && !asap && !suggested && (
           <label className="inline-flex items-center gap-1.5">
             <Checkbox checked={!!opts.anyDay} onChange={(v) => set({ anyDay: v })} /> Any day of the week, not just {daysLabel(w.days)}
           </label>

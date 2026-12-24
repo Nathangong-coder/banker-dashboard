@@ -1,4 +1,5 @@
 import type { Contact } from "./types";
+import { isInterviewThanks } from "./meetingWords";
 import { DAY } from "./util";
 
 /**
@@ -19,6 +20,9 @@ import { DAY } from "./util";
  *  - check: only one source and it's old enough that a thank-you should exist (calendar but no thank-you or notes;
  *    a thank-you with no meeting) — NOT counted, listed for you to confirm (Things to think about → Chats to confirm);
  *  - rejected: you said it didn't happen — never counted or asked again.
+ *
+ * An interview or HR screener is never a chat (owner, 2026-12-24): its event, notes logged that day, and a thank-you
+ * within 2 days of it (`contact.interviews`, lib/meetings.ts) are left out, unless a coffee chat of its own sits next to it.
  */
 export type ChatSource = "logged" | "sheet" | "calendar" | "call" | "thanks" | "note";
 export type ChatState = "confirmed" | "likely" | "check" | "rejected";
@@ -32,7 +36,7 @@ export interface ChatRecord {
   why: string;
 }
 
-type ChatInput = Pick<Contact, "chats" | "call" | "chatEvidence"> & Partial<Pick<Contact, "chatVerdicts" | "resolved">>;
+type ChatInput = Pick<Contact, "chats" | "call" | "chatEvidence"> & Partial<Pick<Contact, "chatVerdicts" | "resolved" | "interviews">>;
 
 /** The local calendar day of an instant (YYYY-MM-DD): the key for your yes / no on a chat. */
 export function chatDayKey(at: string | number) {
@@ -55,23 +59,34 @@ const LABEL: Record<ChatSource, string> = {
 };
 
 export function chatRecords(c: ChatInput, now = Date.now()): ChatRecord[] {
-  type Ev = { source: ChatSource; t: number; ref?: string };
+  type Ev = { source: ChatSource; t: number; ref?: string; ask?: boolean; ok?: boolean };
   const anchors: Ev[] = [];
   const late: Ev[] = [];
+  const iv = c.interviews ?? [];
+  const ivDays = new Set(iv.map((x) => chatDayKey(x.at)));
   for (const x of c.chats ?? []) {
     const t = Date.parse(x.at);
     if (!(t <= now) || !CHAT_KINDS.has(x.kind)) continue;
+    if (ivDays.has(chatDayKey(x.at))) continue;
     if (x.source === "spreadsheet") late.push({ source: "sheet", t, ref: x.id });
     else anchors.push({ source: "logged", t, ref: x.id });
   }
   for (const e of c.chatEvidence ?? []) {
     const t = Date.parse(e.at);
     if (!(t <= now)) continue;
-    if (e.source === "calendar") anchors.push({ source: "calendar", t, ref: e.ref });
+    // "Thanks for the interview" isn't a chat, unless you said that day was one.
+    if (iv.some((x) => x.ref === e.ref) || (e.about === "interview" && c.chatVerdicts?.[chatDayKey(e.at)] !== "yes")) continue;
+    if (e.source === "calendar") anchors.push({ source: "calendar", t, ref: e.ref, ask: e.ask, ok: e.ok });
     else late.push({ source: "thanks", t, ref: e.ref });
   }
-  if (c.call && Date.parse(c.call.at) <= now && !(c.chatEvidence ?? []).some((e) => e.ref === c.call!.eventId)) anchors.push({ source: "call", t: Date.parse(c.call.at), ref: c.call.eventId });
+  if (c.call && !iv.some((x) => x.ref === c.call!.eventId) && Date.parse(c.call.at) <= now && !(c.chatEvidence ?? []).some((e) => e.ref === c.call!.eventId)) anchors.push({ source: "call", t: Date.parse(c.call.at), ref: c.call.eventId });
   if (c.resolved && /thank/i.test(c.resolved.note) && Date.parse(c.resolved.at) <= now) late.push({ source: "note", t: Date.parse(c.resolved.at), ref: c.resolved.note });
+
+  // A thank-you right after an interview is for the interview, unless you also met them for a chat just before it.
+  if (iv.length) {
+    const forInterview = (t: number) => iv.some((x) => t >= Date.parse(x.at) - 2 * 3_600_000 && t - Date.parse(x.at) <= ANCHOR_GAP) && !anchors.some((a) => a.t <= t && t - a.t <= ANCHOR_GAP);
+    for (let i = late.length - 1; i >= 0; i--) if (late[i].source !== "sheet" && forInterview(late[i].t)) late.splice(i, 1);
+  }
 
   // Anchors close together are one meeting.
   anchors.sort((a, b) => a.t - b.t);
@@ -106,7 +121,9 @@ export function chatRecords(c: ChatInput, now = Date.now()): ChatRecord[] {
       let why: string;
       if (verdict === "no") [state, why] = ["rejected", "You said this chat didn't happen."];
       else if (verdict === "yes") [state, why] = ["confirmed", "You confirmed this chat."];
+      else if (g.ev.some((e) => e.ok)) [state, why] = ["confirmed", "You said it was a coffee chat."];
       else if (has("logged")) [state, why] = ["confirmed", "You logged this chat."];
+      else if (g.ev.some((e) => e.ask) && !g.ev.some((e) => e.source === "calendar" && !e.ask)) [state, why] = ["check", "It might have been an interview, not a chat."];
       else if (meeting && (thanked || has("sheet"))) [state, why] = ["confirmed", thanked ? "Your calendar and a thank-you email agree." : "Your calendar and your sheet agree."];
       else if (meeting && now - g.t <= THANKS_DUE) [state, why] = ["likely", "On your calendar; no thank-you yet (it's on your to-do list)."];
       else if (meeting) [state, why] = ["check", "On your calendar, but there's no thank-you email or notes. Did this chat happen?"];
@@ -146,6 +163,9 @@ export function isThankYouText(text: string) {
   return THANK.test(t) || THANK_FOR.test(t) || THANK_ING.test(t) || ENJOY.test(t);
 }
 
+/** Is this sent email a thank-you after a meeting at all (a chat or an interview)? */
+export const isMeetingThanks = (text: string, subject = "") => isThankYouText(text) || isInterviewThanks(text, subject);
+
 /** Add evidence without duplicates (by source + ref). Returns undefined when nothing new. */
 export function withEvidence(c: Pick<Contact, "chatEvidence">, add: NonNullable<Contact["chatEvidence"]>): Contact["chatEvidence"] | undefined {
   const have = new Set((c.chatEvidence ?? []).map((e) => `${e.source}|${e.ref}`));
@@ -159,14 +179,14 @@ export function withEvidence(c: Pick<Contact, "chatEvidence">, add: NonNullable<
  * and the signature ("Thanks,") never match. The caller still requires that they'd replied (or a calendar chat) before.
  */
 export const THANKS_QUERY =
-  '("time to chat" OR "time to speak" OR "time to talk" OR "time to meet" OR "for chatting" OR "for speaking with me" OR "great chatting" OR "great speaking" OR "great talking" OR "enjoyed speaking" OR "enjoyed chatting" OR "enjoyed our" OR "our conversation" OR "our call" OR "our chat")';
+  '("time to chat" OR "time to speak" OR "time to talk" OR "time to meet" OR "for chatting" OR "for speaking with me" OR "great chatting" OR "great speaking" OR "great talking" OR "enjoyed speaking" OR "enjoyed chatting" OR "enjoyed our" OR "our conversation" OR "our call" OR "our chat" OR "for the interview" OR "to interview me" OR "for interviewing")';
 
 /**
  * Thank-you emails (sent mail matching THANKS_QUERY) → evidence per contact: the recipient is them (address or alias),
  * and they had written back or met you on the calendar before the email went out.
  */
 export function thanksEvidence(
-  sent: { id: string; email: string; at: number; threadId?: string }[],
+  sent: { id: string; email: string; at: number; threadId?: string; about?: "interview" }[],
   contacts: Contact[],
 ): { id: string; add: NonNullable<Contact["chatEvidence"]> }[] {
   const byAddr = new Map<string, Contact>();
@@ -181,9 +201,10 @@ export function thanksEvidence(
     if (![...heard, ...met].some((t) => t <= s.at)) continue;
     const list = out.get(c.id) ?? [];
     // One thank-you per thread: later emails in the same chain ("Thanks again!") are the same thank-you.
-    const ref = s.threadId ? `t:${s.threadId}` : s.id;
+    // (An interview's thank-you can sit in the same chain as an earlier chat's: kept apart.)
+    const ref = `${s.threadId ? `t:${s.threadId}` : s.id}${s.about ? ":interview" : ""}`;
     const i = list.findIndex((e) => e.ref === ref);
-    if (i < 0) list.push({ at: new Date(s.at).toISOString(), source: "thanks", ref });
+    if (i < 0) list.push({ at: new Date(s.at).toISOString(), source: "thanks", ref, ...(s.about ? { about: s.about } : {}) });
     else if (Date.parse(list[i].at) > s.at) list[i] = { ...list[i], at: new Date(s.at).toISOString() };
     out.set(c.id, list);
   }

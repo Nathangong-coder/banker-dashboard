@@ -147,14 +147,17 @@ export async function scanForm() {
     return clean((el.id || "").replace(/[_-]+/g, " "));
   };
   const visibleOptions = () => [...document.querySelectorAll('[role="option"], [id*="-option-"], [class*="__option"]')].filter(shown);
-  // Real input through the extension (test build: Chrome's debugging protocol). Greenhouse's react-select dropdowns
-  // ignore dispatched events entirely; a real click opens them. Returns false when not available (store build).
+  // Real clicks and typing through the extension, where it has them; false = use ordinary page events.
   const real = async (type, payload) => {
+    // lab:start
+    // Test build: Chrome's debugging protocol. Greenhouse's react-select dropdowns ignore dispatched events entirely.
     try {
       return (await chrome.runtime.sendMessage({ type, ...payload })) === true;
     } catch {
-      return false;
+      // not available here
     }
+    // lab:end
+    return false;
   };
   const realClick = async (node) => {
     if (!node || window.top !== window) return false;
@@ -530,14 +533,17 @@ export async function fillForm(items, review) {
     return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden";
   };
   const visibleOptions = () => [...document.querySelectorAll('[role="option"], [id*="-option-"], [class*="__option"]')].filter(shown);
-  // Real input through the extension (test build: Chrome's debugging protocol). Greenhouse's react-select dropdowns
-  // ignore dispatched events entirely; a real click opens them. Returns false when not available (store build).
+  // Real clicks and typing through the extension, where it has them; false = use ordinary page events.
   const real = async (type, payload) => {
+    // lab:start
+    // Test build: Chrome's debugging protocol. Greenhouse's react-select dropdowns ignore dispatched events entirely.
     try {
       return (await chrome.runtime.sendMessage({ type, ...payload })) === true;
     } catch {
-      return false;
+      // not available here
     }
+    // lab:end
+    return false;
   };
   const realClick = async (node) => {
     if (!node || window.top !== window) return false;
@@ -917,13 +923,15 @@ export async function clickNext() {
   const label = text(pick);
   if (DENY.test(label)) return { clicked: false, why: `Won't press "${label}".` };
   pick.scrollIntoView({ block: "center", behavior: "instant" });
-  const r = pick.getBoundingClientRect();
   let real = false;
+  // lab:start
+  const r = pick.getBoundingClientRect();
   try {
     real = window.top === window && (await chrome.runtime.sendMessage({ type: "cov-click", x: r.left + r.width / 2, y: r.top + r.height / 2 })) === true;
   } catch {
     // no real clicks here
   }
+  // lab:end
   if (!real) pick.click();
   return { clicked: true, label };
 }
@@ -953,6 +961,7 @@ export function loginState() {
   return { kind: "none", signInSwitch };
 }
 
+// lab:start
 /**
  * Fills a create-account form (Workday and similar) with your email, a password Coverage generated and already saved
  * in your vault, and your name when it's asked, ticks the form's own terms box, and presses "Create Account"
@@ -1039,6 +1048,7 @@ export function switchToCreateAccount() {
   hit.click();
   return { clicked: true };
 }
+// lab:end
 
 /** On a create-account page, press the "Sign in" link (for an account you already have). Fixed rule, nothing else. */
 export function switchToSignIn() {
@@ -1090,11 +1100,13 @@ export async function signIn(username, password, origin) {
   const press = async (b) => {
     b.scrollIntoView({ block: "center", behavior: "instant" });
     const r = b.getBoundingClientRect();
+    // lab:start
     try {
       if (window.top === window && (await chrome.runtime.sendMessage({ type: "cov-click", x: r.left + r.width / 2, y: r.top + r.height / 2 })) === true) return;
     } catch {
       // no real clicks here: fall back
     }
+    // lab:end
     // Click what a person's click would land on: Workday's click_filter overlay sits on top of the visible button.
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     (top && (b.contains(top) || top.contains(b) || top.getAttribute("data-automation-id") === "click_filter") ? top : b).click();
@@ -1183,13 +1195,15 @@ export async function startApplication() {
     }
   }
   pick.scrollIntoView({ block: "center", behavior: "instant" });
-  const r = pick.getBoundingClientRect();
   let real = false;
+  // lab:start
+  const r = pick.getBoundingClientRect();
   try {
     real = window.top === window && (await chrome.runtime.sendMessage({ type: "cov-click", x: r.left + r.width / 2, y: r.top + r.height / 2 })) === true;
   } catch {
     // no real clicks here
   }
+  // lab:end
   if (!real) pick.click();
   return { clicked: true, label: text };
 }

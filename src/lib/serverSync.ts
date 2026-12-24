@@ -15,6 +15,7 @@ import { nightPlan } from "./reminders";
 import { reminderRows } from "./thinkAbout";
 import { earliestSend, pendingFollowUpDraft, pendingSend } from "./followups";
 import { FOLLOW_UP_SPREAD, pastRange, planSends, tooSoon, windowOf } from "./sendWindow";
+import { planWithTiming, soonerWhenHot } from "./timingRun";
 import { vpPlusWarning } from "./seniority";
 import type { Contact } from "./types";
 import { applyTracking, readReplies, trackList, type TrackStateWire } from "./referrals";
@@ -333,6 +334,8 @@ export function syncServer(): Promise<ServerStatus | null> {
       textLayout: st.settings.textLayout ?? null,
       // People you're talking to, so the server can match today's Google Calendar events to them for thank-you reminders.
       people: textOn ? calendarPeople(st.contacts) : [],
+      // What each meeting around now was, as sorted here (with your answers): the texts never call an interview a chat.
+      meetings: meetingsNear(st.coverage.meetings),
       // Everyone the server should watch in Gmail for replies, thank-yous and intros (used only with read access).
       track: trackList(st.contacts),
       jobRun: jobRunOf(st.apply),
@@ -407,7 +410,7 @@ function jobRunOf(apply: ApplyState) {
  * Engaged people first (replied / met / call), and only they can match by first name alone. It used to be only
  * the engaged ones (30 on the owner's data), so a chat booked with anyone else never showed up in the text.
  */
-const engagedWith = (c: Contact) => !!(c.call || c.repliedAt || c.metAt?.length || c.chats?.length || c.referral || ["replied", "call_scheduled", "done"].includes(c.status));
+const engagedWith = (c: Contact) => !!(c.call || c.interviews?.length || c.repliedAt || c.metAt?.length || c.chats?.length || c.referral || ["replied", "call_scheduled", "done"].includes(c.status));
 function calendarPeople(contacts: Contact[]) {
   return contacts
     .filter((c) => c.status !== "ignored" || engagedWith(c))
@@ -426,6 +429,15 @@ function calendarPeople(contacts: Contact[]) {
     }));
 }
 
+/** The last 9 days and the next 45 (the calendar reads go no further), newest first. Unsure ones go as the best guess. */
+function meetingsNear(recs: import("./meetings").Meetings | undefined, now = Date.now()) {
+  return Object.values(recs ?? {})
+    .filter((r) => !r.id.startsWith("c:") && Date.parse(r.at) > now - 9 * 86_400_000 && Date.parse(r.at) < now + 45 * 86_400_000 && (r.kind !== "no" || r.by === "you"))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 200)
+    .map((r) => ({ id: r.id, kind: r.kind }));
+}
+
 /** The Gmail draft the server would send next for this person, and which email it is (0 = first, n = follow-up #n). */
 export function sendableDraft(c: Contact): { draftId: string; step: number } | null {
   const fu = pendingFollowUpDraft(c);
@@ -441,10 +453,12 @@ export function sendableDraft(c: Contact): { draftId: string; step: number } | n
 /** The gap (days) a follow-up's earliest day stands for: your follow-up setting minus the spread (7 → 6). */
 const minGap = () => Math.max(1, useStore.getState().settings.followUp.firstAfterDays - FOLLOW_UP_SPREAD);
 
-/** The earliest a queued / to-be-queued email to this person may go out (follow-ups only). */
+const stepOf = (c: Contact) => c.serverSend?.step ?? sendableDraft(c)?.step ?? 0;
+const usualNotBefore = (c: Contact) => earliestSend(c, useStore.getState().settings.followUp, stepOf(c));
+
+/** The earliest a queued / to-be-queued email to this person may go out (follow-ups only; day 4 when they keep opening it). */
 export function notBeforeOf(c: Contact) {
-  const step = c.serverSend?.step ?? sendableDraft(c)?.step ?? 0;
-  return earliestSend(c, useStore.getState().settings.followUp, step);
+  return soonerWhenHot(c, usualNotBefore(c));
 }
 
 /**
@@ -489,7 +503,8 @@ export async function queueSends(contacts: Contact[], why = new Map<string, stri
     .map((c) => ({ c, d: sendableDraft(c) }))
     .filter((x): x is { c: Contact; d: { draftId: string; step: number } } => !!x.d);
   const taken = st.contacts.filter((c) => c.serverSend && !ids.has(c.id)).map((c) => new Date(c.serverSend!.sendAt));
-  const plan = planSends(ready.map((x) => x.c), windowOf(st.settings), { taken, notBefore: notBeforeOf, why, minGapDays: minGap() });
+  const steps = new Map(ready.map((x) => [x.c.id, x.d.step]));
+  const plan = planWithTiming(ready.map((x) => x.c), { isFollowUp: (c) => (steps.get(c.id) ?? 0) > 0, taken, notBefore: notBeforeOf, why, minGapDays: minGap() });
   for (const { c, d } of ready) {
     const at = plan.get(c.id);
     if (at) st.updateContact(c.id, { serverSend: { draftId: d.draftId, step: d.step, sendAt: at.toISOString(), queuedAt: new Date().toISOString(), why: why.get(c.id) } });
@@ -529,12 +544,12 @@ export function lateSends(contacts: Contact[], now = new Date()) {
   const out: { c: Contact; from: Date; to: Date }[] = [];
   for (const c of contacts) {
     if (!c.serverSend || new Date(c.serverSend.sendAt) <= now) continue;
-    const nb = notBeforeOf(c);
+    const nb = usualNotBefore(c);
     if (!nb) continue;
     const from = new Date(c.serverSend.sendAt);
     if (!pastRange(from, nb, c, w)) continue;
     // The first allowed day in the range (deterministic, so the banner doesn't flicker).
-    const to = planSends([c], w, { now, notBefore: notBeforeOf, jitter: () => 0 }).get(c.id);
+    const to = planSends([c], w, { now, notBefore: usualNotBefore, jitter: () => 0 }).get(c.id);
     if (to && !pastRange(to, nb, c, w) && to < from) out.push({ c, from, to });
   }
   return out;
@@ -550,7 +565,7 @@ export async function moveLateSends() {
     if (!cur?.serverSend) continue;
     const taken = fresh.filter((x) => x.serverSend && x.id !== c.id).map((x) => new Date(x.serverSend!.sendAt));
     const why = new Map<string, string>();
-    const to = planSends([cur], windowOf(st.settings), { taken, notBefore: notBeforeOf, why, minGapDays: minGap() }).get(c.id);
+    const to = planSends([cur], windowOf(st.settings), { taken, notBefore: usualNotBefore, why, minGapDays: minGap() }).get(c.id);
     const from = new Date(cur.serverSend.sendAt);
     if (!to || to >= from) continue;
     moved.push({ name: c.name, from, to });

@@ -6,9 +6,13 @@
 // - Unlocked with your PIN once per browser session: the key sits in chrome.storage.session, which is in memory
 //   only, cleared when the browser closes, and not readable by content scripts or web pages.
 // - A login is used ONLY on the exact site (origin) it was saved for, only in a sign-in form, by fixed rules.
-//   No AI ever sees it, it never goes to the dashboard or any server, and Chrome's saved passwords are never read
-//   (there's no API for that). With "Create accounts for me" on (Options, test build), background.js#makeAccount
-//   saves a generated password here BEFORE using it on that site's create-account form.
+//   No AI ever sees it, and Chrome's saved passwords are never read (there's no API for that).
+// - Only the encrypted copy leaves this browser: it's kept in your Coverage account (background.js#syncVault), so
+//   another browser where you sign in has the same logins. The PIN and the unlocked logins never do.
+// lab:start
+// With "Create accounts for me" on (Options, test build), background.js#makeAccount saves a generated password here
+// BEFORE using it on that site's create-account form.
+// lab:end
 
 const ROUNDS = 600_000;
 const enc = new TextEncoder();
@@ -34,6 +38,7 @@ async function deriveKey(pin, salt) {
 
 async function sessionKey() {
   let { vaultKey } = await chrome.storage.session.get("vaultKey");
+  // lab:start
   // Auto mode (Options): the key is also kept on this device, so a browser restart doesn't lock the logins Coverage
   // creates accounts with (owner, 2026-10-28). Anyone using this Chrome profile can then use them: that's the trade.
   if (!vaultKey) {
@@ -43,10 +48,12 @@ async function sessionKey() {
       await chrome.storage.session.set({ vaultKey });
     }
   }
+  // lab:end
   if (!vaultKey) return null;
   return crypto.subtle.importKey("raw", unb64(vaultKey), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
+// lab:start
 /** Auto mode on: keep the unlocked key on this device too (off: forget it). Needs the logins unlocked to turn on. */
 export async function keepUnlocked(on) {
   if (!on) return chrome.storage.local.remove("vaultKeyDevice");
@@ -55,12 +62,15 @@ export async function keepUnlocked(on) {
   await chrome.storage.local.set({ vaultKeyDevice: vaultKey });
   return true;
 }
+// lab:end
 
-/** After a PIN unlock / new vault: refresh the device copy when Auto mode keeps one. */
+/** After a PIN unlock / new vault. */
 async function rememberKey(raw) {
   await chrome.storage.session.set({ vaultKey: raw });
+  // lab:start
   const { autoMode } = await chrome.storage.local.get("autoMode");
   if (autoMode === true) await chrome.storage.local.set({ vaultKeyDevice: raw });
+  // lab:end
 }
 
 async function seal(key, logins) {
@@ -84,7 +94,9 @@ export async function setVaultOn(on) {
   await chrome.storage.local.set({ vaultOn: !!on });
   if (!on) {
     await chrome.storage.session.remove("vaultKey");
+    // lab:start
     await chrome.storage.local.remove("vaultKeyDevice");
+    // lab:end
   }
 }
 
@@ -112,7 +124,9 @@ export async function unlockVault(pin) {
 
 export const lockVault = async () => {
   await chrome.storage.session.remove("vaultKey");
+  // lab:start
   await chrome.storage.local.remove("vaultKeyDevice");
+  // lab:end
 };
 
 async function readAll() {
@@ -146,7 +160,10 @@ export async function deleteLogin(origin, username) {
 }
 
 export async function deleteVault() {
-  await chrome.storage.local.remove(["vault", "vaultOn", "vaultKeyDevice"]);
+  await chrome.storage.local.remove(["vault", "vaultOn"]);
+  // lab:start
+  await chrome.storage.local.remove("vaultKeyDevice");
+  // lab:end
   await chrome.storage.session.remove("vaultKey");
 }
 

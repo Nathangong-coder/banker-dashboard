@@ -3,9 +3,13 @@
 import { getDashboard } from "./settings.js";
 import { captureLinkedIn, captureLinkedInJob, captureUrl, isLinkedIn, isLinkedInJob, isProfile, jobCaptureUrl } from "./sites/linkedin.js";
 import { sitePattern } from "./sites/apply.js";
+// lab:start
 import { stopwatch } from "./sites/stopwatch.js";
 import { captureHandshakeJob } from "./sites/handshake.js";
+// lab:end
+import { consentGiven, consentView } from "./consent.js";
 
+// lab:start
 /** A Handshake job page (app.joinhandshake.com/jobs/<id>, or a search with a job open). */
 const isHandshakeJob = (url) => /^https:\/\/([a-z0-9-]+\.)*joinhandshake\.com\/(stu\/)?(jobs|job-search)\/\d+/i.test(url ?? "");
 
@@ -59,6 +63,7 @@ async function handshakeView(tab) {
     ),
   );
 }
+// lab:end
 
 const view = document.getElementById("view");
 
@@ -312,6 +317,7 @@ async function main() {
     await chrome.tabs.create({ url: await getDashboard() });
     window.close();
   });
+  // lab:start
   // Opens the side panel in this window (needs this click: sidePanel.open only works from a user gesture).
   // The window id is read up front: awaiting anything before open() can lose the click.
   // The store build has no agent (scripts/pack-extension.mjs strips it), so the button may not exist.
@@ -322,12 +328,14 @@ async function main() {
       chrome.sidePanel.open({ windowId: win.id }).then(() => window.close());
     });
   }
+  // lab:end
   document.getElementById("settings").addEventListener("click", (e) => {
     e.preventDefault();
     chrome.runtime.openOptionsPage();
   });
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const dashboard = await getDashboard();
+  // lab:start
   // The stopwatch: times whichever tool fills this page (Coverage, Simplify, Claude in Chrome, you).
   const timing = document.getElementById("stopwatch");
   timing.hidden = !tab?.id || !/^https?:\/\//.test(tab.url ?? "") || isLinkedIn(tab.url);
@@ -336,8 +344,13 @@ async function main() {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: stopwatch });
     window.close();
   });
+  // lab:end
+  // Before anything is read: what Coverage does with your data, once (and again when that changes).
+  if (!(await consentGiven())) return show(consentView(() => location.reload()));
+  // lab:start
+  if (tab?.id && isHandshakeJob(tab.url)) return handshakeView(tab);
+  // lab:end
   if (tab?.id && isLinkedIn(tab.url)) await linkedInView(tab);
-  else if (tab?.id && isHandshakeJob(tab.url)) await handshakeView(tab);
   else if (tab?.id && /^https?:\/\//.test(tab.url ?? "") && !tab.url.startsWith(dashboard)) await applyView(tab);
   else otherView();
 }

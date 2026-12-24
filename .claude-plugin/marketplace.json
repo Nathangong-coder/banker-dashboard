@@ -1,8 +1,18 @@
 {
   "name": "recruitify",
-  "owner": { "name": "Nathan Gong" },
-  "metadata": { "description": "Recruitify (by Coverage): IB recruiting tracker tools and skills for Claude Code and Cowork." },
+  "owner": {
+    "name": "Nathan Gong"
+  },
+  "metadata": {
+    "description": "Coverage in Claude: your recruiting tracker account (coverage) and tools for the tracker spreadsheet on your computer (recruitify)."
+  },
   "plugins": [
+    {
+      "name": "coverage",
+      "source": "./plugin/coverage",
+      "description": "Your Coverage account in Claude: who to follow up with, coffee-chat prep, logging conversations, outreach and application deadlines.",
+      "category": "productivity"
+    },
     {
       "name": "recruitify",
       "source": "./plugin/recruitify",

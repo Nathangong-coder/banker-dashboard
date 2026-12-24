@@ -36,6 +36,7 @@ export function LandingFooter() {
             {[
               ["/extension", "Browser extension"],
               ["/extension/support", "Extension help"],
+              ["/connectors", "ChatGPT & Claude"],
               ["/privacy", "Privacy"],
               ["/terms", "Terms"],
             ].map(([href, label]) => (

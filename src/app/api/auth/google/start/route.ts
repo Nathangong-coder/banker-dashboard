@@ -4,7 +4,9 @@ import { SIGNIN_CALLBACK, signInUrl } from "@/lib/server/googleSignIn";
 import { SIGNIN_COOKIE, cookie } from "@/lib/server/users";
 import { appRedirect, validChallenge } from "@/lib/server/mobile";
 
-const RETURN = /^\/[A-Za-z0-9/_?=&.%-]*$/;
+const RETURN = /^\/[A-Za-z0-9/_?=&.%~+!*'()-]*$/;
+/** An app connecting (ChatGPT, Claude) comes back to /connect with its whole request in the address: a cut-off one can't be approved. */
+const MAX_RETURN = 6000;
 
 /**
  * "Sign in with Google": a plain link (GET), so it works from any page. The state is kept in Redis for 10 minutes and
@@ -14,7 +16,7 @@ export async function GET(req: Request) {
   const u = new URL(req.url);
   const base = appUrl(req);
   const r = u.searchParams.get("returnTo") ?? "/";
-  const returnTo = RETURN.test(r) && !r.startsWith("//") ? r.slice(0, 300) : "/";
+  const returnTo = r.length <= MAX_RETURN && RETURN.test(r) && !r.startsWith("//") ? r : "/";
   try {
     const state = randomBytes(24).toString("base64url");
     // From the phone app: where to send the one-time code, and the hash of the app's secret (lib/server/mobile.ts).

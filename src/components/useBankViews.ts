@@ -14,6 +14,7 @@ import { appState } from "@/lib/nightProgress";
 import { columnFor, isBankFirm, placeKey, type Cycle } from "@/lib/processTracker";
 import { appRowForCycle, targetSummer } from "@/lib/programs";
 import { canonBank } from "@/lib/banks";
+import { screenAt } from "@/lib/meetings";
 import { isPrivateEquity } from "@/lib/bankTabs";
 import type { ProgressBank } from "@/lib/digestFormat";
 import type { Contact } from "@/lib/types";
@@ -43,6 +44,8 @@ export interface BankView extends BankDetailView {
   /** Place in your top 10 (0 = first), 99 = not in it. Lists sort by this first. */
   topRank: number;
   deadline?: string;
+  /** Your last HR screener here (lib/meetings.ts). */
+  screenAt?: string;
   pe: boolean;
   /** Not a bank (RCLCO): hidden behind "Other firms" unless you say it is one. */
   other: boolean;
@@ -182,6 +185,7 @@ function bankViews(args: {
       starred: inTaste(taste, r.key),
       topRank: tasteRank(taste, r.key),
       deadline,
+      screenAt: screenAt(coverage.meetings, r.key),
       pe: isPrivateEquity(r.tier),
       other: !isBankFirm(r, coverage),
       color: mine ?? health.score,

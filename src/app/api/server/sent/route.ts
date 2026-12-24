@@ -4,6 +4,7 @@ import { authAccount } from "@/lib/server/accounts";
 import { accessToken, gmail } from "@/lib/server/google";
 import { parseAddrs, stripQuotedText } from "@/lib/replyTracking";
 import { THANKS_QUERY, isThankYouText } from "@/lib/chatEvidence";
+import { isInterviewThanks } from "@/lib/meetingWords";
 import { plainText, type RawMsg } from "@/lib/server/gmailTrack";
 
 const Body = z.object({
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
     }
     const ids = (list.messages ?? []).map((m) => m.id);
     const started = Date.now();
-    const out: { id: string; email: string; name: string; at: number; subject: string; threadId: string }[] = [];
+    const out: { id: string; email: string; name: string; at: number; subject: string; threadId: string; about?: "interview" }[] = [];
     let i = 0;
     let stopped = false;
     const worker = async () => {
@@ -75,11 +76,14 @@ export async function POST(req: Request) {
         const at = Number(m.internalDate);
         // A Schedule-send email that hasn't gone out isn't one to follow up on yet.
         if (m.labelIds?.includes("SCHEDULED") || at > Date.now()) continue;
-        if (b.kind === "thanks" && !isThankYouText(stripQuotedText(plainText(m.payload)))) continue;
         const h = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value;
         const subject = (h("subject") ?? "").slice(0, 200);
+        // "Thanks for the interview" isn't a chat (owner, 2026-12-24): said apart, so it's never counted as one.
+        const own = b.kind === "thanks" ? stripQuotedText(plainText(m.payload)) : "";
+        const about = b.kind === "thanks" && isInterviewThanks(own, subject) ? ("interview" as const) : undefined;
+        if (b.kind === "thanks" && !about && !isThankYouText(own)) continue;
         for (const r of [...parseAddrs(h("to")), ...parseAddrs(h("cc")), ...parseAddrs(h("bcc"))])
-          out.push({ id: m.id, email: r.email.toLowerCase().slice(0, 320), name: (r.name ?? "").slice(0, 200), at, subject, threadId: m.threadId });
+          out.push({ id: m.id, email: r.email.toLowerCase().slice(0, 320), name: (r.name ?? "").slice(0, 200), at, subject, threadId: m.threadId, ...(about ? { about } : {}) });
       }
     };
     await Promise.all(Array.from({ length: 4 }, worker));

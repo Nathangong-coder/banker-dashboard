@@ -164,9 +164,9 @@ export async function fromGmail(msg, ask) {
 
 export { PIXEL_PATH_RE };
 
-// ---- Gmail content script (test build, opt-in: Options → "Track opens of emails I send from Gmail") ----
+// ---- Gmail content script (opt-in: Options → "Track opens of emails I send from Gmail") ----
 // Registered dynamically, never in the manifest: it runs only when the optional mail.google.com access is granted AND
-// the gmailTrack flag is on. The store build has neither the permission nor sites/gmail.js, so this only unregisters.
+// the gmailTrack flag is on.
 const GMAIL_MATCH = "https://mail.google.com/*";
 const GMAIL_SCRIPT_ID = "gmail-track";
 

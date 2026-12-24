@@ -366,7 +366,7 @@ export function liveKind(c: Contact, now = Date.now()): LiveKind | undefined {
   // Your call on Bank coverage beats the dates.
   if (c.liveMark === "live") return "live";
   if (c.liveMark === "off" || c.status === "ignored") return undefined;
-  if (c.call || c.chats?.length || c.chatEvidence?.length || c.status === "call_scheduled" || c.status === "done") return "live";
+  if (c.call || c.chats?.length || c.chatEvidence?.length || c.interviews?.length || c.status === "call_scheduled" || c.status === "done") return "live";
   const heard = [c.lastHeardAt, c.repliedAt].filter((x): x is string => !!x).sort().pop();
   if (heard && now - Date.parse(heard) <= 7 * DAY) return "live";
   if (gotReply(c)) return undefined;

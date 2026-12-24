@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export const metadata: Metadata = {
   title: "Conversations",
   description: "Every email thread with a banker in the last year, by who owes the next email.",
-  alternates: { canonical: "/ongoing" },
+  robots: { index: false }, // behind sign-in: nothing here for a search engine
 };
 
 export default function Layout({ children }: { children: ReactNode }) {

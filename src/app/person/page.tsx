@@ -6,7 +6,9 @@ import { Suspense, useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Building2, CalendarDays, CalendarPlus, Coffee, ExternalLink, Mail, MessageSquareText, NotebookPen, Pencil, Send, StickyNote, UserRound } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { canonBank } from "@/lib/banks";
-import { chatRecords, type ChatRecord } from "@/lib/chatEvidence";
+import { chatDayKey, chatRecords, type ChatRecord } from "@/lib/chatEvidence";
+import { answerMeeting } from "@/lib/meetingActions";
+import { MeetingTypeMenu, targetOf } from "@/components/ToVerify";
 import { teamSourceLabel } from "@/lib/coverageGrid";
 import { officeSourceLabel } from "@/lib/officeEvidence";
 import { STATUS_LABEL, type Contact, type Status } from "@/lib/types";
@@ -354,18 +356,22 @@ function activity(c: Contact, chats: ChatRecord[]): TimelineItem[] {
       meta: `${dayDate(r.day)} · ${r.sources.map((s) => s.label.toLowerCase()).join(", ")}`,
     });
   }
+  for (const x of c.interviews ?? []) items.push({ id: `iv:${x.ref}`, at: x.at, icon: <CalendarDays />, title: x.kind === "screen" ? "HR screener" : `Interview${x.round ? ` (${x.round.toLowerCase()})` : ""}`, meta: fmtTime(x.at) });
   if (c.call && Date.parse(c.call.at) > Date.now()) items.push({ id: "call", at: c.call.at, icon: <CalendarDays />, title: "Call coming up", meta: fmtTime(c.call.at) });
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 
 function ChatsList({ c, chats }: { c: Contact; chats: ChatRecord[] }) {
-  if (!chats.length) return <p className="text-[13px] text-muted">No chats found: nothing on your calendar with them, no logged chat, no thank-you email.</p>;
-  const answer = (day: string, v: "yes" | "no" | null) => {
+  const interviews = c.interviews ?? [];
+  if (!chats.length && !interviews.length) return <p className="text-[13px] text-muted">No chats found: nothing on your calendar with them, no logged chat, no thank-you email.</p>;
+  const say = (r: ChatRecord, kind: "chat") => {
+    const res = answerMeeting(targetOf(c, r), kind);
+    toast.ok(res.said, [{ label: "Undo", onClick: res.undo }]);
+  };
+  const clear = (day: string) => {
     const verdicts = { ...(c.chatVerdicts ?? {}) };
-    if (v) verdicts[day] = v;
-    else delete verdicts[day];
-    useStore.getState().updateContact(c.id, { chatVerdicts: Object.keys(verdicts).length ? verdicts : undefined }, v ? { at: new Date().toISOString(), type: "note", note: v === "yes" ? `You confirmed a chat on ${dayDate(day)}` : `You said there was no chat on ${dayDate(day)}` } : undefined);
-    if (v) toast.ok(v === "yes" ? "Counted." : "Not counted.");
+    delete verdicts[day];
+    useStore.getState().updateContact(c.id, { chatVerdicts: Object.keys(verdicts).length ? verdicts : undefined });
   };
   const TONE = { confirmed: "green", likely: "blue", check: "amber", rejected: "neutral" } as const;
   const WORD = { confirmed: "Counted", likely: "Counted (thank-you owed)", check: "To confirm", rejected: "Not a chat" };
@@ -373,6 +379,15 @@ function ChatsList({ c, chats }: { c: Contact; chats: ChatRecord[] }) {
     <div className="grid gap-3">
       <p className="text-[12px] text-muted">A chat counts when two sources agree (your calendar + a thank-you email), or you logged / confirmed it. One source alone is asked about instead of counted.</p>
       <ul className="divide-y divide-line rounded-lg border border-line">
+        {interviews.map((x) => (
+          <li key={x.ref} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+            <div className="min-w-0 flex-1 basis-[260px] text-[13px]">
+              <span className="font-semibold text-ink">{dayDate(chatDayKey(x.at))}</span>
+              <div className="text-ink-2">{x.kind === "screen" ? "A call with HR, not a coffee chat." : x.scheduler ? "They set up your interview. Not a coffee chat." : "They interviewed you. Not a coffee chat."}</div>
+            </div>
+            <MeetingTypeMenu target={{ id: x.ref, contactIds: [c.id], at: x.at, end: x.end, firm: c.bank }} kind={x.kind} round={x.round} />
+          </li>
+        ))}
         {chats.map((r) => (
           <li key={r.day} className="flex flex-wrap items-start gap-3 px-3 py-2.5">
             <div className="min-w-0 flex-1 basis-[260px]">
@@ -389,26 +404,18 @@ function ChatsList({ c, chats }: { c: Contact; chats: ChatRecord[] }) {
                 ))}
               </ul>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {r.state === "check" && (
-                <>
-                  <Button size="sm" variant="primary" onClick={() => answer(r.day, "yes")}>
-                    Yes, we talked
-                  </Button>
-                  <Button size="sm" onClick={() => answer(r.day, "no")}>
-                    No
-                  </Button>
-                </>
+                <Button size="sm" onClick={() => say(r, "chat")}>
+                  Yes, we talked
+                </Button>
               )}
-              {c.chatVerdicts?.[r.day] && (
-                <Button size="sm" variant="ghost" onClick={() => answer(r.day, null)}>
+              {c.chatVerdicts?.[r.day] ? (
+                <Button size="sm" variant="ghost" onClick={() => clear(r.day)}>
                   Undo my answer
                 </Button>
-              )}
-              {r.state !== "check" && !c.chatVerdicts?.[r.day] && r.state !== "rejected" && !r.sources.some((s) => s.source === "logged") && (
-                <Button size="sm" variant="ghost" onClick={() => answer(r.day, "no")}>
-                  Not a chat
-                </Button>
+              ) : (
+                <MeetingTypeMenu target={targetOf(c, r)} kind={r.state === "rejected" ? "no" : "chat"} unsure={r.state === "check"} />
               )}
             </div>
           </li>

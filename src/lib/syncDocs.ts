@@ -22,7 +22,7 @@ const LISTS = [
 ] as const;
 
 /** Coverage fields that are maps (canonBank key → value): one doc per key. */
-export const COVERAGE_MAPS = ["officePick", "specialty", "ratings", "bankBriefs", "stages", "processAt", "processCycle", "processStars", "processTargets", "deskPick", "processColor", "firmKind", "tierOf", "officeFacts", "reminders", "views", "firms", "opened", "outreachDismissed"] as const;
+export const COVERAGE_MAPS = ["officePick", "specialty", "ratings", "bankBriefs", "stages", "processAt", "processCycle", "processStars", "processTargets", "deskPick", "processColor", "firmKind", "tierOf", "officeFacts", "reminders", "views", "firms", "opened", "outreachDismissed", "meetings", "screenOk"] as const;
 
 const SEP = "\u0000";
 type Obj = Record<string, unknown>;

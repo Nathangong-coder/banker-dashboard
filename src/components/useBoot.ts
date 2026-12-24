@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { blobs, readNamespace, switchNamespace, useStore, type StoreNamespace } from "@/lib/store";
+import { markStarted } from "@/lib/homeGate";
 import { SIGNIN_REQUIRED, fetchUser, useSession, type SessionUser } from "@/lib/session";
 import { startSync } from "@/lib/sync";
 import { markServerConnected } from "@/lib/serverSync";
@@ -99,6 +100,7 @@ export async function openAccount(user: SessionUser, opts: { localWins?: boolean
   // The store may have changed under the pull: re-read the parsed sheets that came down.
   const snaps = await blobs.snapshots();
   if (snaps) useStore.getState().setSnapshots(snaps);
+  markStarted();
   useSession.setState({ user, mode: "account", checked: true });
   void afterLoad(snaps);
   // Back from "Connect Google" (Settings → Account; Follow-ups handles its own return).
@@ -136,6 +138,7 @@ export function useBoot() {
         q.delete("demo");
         window.history.replaceState(null, "", window.location.pathname + (q.size ? `?${q}` : ""));
         await load("demo");
+        markStarted();
         useSession.setState({ user, mode: "demo", checked: true });
         if (!cancelled) setReady(true);
         return;
@@ -152,6 +155,7 @@ export function useBoot() {
           useSession.setState({ user: null, mode: "blocked", checked: true });
         } else {
           const snaps = await load("legacy");
+          markStarted();
           useSession.setState({ user: null, mode: "legacy", checked: true });
           void afterLoad(snaps);
         }

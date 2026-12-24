@@ -19,7 +19,7 @@ type MenuId = "products" | "integrations" | "resources";
 const RESOURCES = [
   { label: "Demo videos", line: "Each product in a minute", href: "/welcome#demo" },
   { label: "Browser extension", line: "LinkedIn → Coverage in one click", href: "/extension" },
-  { label: "Coverage for Claude", line: "Connector + Recruitify plugin", href: "/welcome#claude" },
+  { label: "ChatGPT & Claude", line: "Ask about your contacts and to-dos in a chat", href: "/connectors" },
   { label: "Privacy", line: "What stays in your browser", href: "/privacy" },
   { label: "Terms", line: "The short version", href: "/terms" },
 ];
@@ -95,8 +95,8 @@ export function LandingNav() {
             <Link href="/extension" className="hover:text-top-ink">
               Get the extension
             </Link>
-            <Link href="/welcome#claude" className="hover:text-top-ink">
-              Add to Claude
+            <Link href="/connectors" className="hover:text-top-ink">
+              ChatGPT &amp; Claude
             </Link>
             <StartLink href="/settings" className="hover:text-top-ink">
               Settings
@@ -108,7 +108,7 @@ export function LandingNav() {
       {/* Main bar */}
       <div className="border-b border-line bg-panel/95 backdrop-blur">
         <div className="relative mx-auto flex h-16 max-w-6xl items-center gap-2 px-4">
-          <Link href="/welcome" onClick={close} className="mr-3 flex shrink-0 items-center gap-2.5" aria-label="Coverage home">
+          <Link href="/" onClick={close} className="mr-3 flex shrink-0 items-center gap-2.5" aria-label="Coverage home">
             <Logo size={32} />
             <span className="text-[18px] font-medium tracking-tight text-ink">Coverage</span>
           </Link>
@@ -129,6 +129,7 @@ export function LandingNav() {
               Try the demo
             </FullLoadLink>
             <a
+              rel="nofollow"
               href="/api/auth/google/start?returnTo=%2F"
               className="hidden h-10 items-center rounded-lg border-2 border-brass-strong px-4 text-[14px] font-semibold text-brass-ink transition-colors hover:bg-brass-soft sm:inline-flex"
             >
@@ -201,7 +202,7 @@ export function LandingNav() {
             {[...INTEGRATIONS, ...RESOURCES].map((r) => (
               <Item key={r.label} href={r.href} label={r.label} line={r.line} onClick={close} />
             ))}
-            <a href="/api/auth/google/start?returnTo=%2F" className="mt-3 flex h-10 items-center justify-center rounded-lg border-2 border-brass-strong text-[14px] font-semibold text-brass-ink sm:hidden">
+            <a rel="nofollow" href="/api/auth/google/start?returnTo=%2F" className="mt-3 flex h-10 items-center justify-center rounded-lg border-2 border-brass-strong text-[14px] font-semibold text-brass-ink sm:hidden">
               Get started free
             </a>
           </nav>

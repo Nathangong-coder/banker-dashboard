@@ -3,6 +3,7 @@
 import { useStore } from "./store";
 import { pendingFollowUpDraft, pendingSend } from "./followups";
 import { planSends, windowOf } from "./sendWindow";
+import { planWithTiming } from "./timingRun";
 import { googleClientId } from "./keys";
 import { draftIds } from "./gmail";
 import { notBeforeOf, syncServer } from "./serverSync";
@@ -95,11 +96,11 @@ export async function listDrafts(usable: ListDraft[], opts: { checkIn?: boolean 
     .map((x) => new Date(x));
   const minGapDays = Math.max(1, st.settings.followUp.firstAfterDays - FOLLOW_UP_SPREAD);
   // A check-in isn't timed from your last email: the next open slot.
-  const plan = planSends(
-    usable.map((r) => r.c),
-    windowOf(st.settings),
-    { taken, notBefore: opts.checkIn ? () => undefined : notBeforeOf, minGapDays },
-  );
+  const people = usable.map((r) => r.c);
+  const steps = new Map(usable.map((r) => [r.c.id, r.step]));
+  const plan = opts.checkIn
+    ? planSends(people, windowOf(st.settings), { taken, notBefore: () => undefined, minGapDays })
+    : planWithTiming(people, { isFollowUp: (c) => (steps.get(c.id) ?? 0) > 0, taken, notBefore: notBeforeOf, minGapDays });
   const now = new Date().toISOString();
   const patches: { id: string; patch: Partial<Contact> }[] = [];
   for (const r of usable) {
