@@ -39,15 +39,16 @@ import { ContactEditorHost } from "./EditContact";
 import { EmailFinderHost } from "./FindEmail";
 import { TasteFullHost } from "./TasteFull";
 import { useSession } from "@/lib/session";
+import { useLandingHome } from "@/lib/homeGate";
 import { DemoBar, LegacyBar, MoveData, SignInNeededModal, SignInScreen, SyncBadge, linkServerAccount } from "./Account";
 
 // Every Gmail draft gets the signature logo saved in Settings (gmail.ts stays store-free for the check scripts).
 setSignatureLogoSource(savedSignatureLogo);
 
 /** Pages that render without waiting for the local store (no personal data on them). */
-const PUBLIC_PATHS = ["/privacy", "/terms", "/capture", "/agent-practice", "/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist"];
+const PUBLIC_PATHS = ["/privacy", "/terms", "/capture", "/agent-practice", "/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist", "/connect", "/connectors", "/review-login"];
 /** Pages with their own chrome (the landing page): no app header or sidebar. */
-const BARE_PATHS = ["/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist"];
+const BARE_PATHS = ["/welcome", "/extension", "/extension/privacy", "/extension/support", "/waitlist", "/connect", "/connectors", "/review-login"];
 
 /**
  * Edits made in Excel while the dashboard is open (Referral? ticked, a status changed) are read back when you come
@@ -326,7 +327,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { ready: booted, move, finishMove } = useBoot();
   const mode = useSession((s) => s.mode);
   const ready = booted && mode !== "blocked";
-  const isPublic = PUBLIC_PATHS.includes(path) || path.startsWith("/welcome/");
+  // "/" is the landing page for anyone new, and until we know who this is (lib/homeGate.ts).
+  const landingHome = useLandingHome() && !move;
+  const isPublic = landingHome || PUBLIC_PATHS.includes(path) || path.startsWith("/welcome/");
   useSaveShortcut();
   // The header's counts follow a moment after a change, so what you clicked or typed shows first.
   const contacts = useDeferredValue(useStore((s) => s.contacts));
@@ -414,7 +417,7 @@ export function Shell({ children }: { children: ReactNode }) {
   // Follow-ups due. Today is a dashboard and has no count of its own.
   const badge = (href: string) => (href === "/owed" ? counts.today : href === "/followups" ? counts.followUpsDue : href === "/info-sessions" ? toReview : 0);
 
-  if (BARE_PATHS.includes(path) || path.startsWith("/welcome/"))
+  if (landingHome || BARE_PATHS.includes(path) || path.startsWith("/welcome/"))
     return (
       <>
         {children}
@@ -504,7 +507,7 @@ export function Shell({ children }: { children: ReactNode }) {
  * needs onboarding; "make it required, not a skip for now"). Anyone with contacts or a workbook never sees it.
  * Settings and the pages its steps link to stay reachable (keys, Google's return).
  */
-const SETUP_OK = ["/start", "/settings", "/extension", "/privacy", "/terms", "/admin"];
+const SETUP_OK = ["/connect", "/connectors", "/start", "/settings", "/extension", "/privacy", "/terms", "/admin"];
 function useFirstRunSetup(on: boolean, path: string) {
   const router = useRouter();
   const done = useStore((s) => !!s.settings.onboarding?.doneAt);

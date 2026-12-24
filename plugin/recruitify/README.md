@@ -17,9 +17,11 @@ Claude works on your IB recruiting tracker (.xlsx) the same way the Coverage das
 **Tools** (`coverage-sheet`, runs on your computer with Node 20+): `find_workbooks`, `set_workbook`, `list_contacts`,
 `get_contact`, `update_contact`, `log_chat`, `grading_rubric`, `chatted_people`, `due_followups`.
 
-**Connector** (`coverage`, on Coverage's website): tonight's to-dos, recent replies, thank-yous, intros found in
-replies, scheduled sends (with cancel), and the drafts waiting to be scheduled in Gmail (`emails_to_schedule`, `confirm_scheduled`). It works in Claude Code, Cowork and on claude.ai. The first use asks you to
-sign in: approve on the Connect page in the browser where you use Coverage (automatic sending must be on).
+**Connector** (`coverage`, your Coverage account): used here for the drafts waiting to be scheduled in Gmail
+(`emails_to_schedule`, `confirm_scheduled`). The first use asks you to sign in to Coverage and press Allow. Everything
+else it can do, and how to add it to ChatGPT or Claude without this plugin: https://banker-dashboard-three.vercel.app/connectors.
+
+**Which plugin?** `coverage` works on your Coverage account and runs anywhere. This one works on the .xlsx on your computer.
 
 ## Install
 
@@ -31,7 +33,7 @@ Claude Code:
 ```
 
 Cowork / Claude desktop: Customize → Plugins → Add marketplace → `Nathangong-coder/banker-dashboard` → install
-**coverage**.
+**recruitify**.
 
 Then say "set up my tracker". Claude finds your .xlsx files and asks which one is your tracker.
 

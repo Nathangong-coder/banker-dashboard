@@ -14,7 +14,7 @@ const redis = url && token ? new Redis({ url, token }) : null;
 // Fixed windows: one Redis call per request. The ephemeral cache answers repeat offenders without Redis at all.
 const cache = new Map();
 const general = redis && new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(120, "1 m"), prefix: "rl:api", ephemeralCache: cache });
-// Creating a server account / starting Google sign-in: rare for real users.
+// Creating a server account / starting Google sign-in / the reviewers' test login: rare for real users.
 const signup = redis && new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(10, "1 h"), prefix: "rl:signup", ephemeralCache: cache });
 // Sends a message to an arbitrary channel (ntfy / SMS / WhatsApp): keep it from being an open relay.
 const notify = redis && new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(30, "10 m"), prefix: "rl:notify", ephemeralCache: cache });
@@ -52,7 +52,7 @@ export async function proxy(req: NextRequest) {
   // already, so they skip the per-IP limiter (it cost 1-2 Redis commands per call; owner hit the Upstash limit).
   if (!general || EXEMPT.includes(path) || path.startsWith("/api/sync/") || path.startsWith("/api/o/") || path === "/api/auth/me") return NextResponse.next();
   const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";
-  const limiter = path === "/api/server/google/start" ? signup! : path === "/api/notify" ? notify! : isCapture(path) ? capture! : general;
+  const limiter = path === "/api/server/google/start" || (path === "/api/auth/review" && req.method === "POST") ? signup! : path === "/api/notify" ? notify! : isCapture(path) ? capture! : general;
   try {
     const r = await limiter.limit(ip);
     if (!r.success) {

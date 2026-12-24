@@ -141,6 +141,7 @@ const newer = (a: string, b: string) => {
 function ExtensionNotice({ version }: { version?: string }) {
   const stale = useExtension((s) => s.stale);
   const latest = SITE.extension.version;
+  const fromStore = useExtension((s) => s.build === "store");
   const box = "-mt-2 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-[12.5px]";
   if (stale)
     return (
@@ -152,7 +153,8 @@ function ExtensionNotice({ version }: { version?: string }) {
         </Button>
       </div>
     );
-  if (version && newer(latest, version))
+  // The Chrome Web Store updates its own copies (and may be a version behind while Google reviews one).
+  if (version && !fromStore && newer(latest, version))
     return (
       <div className={cn(box, "border-amber/40 bg-amber-soft text-ink")}>
         <Puzzle className="size-3.5 text-amber" />
@@ -160,7 +162,7 @@ function ExtensionNotice({ version }: { version?: string }) {
         updated zip), then reload this tab.
       </div>
     );
-  if (version && newer(version, latest))
+  if (version && !fromStore && newer(version, latest))
     return (
       <div className={cn(box, "border-line bg-subtle text-ink-2")}>
         <Puzzle className="size-3.5 text-brass" />

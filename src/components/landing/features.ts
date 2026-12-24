@@ -59,7 +59,7 @@ export const INTEGRATIONS: { label: string; line: string; href: string; icon: Lu
   { label: "Google Calendar", line: "Coffee chats and info sessions", href: "/calendar", icon: CalendarDays },
   { label: "Excel", line: "Your .xlsx, saved in place", href: "/sheet", icon: Sheet },
   { label: "WhatsApp", line: "The 9 PM to-do text", href: "/reminders", icon: MessageCircle },
-  { label: "Claude", line: "Connector + Recruitify plugin", href: "/welcome#claude", icon: Bot },
+  { label: "ChatGPT & Claude", line: "Ask about your contacts in a chat", href: "/connectors", icon: Bot },
 ];
 
 /**

@@ -7,6 +7,7 @@ import { signInHref, useSession } from "@/lib/session";
 import { dropSyncMeta, flushSync, stopSync, useSyncStatus } from "@/lib/sync";
 import { downloadFullBackup, restoreFullBackup } from "@/lib/backup";
 import { connectServer } from "@/lib/serverSync";
+import Link from "@/components/Link";
 import { Button, Card, CardHeader, Input, Modal, toast } from "./ui";
 import { REPLACE_ACCOUNT, legacyInfo, markMoved, type LegacyInfo } from "./useBoot";
 import { cn } from "@/lib/util";
@@ -302,6 +303,58 @@ function GoogleCard() {
   );
 }
 
+type AppConnection = { id: string; name: string; host: string; scope: string; at: string; usedAt?: string };
+
+/** ChatGPT, Claude and other AI apps you connected (api/mcp): what each can do, and Disconnect. */
+function ConnectedApps() {
+  const [apps, setApps] = useState<AppConnection[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/oauth/connections", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { connections: [] }))
+      .then((d: { connections: AppConnection[] }) => setApps(d.connections))
+      .catch(() => setApps([]));
+  }, []);
+  const date = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return (
+    <Card id="ai-apps">
+      <CardHeader title="Connected AI apps" sub="Ask ChatGPT or Claude about your contacts, to-dos and applications." />
+      <ul className="divide-y divide-line">
+        {(apps ?? []).map((a) => (
+          <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[13px]">
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-ink">{a.name}</div>
+              <div className="text-[12px] text-muted">
+                {a.scope.includes(":write") ? "Can read and make changes" : "Can only read"} · connected {date(a.at)}
+                {a.usedAt ? ` · last used ${date(a.usedAt)}` : ""}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              loading={busy === a.id}
+              onClick={async () => {
+                setBusy(a.id);
+                const res = await fetch("/api/oauth/connections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: a.id }) });
+                setBusy(null);
+                if (!res.ok) return void toast.err("Couldn't disconnect it. Try again.");
+                setApps(((await res.json()) as { connections: AppConnection[] }).connections);
+                toast.ok(`${a.name} can't see your account anymore.`);
+              }}
+            >
+              Disconnect
+            </Button>
+          </li>
+        ))}
+        <li className="px-4 py-2.5 text-[13px]">
+          <Link href="/connectors" className="text-brass-ink underline">
+            {apps?.length ? "Connect another app" : "Connect ChatGPT or Claude"}
+          </Link>
+        </li>
+      </ul>
+    </Card>
+  );
+}
+
 export function AccountSettings() {
   const user = useSession((s) => s.user);
   const mode = useSession((s) => s.mode);
@@ -362,6 +415,7 @@ export function AccountSettings() {
         </div>
       </Card>
       <GoogleCard />
+      <ConnectedApps />
       {hasOld && (
         <Card>
           <CardHeader title="This browser's old copy" sub="Data from before accounts is still stored in this browser (it was moved into your account, or you chose your account's data). Remove it once you're happy." />
@@ -383,7 +437,7 @@ export function AccountSettings() {
         </Card>
       )}
       <Card>
-        <CardHeader title="Delete my account" sub="Deletes everything Coverage stores for you: your data and files, automatic sending (Google access is revoked), texts, phone captures, the Claude connector. Can't be undone. Download everything first." />
+        <CardHeader title="Delete my account" sub="Deletes everything Coverage stores for you: your data and files, automatic sending (Google access is revoked), texts, phone captures, connected AI apps. Can't be undone. Download everything first." />
         <div className="flex flex-wrap items-center gap-2 p-4">
           <Input className="max-w-xs" placeholder={`Type ${user.email} to confirm`} value={confirmDelete} onChange={(e) => setConfirmDelete(e.target.value)} />
           <Button variant="danger" disabled={confirmDelete.trim().toLowerCase() !== user.email.toLowerCase()} loading={busy === "del"} onClick={async () => {

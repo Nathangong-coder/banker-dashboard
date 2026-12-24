@@ -62,7 +62,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
               <FullLoadLink href={DEMO_OF[p.id]} className={primary}>
                 Try {p.name} in the demo
               </FullLoadLink>
-              <a href="/api/auth/google/start?returnTo=%2F" className={secondary}>
+              <a rel="nofollow" href="/api/auth/google/start?returnTo=%2F" className={secondary}>
                 Get started free
               </a>
             </div>
@@ -121,7 +121,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
             Free for students. Set up in five minutes.
           </h2>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <a href="/api/auth/google/start?returnTo=%2F" className={primary}>
+            <a rel="nofollow" href="/api/auth/google/start?returnTo=%2F" className={primary}>
               Get started free
             </a>
             <FullLoadLink href="/?demo=1&tour=1" className={secondary}>

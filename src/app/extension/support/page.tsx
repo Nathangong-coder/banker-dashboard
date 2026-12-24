@@ -11,6 +11,10 @@ export const metadata: Metadata = {
 
 const PROBLEMS: [string, string[]][] = [
   [
+    "It says “Agree first”",
+    ["Since 1.26 the extension shows what it reads and asks you to agree before it does anything. Click the icon, read the list, then press “I agree, turn Coverage on”. You can take it back in Options → Your data."],
+  ],
+  [
     "The popup says “Nothing to do on this page”",
     ["It works on LinkedIn profiles, People searches and job pages, and on job application forms.", "If you're on one, reload the tab and click the icon again."],
   ],
@@ -76,6 +80,11 @@ const PROBLEMS: [string, string[]][] = [
 ];
 
 const CHANGES: [string, string, string][] = [
+  [
+    "1.26.0",
+    "December 2026",
+    "Asks for your agreement before it reads anything, with a plain list of what it reads and where that goes. Autofill is much faster: your saved answers go in as soon as the page is read. Better dropdowns on Greenhouse and Workday, and it opens the application from a job page's own Apply button.",
+  ],
   [
     "1.3.1",
     "October 2026",

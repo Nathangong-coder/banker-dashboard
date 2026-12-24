@@ -82,10 +82,10 @@ export const DEMOS: Record<DemoId, DemoVideoDef> = {
     demo: "/extension",
   },
   claude: {
-    title: "Coverage in Claude",
+    title: "Coverage in ChatGPT and Claude",
     url: "",
     seconds: 30,
-    record: "Claude with the Coverage connector: \"what's due tonight?\" → \"invite Rohan Tuesday 3pm\".",
-    demo: "/welcome#claude",
+    record: "ChatGPT or Claude with Coverage connected: \"who should I follow up with today?\" → \"log my call with Marcus\".",
+    demo: "/connectors",
   },
 };

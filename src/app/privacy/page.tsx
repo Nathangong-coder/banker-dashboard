@@ -32,7 +32,7 @@ export default function PrivacyPage() {
         applications and the application info you enter for autofill (contact details, home address, education, work authorization, and any voluntary
         self-identification answers such as gender, race, veteran or disability status), your writing samples and extra resumes, and the API keys you
         add are saved to your account on our servers, encrypted (AES-256-GCM), so they follow you to every browser you sign in to. They&apos;re only
-        decrypted to send them to you. Each browser also keeps a copy (IndexedDB) so pages load quickly; signing out removes that copy.
+        decrypted to show them to you, or to answer an AI app you connected yourself (section 2). Each browser also keeps a copy (IndexedDB) so pages load quickly; signing out removes that copy.
       </p>
       <p className="mt-3">
         <b>What stays in one browser:</b> the link to a spreadsheet file on your computer that Coverage saves into, your color theme and similar display
@@ -62,7 +62,7 @@ export default function PrivacyPage() {
         <li>The queue of emails you scheduled: Gmail draft IDs, the contact&apos;s name, and the send time. Not the email text.</li>
         <li>
           Your list of drafts to schedule in Gmail (when you use Gmail scheduling): each one&apos;s Gmail draft and message IDs, the contact&apos;s
-          name and email address, the subject, and the time. It&apos;s what the Coverage connector shows Claude when you ask it to schedule them. Not the
+          name and email address, the subject, and the time. An AI app you connect can list them (below). Not the
           email text.
         </li>
         <li>
@@ -107,12 +107,18 @@ export default function PrivacyPage() {
           from it are accepted). We set that number&apos;s incoming-message address to Coverage.
         </li>
       </ul>
-      <p>
-        If you <b>connect Coverage to Claude</b> (or another AI app that supports MCP connectors) and approve it on the Connect page, that app can read
-        what this section lists for your account (tonight&apos;s to-dos, replies, thank-yous, intros found in replies, scheduled sends) and cancel a
-        scheduled send when you ask it to. It can&apos;t send email or read the rest of your mailbox. What it reads is handled by that app under its own
-        terms (for Claude, Anthropic&apos;s). We keep the app&apos;s registration and one-way hashes of its access tokens (1 hour) and refresh tokens (90
-        days); turning automatic sending off revokes them.
+      <p id="ai-apps" className="scroll-mt-20">
+        <b>AI apps you connect (ChatGPT, Claude and others).</b> If you add {SITE.name} as a connector in an AI app and press Allow on our Connect page, that
+        app can, when you ask it something: read your contacts (names, firms, titles, offices, work emails, phone numbers, LinkedIn links, where
+        outreach stands, and your own notes and conversation logs), your to-dos and reminders, your applications, your scheduled emails, and the dates
+        people emailed you and you emailed them. If you leave &ldquo;Let it make changes&rdquo; on, it can also add people, notes, reminders and
+        conversations, change a contact&apos;s or an application&apos;s status and details, send a calendar invite and cancel an email {SITE.name} has queued.
+        It can&apos;t send email, and it never gets the text of an email, your files, your saved API keys, your application profile (address, work
+        authorization, self-identification) or your essays. The subject and Gmail link of a draft are shared only when you ask it for the drafts waiting to
+        be scheduled. Some of those dates and names come from Gmail and Calendar; we pass them on only to answer you, in the app you connected, and only
+        after you press Allow. What the app receives is handled by its maker under its own terms (OpenAI for ChatGPT, Anthropic for Claude). We keep the
+        app&apos;s registration, the app&apos;s name and when you connected and last used it, and one-way hashes of its access tokens (1 hour) and refresh
+        tokens (90 days). Disconnect an app any time in Settings → Account → Connected AI apps; its access ends at once. Deleting your account does the same.
       </p>
       <p>
         Turning automatic sending off deletes all of this and revokes our Google access; deleting your account (section 9) deletes everything. To limit abuse, the server also keeps your IP address for up to an
@@ -181,9 +187,19 @@ export default function PrivacyPage() {
         <a className="text-navy underline" href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">
           Google API Services User Data Policy
         </a>
-        , including the Limited Use requirements. We don&apos;t sell Google data, use it for ads, use it to train AI models, or let anyone read it. The only
-        exception is something you ask for, such as sending an email&apos;s text to the AI model you chose to draft or improve it.
+        , including the Limited Use requirements. The use of raw or derived user data received from Google Workspace APIs will adhere to the same policy,
+        including the Limited Use requirements. In practice:
       </p>
+      <ul className="list-disc space-y-1 pl-6">
+        <li>We use Google data only for the features on this page that you can see and turn off in {SITE.name}.</li>
+        <li>We don&apos;t sell it, use it for ads, or use it to decide on credit or lending.</li>
+        <li>
+          We don&apos;t use it, and don&apos;t pass it on, to build or train general AI models. It goes to an AI service only to do what you asked: the AI provider
+          whose key you added (drafting an email, reading a reply), or an AI app you connected (section 2).
+        </li>
+        <li>No person at {SITE.name} reads it, unless you ask us to look at a specific message to fix a problem, or the law requires it.</li>
+        <li>Turn off Google access and we delete the Google token and what the server kept from it (section 9).</li>
+      </ul>
 
       <H2>4. Services you connect</H2>
       <p>
@@ -211,7 +227,7 @@ export default function PrivacyPage() {
 
       <H2>5. Hosting, storage and analytics</H2>
       <p>
-        The app runs on Vercel. Account data (sections 1 and 2) is stored with Upstash (Redis), large files (spreadsheets, resumes, your logo) in
+        The app runs on Vercel. Account data (sections 1 and 2) is stored with Neon (Postgres) or Upstash (Redis), large files (spreadsheets, resumes, your logo) in
         Vercel Blob (private, encrypted at rest by Vercel), and timed jobs run on Upstash QStash. We use Vercel Web Analytics
         and Speed Insights to count page views and measure page speed. They use no cookies and don&apos;t identify you across sites. You can turn them off
         in the notice at the bottom of the page, or under <b>Settings → Backup</b>.
@@ -232,10 +248,10 @@ export default function PrivacyPage() {
         your own dashboard.
       </p>
       <p className="mt-3">
-        The optional {SITE.name} extension for Chrome and Edge works the same way. It reads the page in your current tab only when you click its button
-        (the browser&apos;s &ldquo;activeTab&rdquo; permission), and opens your dashboard with that text in the address&apos;s fragment, which browsers don&apos;t
-        send to any server. It has no access to other tabs or sites, and sends nothing to us or anyone else. It stores one setting, your dashboard&apos;s
-        address, in your browser&apos;s extension storage.
+        The optional {SITE.name} extension for Chrome and Edge asks for your agreement when you install it and reads nothing before you give it. It reads
+        the page in your current tab only when you click its button (the browser&apos;s &ldquo;activeTab&rdquo; permission), and opens your dashboard with
+        that text in the address&apos;s fragment, which browsers don&apos;t send to any server. Your dashboard then saves what you add in your {SITE.name}
+        account, like anything else you save there.
       </p>
       <p className="mt-3">
         <b>Application autofill</b> (extension 1.1+): when you click <b>Autofill this page</b> on a job application, the extension reads that form&apos;s
@@ -302,11 +318,7 @@ export default function PrivacyPage() {
         addressed to a banker (someone in your tracker, or an address at a bank&apos;s domain) that hasn&apos;t been edited for 10 minutes gets the same
         tracking image added at its end; nothing else in it changes, and drafts to anyone else are never changed. We keep each draft&apos;s recipients,
         subject and tracking ID only until your dashboard has picked them up (at most 14 days). Emails already in Gmail&apos;s Scheduled folder can&apos;t be
-        changed. With the Chrome extension you can also track emails you send from Gmail itself (see the{" "}
-        <a className="text-navy underline" href="/extension/privacy">
-          extension privacy policy
-        </a>
-        ).
+        changed.
       </p>
 
       <H2>9. Your choices and rights</H2>
@@ -329,7 +341,7 @@ export default function PrivacyPage() {
 
       <H2>10. Security</H2>
       <p>
-        Traffic is HTTPS only. Secrets on our server are encrypted, server credentials are stored only as hashes, job calls are signed, and API routes are
+        Traffic is HTTPS only. Secrets on our server are encrypted, access tokens and server credentials are stored only as hashes, job calls are signed, and API routes are
         rate-limited. No system is perfectly secure. Use strong passwords on the accounts you connect.
       </p>
 

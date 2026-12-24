@@ -1,4 +1,4 @@
-// Gmail open tracking (test build, opt-in): registered on https://mail.google.com/* by tracking.js#ensureGmailScript
+// Gmail open tracking (opt-in): registered on https://mail.google.com/* by tracking.js#ensureGmailScript
 // only when Options → "Track opens of emails I send from Gmail" is on and the site access was granted.
 // A classic content script in the isolated world (no imports): the worker mints ids, keeps the outbox and talks to the
 // dashboard (extension/tracking.js#fromGmail). This file only:

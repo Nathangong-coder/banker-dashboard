@@ -1,5 +1,3 @@
-"use client";
-
 import type { Contact, InfoSession, Status } from "./types";
 import type { JobApplication } from "./apply";
 import { EMPTY_APPLY } from "./apply";

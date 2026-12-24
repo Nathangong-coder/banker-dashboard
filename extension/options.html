@@ -108,6 +108,7 @@
       </select>
     </section>
 
+    <!-- lab:start -->
     <section>
       <h2>Speed</h2>
       <p class="muted" style="margin-bottom: 4px">How Coverage works on a page. Either way it never presses the final Submit.</p>
@@ -116,6 +117,7 @@
         <option value="careful">Careful: the cursor travels to each click, and AI calls keep 3.5 s between them</option>
       </select>
     </section>
+    <!-- lab:end -->
 
     <section>
       <h2>Saved logins <span class="tag">optional</span></h2>
@@ -126,8 +128,8 @@
       <ul class="muted" style="margin: 6px 0 0; padding-left: 18px">
         <li>Encrypted with your PIN; unlocked once per browser session, locked again when the browser closes.</li>
         <li>Used only on the exact site you saved it for, only in a sign-in form, by fixed rules.</li>
-        <li>No AI ever sees it, and it never leaves this browser (not to your dashboard, not to any server).</li>
-        <li>Never creates accounts, and never reads Chrome's own saved passwords (Chrome doesn't allow that).</li>
+        <li>No AI ever sees it. Only the encrypted copy is kept in your Coverage account, so your other browsers have it too; Coverage can't open it without your PIN.</li>
+        <li>Never reads Chrome's own saved passwords (Chrome doesn't allow that).</li>
       </ul>
       <label class="switch"><input id="vaultOn" type="checkbox" /> Let Coverage sign in for me</label>
       <div id="vaultBody" hidden>
@@ -152,6 +154,7 @@
       <p id="vaultStatus" class="muted" role="status"></p>
     </section>
 
+    <!-- gmail-track:start -->
     <section>
       <h2>Gmail open tracking</h2>
       <p class="muted">
@@ -162,7 +165,8 @@
       <label class="switch"><input id="gmOn" type="checkbox" /> Track opens of emails I send from Gmail</label>
       <p id="gmStatus" class="muted" role="status"></p>
     </section>
-    <!-- gmail:start (left out of the store build) -->
+    <!-- gmail-track:end -->
+    <!-- lab:start (left out of the store build) -->
     <section>
       <h2>Schedule emails in Gmail <span class="tag">test build</span></h2>
       <p class="muted">
@@ -173,9 +177,9 @@
       <label class="switch"><input id="gsOn" type="checkbox" /> Let Coverage schedule my drafts in Gmail</label>
       <p id="gsStatus" class="muted" role="status"></p>
     </section>
-    <!-- gmail:end -->
+    <!-- lab:end -->
 
-    <!-- agent:start (left out of the store build) -->
+    <!-- lab:start (left out of the store build) -->
     <section>
       <h2>Auto mode <span class="tag">test build</span></h2>
       <p class="muted">
@@ -248,7 +252,20 @@
       <label class="switch"><input id="autoAccountsOn" type="checkbox" /> Create accounts for me (Workday and similar): a strong password is generated and saved in your saved logins (needs them on and unlocked), your Coverage email and name are used, and the site's verification email is opened from your Gmail through your Coverage tab</label>
       <p id="agentStatus" class="muted" role="status"></p>
     </section>
-    <!-- agent:end -->
+    <!-- lab:end -->
+
+    <section>
+      <h2>Your data</h2>
+      <p class="muted" style="margin-bottom: 6px">
+        What Coverage reads and where it goes, in full:
+        <a class="link" href="https://banker-dashboard-three.vercel.app/extension/privacy" target="_blank" rel="noreferrer">the privacy page</a>.
+      </p>
+      <p id="consentStatus"></p>
+      <div class="row">
+        <button id="consentReview" class="secondary">Read it again</button>
+        <button id="consentOff" class="secondary">Take back my agreement</button>
+      </div>
+    </section>
 
     <script type="module" src="options.js"></script>
   </body>

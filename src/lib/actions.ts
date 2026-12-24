@@ -4,12 +4,13 @@ import { blobs, useStore } from "./store";
 import { requireAccount } from "./session";
 import { allocateRow, applyPatches, blankTablesPatches, buildWorkbook, contactPatches, detectRegion, locationTeamDropdowns, mergePatches, parseSnapshots, parseWorkbook, referralColumns, splitLocationTeamPatches, type Patches } from "./workbook";
 import { jobPatches, tierLookup } from "./jobSheet";
-import { locationForRegion, locationTeamOptions, normLocation, normTeam } from "./locationTeam";
+import { locationForRegion, locationTeamOptions, normTeam } from "./locationTeam";
 import { reconcileTitle } from "./titles";
 import { callApi } from "./api";
 import { canReadSilently, canWriteInPlace, ensureWritePermission, pickWorkbook, readFile, readHandle, writeToHandle } from "./files";
-import { chunk, download, guessDomain, linkedinSlug, personName, splitName, uid } from "./util";
+import { chunk, download, guessDomain, splitName, uid } from "./util";
 import { canonBank, cleanBankName } from "./banks";
+import { buildContact, type NewContact } from "./newContact";
 import { tabLink, tabLinkPatches } from "./sheetLinks";
 import { computeTabChanges, describeTabChanges, type TabChanges } from "./tabChanges";
 import { planBankTabs } from "./bankTabs";
@@ -17,7 +18,7 @@ import { EMPTY_OPS, opsOf } from "./sheetOps";
 import { buildCoverage } from "./coverage";
 import { isBankFirm } from "./processTracker";
 import { enrichPatch, type EnrichResult } from "./emailFind";
-import type { CellRef, Contact, Prospect, Region, SheetSnapshot } from "./types";
+import type { CellRef, Contact, Prospect, SheetSnapshot } from "./types";
 
 export async function importFile(file: File, handle?: FileSystemFileHandle, opts: { keepManualEdits?: boolean; buffer?: ArrayBuffer } = {}) {
   requireAccount("import your spreadsheet");
@@ -375,62 +376,15 @@ export function addProspects(list: Prospect[], toSheet: boolean) {
   return contacts;
 }
 
-export interface NewContact {
-  name: string;
-  bank: string;
-  linkedin: string;
-  email: string;
-  position: string;
-  location: string;
-  team: string;
-  region: Region;
-  comment: string;
-}
+export type { NewContact } from "./newContact";
 
 /** Add one person by hand from the contacts list; with a workbook loaded they get a row on the bank's tab. */
 export function addManualContact(input: NewContact, toSheet: boolean, row?: CellRef): Contact {
   const s = useStore.getState();
-  const name = personName(input.name);
-  const bank = input.bank.trim();
-  const linkedin = input.linkedin.trim();
-  const email = input.email.trim();
-  if (!name || !bank) throw new Error("Name and bank are required.");
-  if (linkedin && !/linkedin\.com\/in\//i.test(linkedin)) throw new Error("That LinkedIn link should look like linkedin.com/in/…");
-  if (email && !/^\S+@\S+\.\S+$/.test(email)) throw new Error("That email address doesn't look right.");
-  // Never re-contact anyone: duplicates by email, LinkedIn slug, or name + bank.
-  const slug = linkedin ? linkedinSlug(linkedin) : "";
-  const dup = s.contacts.find(
-    (c) =>
-      (email && c.email.toLowerCase() === email.toLowerCase()) ||
-      (slug && linkedinSlug(c.linkedin) === slug) ||
-      (c.name.toLowerCase() === name.toLowerCase() && canonBank(c.bank) === canonBank(bank)),
-  );
-  if (dup) throw new Error(`${dup.name} (${dup.bank}) is already in your contacts${dup.sentAt || dup.status !== "new" ? `, status ${dup.status.replace("_", " ")}` : ""}.`);
-
+  const contact = buildContact(input, s.contacts);
   const taken = new Set(s.contacts.filter((c) => c.ref).map((c) => `${c.ref!.sheet}:${c.ref!.row}`));
   // A grid row turned into a contact keeps pointing at that row; otherwise take the bank's next free slot.
-  const ref = row ?? (toSheet && s.workbook ? allocateRow(bank, s.tables, taken) : undefined);
-  const { first, last } = splitName(name);
-  const contact: Contact = {
-    id: uid("c"),
-    name,
-    firstName: first,
-    lastName: last,
-    bank,
-    region: input.region,
-    location: locationForRegion(normLocation(input.location), input.region, detectRegion),
-    team: input.team.trim() ? normTeam(input.team) : undefined,
-    position: input.position.trim(),
-    email,
-    emailSource: email ? "manual" : undefined,
-    linkedin,
-    comment: input.comment.trim(),
-    status: "new",
-    source: "manual",
-    ref,
-    followUps: 0,
-    history: [{ at: new Date().toISOString(), type: "note", note: "Added by hand" }],
-  };
+  contact.ref = row ?? (toSheet && s.workbook ? allocateRow(contact.bank, s.tables, taken) : undefined);
   s.addContacts([contact]);
   return contact;
 }

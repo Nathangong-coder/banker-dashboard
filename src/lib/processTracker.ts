@@ -6,32 +6,9 @@ import { jobsForCycle } from "./programs";
 import { STARTER_TARGETS } from "./banks";
 import { BANK_DOMAINS } from "./util";
 import { wasEmailed } from "./bankWork";
+import { PROCESS_COLUMNS } from "./processColumns";
 
-/**
- * Process tracker (owner, 2026-11-21): every bank you're working on, dragged between columns that follow a recruiting
- * process (Watching → Networking → Applied / HireVue → First round → Superday → Offer, or Closed). Pure.
- *
- * Where a bank sits: the column you dragged it to (`coverage.processAt`), else a guess from what's known: an
- * interview on Applications → First round, an offer → Offer, rejected / withdrawn → Closed, an application in →
- * Applied, anyone emailed → Networking, else Watching.
- */
-export interface ProcessColumn {
-  id: string;
-  label: string;
-  /** One line under the column title. */
-  hint?: string;
-}
-
-export const PROCESS_COLUMNS: ProcessColumn[] = [
-  { id: "watching", label: "Watching", hint: "On your list, nothing started" },
-  { id: "networking", label: "Networking", hint: "Emails and chats" },
-  { id: "applied", label: "Applied / HireVue", hint: "Application in, HireVue or test" },
-  { id: "first", label: "First round", hint: "First-round interviews" },
-  { id: "superday", label: "Superday", hint: "Final round" },
-  { id: "offer", label: "Offer", hint: "Offer in hand" },
-  { id: "closed", label: "Closed", hint: "Rejected, withdrew or not hiring" },
-];
-
+export { PROCESS_COLUMNS, type ProcessColumn } from "./processColumns";
 export const columnsOf = (c: Pick<CoverageSettings, "processColumns">) => (c.processColumns?.length ? c.processColumns : PROCESS_COLUMNS);
 
 export interface Cycle {

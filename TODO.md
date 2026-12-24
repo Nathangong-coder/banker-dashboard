@@ -1,3 +1,10 @@
+## Store approvals (2026-12-24): only the owner can do these; steps in docs/store-submissions.md
+
+- [ ] Set `COVERAGE_REVIEW_EMAIL`, `COVERAGE_REVIEW_PASSWORD` in Vercel, redeploy, reconnect Claude / ChatGPT and try it.
+- [ ] Decide on a custom domain (needed for Google's verification; changes the extension and plugin addresses too).
+- [ ] Chrome + Edge: upload 1.26.0 with the new privacy answers. Then ChatGPT and Claude directories (videos, identity check).
+- [ ] Google OAuth: decide whether Docs / Drive access is worth a second restricted scope, then branding → scopes → CASA.
+
 ## Speed: what's left (2026-12-22; docs/benchmarks.md)
 
 - Time Simplify and Claude in Chrome with the popup's "Time a tool here" (same blank form, 3 runs each) and add the numbers.

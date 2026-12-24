@@ -131,3 +131,14 @@ input {
   border-radius: 999px;
   background: var(--accent-soft);
 }
+
+/* What Coverage does with your data (consent.js) */
+dl.disclosure {
+  margin: 0 0 10px;
+}
+dl.disclosure dt {
+  font-weight: 600;
+}
+dl.disclosure dd {
+  margin: 0 0 8px;
+}

@@ -71,11 +71,12 @@ are what the browser runs. Built one part at a time (owner, 2026-10-21):
   - `activeTab`: access to the current tab only, and only after you click the extension. No access to other tabs or sites.
   - `scripting`: lets the popup inject the function above.
   - `storage`: saves the dashboard address (`settings.js`).
+  - `tabGroups`: puts Fill selected's tabs in one group.
   - We avoid `host_permissions` (e.g. `https://*.linkedin.com/*`), which would let it run on those sites without a
     click. Broad host permissions mean a slower, stricter store review and a scarier install warning.
-- **Content scripts** (not used yet) run on matching pages automatically, e.g. to add a button inside the page itself.
-- **Handing data to the dashboard**: the popup opens `https://<dashboard>/prep#li=<data>`. The part after `#` never
-  leaves the browser, so nothing passes through a server. The dashboard validates it (`src/lib/linkedinCapture.ts#parseCapture`).
+- **Content scripts** run on matching pages automatically. The only one in the store build is the bridge on the dashboard's own pages.
+- **Handing data to the dashboard**: the popup opens `https://<dashboard>/prep#li=<data>`. The part after `#` isn't
+  sent to a server by the browser. The dashboard validates it, and saves who you add in your Coverage account (`src/lib/linkedinCapture.ts#parseCapture`).
 
 ## Try it locally (unpacked)
 
@@ -89,20 +90,31 @@ To point it at a local dev server: right-click the icon → **Options** → `htt
 ## Package it
 
 ```bash
-npm run pack:extension                # store build → dist/coverage-extension-<version>.zip (no agent test bench)
-npm run pack:extension -- --with-agent  # full build with the agent side panel → …-<version>-agent.zip (testing only)
+npm run pack:extension                  # the store build → dist/coverage-extension-<version>.zip (upload this one)
+npm run pack:extension -- --with-gmail  # store build + Gmail open tracking → …-gmail.zip
+npm run pack:extension -- --with-agent  # everything → …-agent.zip (load unpacked for testing, never upload)
 ```
 
-The store build (owner, 2026-10-23) strips `agent/`, the `sidePanel` permission, the optional all-sites access and the
-popup's agent button, so it asks only for `activeTab`, `scripting` and `storage`. The script fails if any of it is left.
+The store build asks for `activeTab`, `scripting`, `storage`, `tabGroups`, and one application site at a time as optional
+access. The script fails if any test-only code or permission is left in it.
 
 Bump `"version"` in `manifest.json` before every store upload (the stores reject a version they've already seen).
 `dist/` is git-ignored.
 
-## Publish: Chrome Web Store
+## Publishing (Chrome Web Store + Edge Add-ons)
 
-Listing: https://chromewebstore.google.com/detail/hjmfcaldipgcjffmcemcljllmlpjlnlp (item id `hjmfcaldipgcjffmcemcljllmlpjlnlp`,
-in `src/lib/site.ts` → `SITE.extension.chromeUrl`).
+Steps, listing text and every review answer to paste: **`docs/store-submissions.md`**. They describe the store build only.
+When what the extension reads or sends changes, change all four together, because reviewers compare them: `consent.js` (raise
+`DISCLOSURE`), `/extension/privacy`, the listing's privacy answers, and `manifest.json`.
+
+## Version notes
+
+### 1.26.0: ready for review (2026-12-24)
+
+- Asks for agreement before it reads anything (`consent.js`, `welcome.html`; shown on install and in the popup, withdrawn in Options).
+- Three builds from one folder, cut by markers (`lab:`, `gmail-track:`, `extra:`): see `scripts/pack-extension.mjs`. The store build has no
+  test-only code at all, and by default no Gmail open tracking or stopwatch: both are a second purpose to a reviewer, and Gmail
+  adds "personal communications" to the data it handles. `--with-gmail` builds it with tracking if you decide to submit that.
 
 ### 1.19.1
 
@@ -170,10 +182,9 @@ review answers same as 1.3.1. `npm run pack:extension` → `dist/coverage-extens
 - No new permissions. Reviewer note for the store: the stopwatch runs only when clicked (activeTab) and sends the tool's
   name, the site's hostname, two times and two counts to the user's own dashboard; no field values.
 
-### 1.24.0: Gmail open tracking in the store build (owner, 2026-12-13)
+### 1.24.0: Gmail open tracking (owner, 2026-12-13; since 1.26.0 only in the `--with-gmail` and test builds)
 
-Gmail open tracking now ships in the store build (Gmail scheduling, `sites/gmailSchedule.js`, stays test-only and is still
-stripped). New optional host permission `https://mail.google.com/*`, asked only when the user turns the option on.
+If the `--with-gmail` build is ever submitted, `/extension/privacy` needs its Gmail section back. New optional host permission `https://mail.google.com/*`, asked only when the user turns the option on.
 A compose that already carries a Coverage image (a Coverage-made draft, or one the server's draft sweep tracked) is left
 alone on Send. Paste-ready answers:
 
@@ -182,7 +193,6 @@ alone on Send. Paste-ready answers:
   the inbox or other messages), and sends the recipient, subject and tracking ID only to the user's own Coverage
   dashboard. Asked only when the user turns on 'Track opens of emails I send from Gmail'."
 - **Data usage:** tick Personal communications (recipients + subject of tracked emails) and Website content.
-- **Privacy policy:** `/extension/privacy` §5a (updated).
 
 ### Gmail open tracking
 
@@ -192,89 +202,3 @@ Options -> "Track opens of emails I send from Gmail" (needs the Coverage tab to 
 on). It adds the tracking image to the compose window you send from (new, reply, forward, Schedule send), reports the send
 to the dashboard, and marks your Sent list (check = tracked, double check = opened). Your own views are recognized, not counted.
 Live Gmail selectors are not yet checked against the real site (see CLAUDE.md "Email open tracking").
-
-**Future store justification for `mail.google.com`** (only if this ever ships in the store build): "Adds an invisible
-tracking image to emails the user sends from Gmail and shows open marks in the user's Sent folder. It reads the compose
-window and Sent list pages only (never the inbox or other messages), and sends the recipient, subject and tracking ID
-only to the user's own Coverage dashboard." Also add Website content / Personal communications to the data-usage ticks,
-update `/extension/privacy` section 5a and the review answers.
-
-### 1.3.1 (after 1.3.0 is approved)
-
-Only change: saved logins sync through the user's Coverage account (the PIN-encrypted vault goes through the dashboard
-tab, `syncVault` / `vault` bridge request). No new permissions. Review answers: same as 1.3.0, plus in **Data usage**
-the authentication information line now reads "…encrypted with a PIN only the user knows; the encrypted copy is kept in
-the user's own Coverage account so it follows them to their other browsers; neither the developer nor the server can
-decrypt it". `npm run pack:extension` → `dist/coverage-extension-1.3.1.zip`.
-
-### Updating the listing (1.3.0)
-
-1. Deploy the dashboard first (Fill selected and Find jobs need the new dashboard code), then
-   `npm run pack:extension` → `dist/coverage-extension-1.3.0.zip` (store build: no agent, no LinkedIn job search,
-   no localhost). Developer Dashboard → the item → **Package** → Upload new package. If an older version is still in
-   review, cancel that review first.
-2. **Store listing**: replace the description with the one below.
-3. **Privacy practices** (answers to paste):
-   - **Single purpose:** "Coverage is a recruiting assistant for the user's own Coverage dashboard: it saves the
-     LinkedIn profile, search or job the user is viewing to their dashboard, and fills job application forms from
-     the information the user saved there, one at a time or several the user picked. The user reviews and submits
-     every application."
-   - **activeTab:** "Reads the current tab only after the user clicks the toolbar button: the LinkedIn page they're
-     viewing, or the job application form they want filled."
-   - **scripting:** "Runs the functions that read the page the user clicked on (or the application pages of jobs the
-     user chose to fill), and type the user's saved answers into those forms. It never submits them."
-   - **storage:** "Saves the user's dashboard address, the last autofill summary for a tab until the browser closes,
-     and, only if the user turns it on, their application-site logins encrypted with a PIN they choose."
-   - **tabGroups:** "Puts the application tabs opened by 'Fill selected' into one labelled tab group."
-   - **Host permission (banker-dashboard-three.vercel.app):** "A content script on the extension's own web app only. It
-     relays autofill requests and the user's 'Fill selected' command between the extension and the user's open
-     dashboard tab, where their application information is stored. It runs on no other site."
-   - **Optional host permissions (application sites):** "Requested only when the user clicks 'Allow' in the popup or
-     settings: needed to fill a multi-page application (Workday) as its pages change, to fill several applications
-     the user picked in background tabs, and to fill a form embedded from that application system on an employer's
-     careers page."
-   - **Remote code:** No.
-   - **Data usage** (tick): Personally identifiable information (name, email, address, phone typed into forms),
-     **Authentication information** (only the application-site logins the user saves, encrypted, used only on that
-     site), Location (home address), Health information (only a disability-status answer, if the user saves one),
-     Website content (the page / form the user clicks on). Certify: not sold, not used for unrelated purposes, not
-     used for credit. The data goes only between the user's browser tab, their own dashboard, and the employer's form
-     they fill; saved logins never leave the extension.
-   - **Privacy policy:** `https://banker-dashboard-three.vercel.app/extension/privacy`.
-4. **Submit for review.** Expect a closer look than 1.2 (authentication data, background filling). Existing users
-   get a prompt to accept the tab-groups permission before 1.3 turns on.
-
-### First publish (done for 1.0.0; kept for reference)
-
-1. **Developer account**: https://chrome.google.com/webstore/devconsole, sign in with the Google account that will own it,
-   pay the one-time registration fee and turn on 2-step verification.
-2. **New item** → upload the zip. 3. **Store listing**: description, category Productivity → Workflow & Planning,
-   screenshot (1280×800), the 128 px icon (in the zip) and a promo tile (440×280). 4. **Privacy practices** as above.
-5. **Distribution**: Unlisted, Private or Public. 6. **Submit for review**; updates = bump the version, upload, submit.
-
-## Publish: Microsoft Edge Add-ons
-
-Edge can install straight from the Chrome Web Store (users click "Allow extensions from other stores"), so this step is optional.
-To list it in Edge's own store:
-
-1. Register at **Partner Center** (https://partner.microsoft.com/dashboard/microsoftedge), free.
-2. **Create new extension** (or, once listed, **Update**) → upload the same zip.
-3. Fill in availability, properties (category, privacy policy URL), store listing (description, screenshots, logo) and
-   submit. Review typically takes up to about a week.
-
-## Store description (paste-ready)
-
-> Coverage is the recruiting assistant for your Coverage dashboard (built for investment banking networking).
->
-> • On LinkedIn: one click adds the banker whose profile you're viewing to your tracker and looks up their email; on a
->   People search it adds the matches; on a job page it saves the job to your Applications.
-> • On job applications: fills the form from the information you saved in Coverage (contact details, education, work
->   authorization, optional self-identification answers), uploads your resume, and drafts open questions in your own
->   voice from your writing samples. On Workday it picks from dropdowns and goes page by page.
-> • Fill selected: pick several jobs on your dashboard and Coverage fills each one up to its review page in a tab
->   group, live in front of you if you like, with a Stop button.
-> • Optional saved logins, encrypted with your PIN, sign you in to application accounts you already have.
->
-> You stay in control: it never submits an application or presses Submit, never reads your browser's saved
-> passwords, never fills SSNs or payment details, and sends nothing to any server of ours. Your information stays in
-> your own dashboard, and saved logins never leave the extension.

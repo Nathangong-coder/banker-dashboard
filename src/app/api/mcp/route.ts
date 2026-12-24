@@ -1,306 +1,138 @@
-import { appUrl, getSends, localNow, putSend, type Account } from "@/lib/server/accounts";
-import { accountFromBearer } from "@/lib/server/oauth";
+import { getSends, putSend, type Account } from "@/lib/server/accounts";
+import { callerFromBearer, challenge, type Caller } from "@/lib/server/oauth";
 import { trackStates } from "@/lib/server/gmailTrack";
-import { planItems } from "@/lib/server/tonight";
-import { isTextDay, nextTextDay } from "@/lib/digestFormat";
-import { findPerson, startFrom, whenLabel } from "@/lib/inviteCommand";
-import { createInvite, inviteTitle } from "@/lib/server/invite";
+import { pushDocs, readDocs } from "@/lib/server/userData";
+import { createInvite } from "@/lib/server/invite";
 import { readScheduled } from "@/lib/server/scheduled";
+import { OAUTH_CORS, preflight } from "@/lib/server/cors";
+import { isReviewUser } from "@/lib/server/review";
+import { bookFrom, callTool, listTools, wantedDoc, type Book, type Live, type ToolContext } from "@/lib/connector";
 import { inGmail } from "@/lib/handoff";
-import { gmailDraftUrl, gmailSearchUrl } from "@/lib/gmailLinks";
+import { gmailDraftUrl } from "@/lib/gmailLinks";
+import { SITE } from "@/lib/site";
+import type { Docs } from "@/lib/syncDocs";
 
 export const maxDuration = 60;
 
 /**
- * The Coverage connector for Claude (owner, 2026-10-22): a remote MCP server (Streamable HTTP, JSON responses,
- * stateless) over what Coverage's server already keeps for automatic sending: tonight's to-dos, replies / thank-yous /
- * intros from the hourly Gmail tracking, and scheduled sends. Contacts, the spreadsheet and chats stay in the browser
- * (the Recruitify plugin's local tools cover those). Auth: OAuth via lib/server/oauth.ts; 401 points to the metadata.
+ * The Coverage connector for ChatGPT, Claude and other AI apps (owner, 2026-10-22; reworked 2026-12-24): a remote MCP
+ * server (Streamable HTTP, JSON answers, stateless). The tools are in lib/connector.ts and work on the user's synced
+ * account data; this file is the protocol, who's calling, and the few things that need Google. Auth: lib/server/oauth.ts.
  */
 
-const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const DAY = 86_400_000;
+const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const INSTRUCTIONS =
+  "Coverage is the user's recruiting tracker: the people they network with at banks and other firms, their to-dos, and their internship applications. " +
+  "Look people up with search_people before changing anything about them, and use the ids it returns. Dates are in the user's time zone. " +
+  "Coverage never sends an email from here; send_calendar_invite is the only tool that reaches someone else.";
 
 type Json = Record<string, unknown>;
-type Tool = { name: string; title: string; description: string; readOnly: boolean; destructive?: boolean; schema: Json; run: (a: Account, args: Json) => Promise<unknown> };
+type Rpc = { id?: string | number | null; method?: string; params?: Json };
+type RpcError = { code: number; message: string };
 
-const obj = (properties: Json = {}, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
-const when = (a: Account, iso?: string) =>
-  iso ? new Intl.DateTimeFormat("en-US", { timeZone: a.tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso)) : undefined;
-const nameOf = (a: Account, contactId: string) => a.track?.find((p) => p.contactId === contactId)?.name ?? a.people?.find((p) => p.contactId === contactId)?.name ?? contactId;
-
-const TOOLS: Tool[] = [
-  {
-    name: "account_status",
-    title: "Coverage account status",
-    description: "Which Gmail Coverage sends from, whether the 9 PM WhatsApp text and hourly Gmail reply tracking are on, how many people are tracked, and when tracking last ran.",
-    readOnly: true,
-    schema: obj(),
-    run: async (a) => {
-      const states = await trackStates(a.id);
-      const last = Object.values(states).map((s) => s.checkedAt).sort().pop();
-      return {
-        gmail: a.google?.email ?? null,
-        whatsappText: !!a.whatsapp,
-        ntfyText: !!a.ntfy,
-        telegramText: !!a.telegram,
-        calendar: !!a.google?.calendar,
-        replyTracking: !!a.google?.read,
-        trackedPeople: a.track?.length ?? 0,
-        lastChecked: when(a, last),
-        timeZone: a.tz,
-        note: a.google?.read ? undefined : "Reply tracking is off: reconnect Google on Coverage → Follow-ups → Reminders and allow read-only Gmail.",
-      };
+function contextFor(caller: Caller): ToolContext {
+  const { uid, account: a } = caller;
+  const sample = isReviewUser(uid);
+  let book: Promise<Book> | undefined;
+  let live: Promise<Live> | undefined;
+  const need = (): Account => {
+    if (!a) throw new Error("Google isn't connected to Coverage yet. Connect it in Coverage → Settings → Account.");
+    return a;
+  };
+  const load = () =>
+    (book ??= readDocs(uid, wantedDoc).then((raw) => bookFrom(Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, JSON.parse(v)])) as Docs)));
+  const ctx: ToolContext = {
+    now: Date.now(),
+    tz: a?.tz || "America/Los_Angeles",
+    scope: caller.scope,
+    book: load,
+    live: () =>
+      (live ??= a
+        ? trackStates(a.id).then((s) => Object.fromEntries(Object.entries(s).map(([id, x]) => [id, { lastEmailedAt: x.result.lastEmailedAt, lastHeardAt: x.result.lastHeardAt, repliedAt: x.result.repliedAt }])))
+        : Promise.resolve({})),
+    write: async (docs) => {
+      await pushDocs(uid, Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, JSON.stringify(v)])), []);
+      book = undefined;
     },
-  },
-  {
-    name: "due_tonight",
-    title: "What's due tonight",
-    description:
-      "The to-do list for a text night (every night; default: tonight, or the next text night): thank-yous owed, people who wrote back, check-ins and follow-ups due, from the plan the dashboard last pushed, minus anything settled by emails Coverage has seen since. Grouped by action.",
-    readOnly: true,
-    schema: obj({ day: { type: "string", description: "YYYY-MM-DD (the user's time zone). Omit for tonight / the next text night." } }),
-    run: async (a, args) => {
-      const today = localNow(a.tz).day;
-      const day = typeof args.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.day) ? args.day : isTextDay(today) ? today : nextTextDay(today);
-      const [states, sends] = await Promise.all([trackStates(a.id), getSends(a.id)]);
-      const { items, queuedAhead } = planItems(a, day, states, Object.values(sends), new Set(), isTextDay(day));
-      const groups: Record<string, { name: string; email?: string }[]> = {};
-      for (const it of items) (groups[it.label] ??= []).push({ name: it.name, email: it.email });
-      return {
-        day,
-        planPushed: Object.keys(a.digests ?? {}).length ? "yes" : "no plan yet: open the Coverage dashboard once",
-        total: items.length,
-        groups,
-        alreadyScheduledBeforeNextText: queuedAhead,
-      };
-    },
-  },
-  {
-    name: "recent_replies",
-    title: "Recent replies",
-    description: "People who wrote back recently (from the hourly Gmail tracking): when, whether you've answered, and the start of their newest reply when the dashboard hasn't read it yet.",
-    readOnly: true,
-    schema: obj({ days: { type: "number", description: "How far back (default 14, max 60)." } }),
-    run: async (a, args) => {
-      const days = Math.min(60, Math.max(1, Number(args.days) || 14));
-      const states = await trackStates(a.id);
-      const rows = Object.entries(states)
-        .filter(([, s]) => s.result.lastHeardAt && Date.now() - Date.parse(s.result.lastHeardAt) < days * DAY)
-        .sort((x, y) => (y[1].result.lastHeardAt ?? "").localeCompare(x[1].result.lastHeardAt ?? ""))
-        .map(([id, s]) => {
-          const text = Object.values(s.texts ?? {}).sort((x, y) => y.at.localeCompare(x.at))[0]?.text;
-          return {
-            name: nameOf(a, id),
-            heard: when(a, s.result.lastHeardAt),
-            youAnswered: !!s.result.lastEmailedAt && s.result.lastEmailedAt > s.result.lastHeardAt!,
-            firstReply: when(a, s.result.repliedAt),
-            excerpt: text ? text.slice(0, 400) : undefined,
-          };
-        });
-      return { days, count: rows.length, replies: rows };
-    },
-  },
-  {
-    name: "thank_yous",
-    title: "Thank-yous after calls",
-    description: "For each call or coffee chat in the last 14 days: whether you've emailed them since (any email counts, as the thank-you), and when.",
-    readOnly: true,
-    schema: obj(),
-    run: async (a) => {
-      const states = await trackStates(a.id);
-      const rows = (a.people ?? [])
-        .filter((p) => p.loggedAt && Date.now() - Date.parse(p.loggedAt) < 14 * DAY)
-        .map((p) => {
-          const last = [p.thankedAt, states[p.contactId]?.result.lastEmailedAt].filter((x): x is string => !!x).sort().pop();
-          return { name: p.name, bank: p.bank, chat: when(a, p.loggedAt), thanked: !!last && last > p.loggedAt!, lastEmailed: when(a, last) };
-        })
-        .sort((x, y) => Number(x.thanked) - Number(y.thanked));
-      return { owed: rows.filter((r) => !r.thanked).length, chats: rows };
-    },
-  },
-  {
-    name: "intros_found",
-    title: "Intros found in replies",
-    description:
-      "Bankers who added someone new to a reply (an intro / referral), from the hourly Gmail tracking, last 45 days: who, when, the person introduced, and whether you've emailed them. Confirm them on Coverage → Follow-ups → Referrals.",
-    readOnly: true,
-    schema: obj(),
-    run: async (a) => {
-      const states = await trackStates(a.id);
-      const rows = Object.entries(states).flatMap(([id, s]) =>
-        s.result.intros
-          .filter((i) => Date.now() - Date.parse(i.at) < 45 * DAY)
-          .map((i) => ({ from: nameOf(a, id), at: when(a, i.at), introduced: i.people.map((p) => `${p.name || p.email} <${p.email}>`), youWroteThem: when(a, i.youWroteAt) ?? "not yet" })),
-      );
-      return { count: rows.length, intros: rows };
-    },
-  },
-  {
-    name: "scheduled_sends",
-    title: "Scheduled sends",
-    description: "Emails Coverage will send automatically (first emails and follow-ups): who, which email, and when (the user's time zone). Includes recent failures.",
-    readOnly: true,
-    schema: obj(),
-    run: async (a) => {
-      const sends = Object.values(await getSends(a.id)).sort((x, y) => x.sendAt.localeCompare(y.sendAt));
-      return {
-        queued: sends.filter((s) => s.status === "queued").map((s) => ({ draftId: s.draftId, name: s.name, email: s.step ? `Follow-up #${s.step}` : "First email", sendAt: when(a, s.sendAt) })),
-        problems: sends.filter((s) => s.status === "failed" || s.status === "missing").map((s) => ({ name: s.name, error: s.error })),
-      };
-    },
-  },
-  {
-    name: "find_person",
-    title: "Find a banker",
-    description: "Look up someone the user emailed or talked to by name (or part of it, or with their bank), to get their email before sending a calendar invite.",
-    readOnly: true,
-    schema: obj({ name: { type: "string", description: "Full or partial name, optionally with the bank (\"Rohan BMO\")." } }, ["name"]),
-    run: async (a, args) => {
-      const q = String(args.name ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const hits = (a.people ?? []).filter((p) => q.every((w) => p.name.toLowerCase().split(/\s+/).some((x) => x.startsWith(w)) || (p.bank ?? "").toLowerCase().includes(w)));
-      return { matches: hits.slice(0, 8).map((p) => ({ name: p.name, bank: p.bank, email: p.email ?? null, talkedBefore: !!p.engaged })) };
-    },
-  },
-  {
-    name: "send_calendar_invite",
-    title: "Send a calendar invite",
-    description:
-      "Put a coffee chat on the user's Google Calendar with a banker as the guest; by default Google emails them the invite. The person must be someone Coverage knows (use find_person). Times without an offset are in the user's time zone. Only call this after the user confirmed who, the day and the time.",
-    readOnly: false,
-    destructive: false,
-    schema: obj(
-      {
-        person: { type: "string", description: "Their email (best) or name." },
-        start: { type: "string", description: "Start time, e.g. 2026-11-25T15:00 (user's zone) or a full ISO time with an offset." },
-        minutes: { type: "number", description: "Length in minutes (default 30)." },
-        title: { type: "string", description: "Event title (default \"<First name> Coffee Chat\")." },
-        description: { type: "string", description: "Event description, e.g. who calls whom and the phone numbers." },
-        notify: { type: "boolean", description: "Email them the invite now (default true). False = only on the user's calendar." },
+    account: { gmail: a?.google?.email ?? null, replyTracking: !!a?.google?.read, calendar: !!a?.google?.calendar },
+    google: {
+      invite: async (e) => {
+        // The app reviewers' sample account has no calendar: answer as usual, with nothing created or emailed.
+        if (sample) return { link: undefined };
+        return { link: (await createInvite(need(), e)).htmlLink };
       },
-      ["person", "start"],
-    ),
-    run: async (a, args) => {
-      const found = findPerson(a.people ?? [], String(args.person ?? ""));
-      if ("error" in found) throw new Error(found.error);
-      const start = startFrom(String(args.start ?? ""), a.tz);
-      if (!start) throw new Error("start must look like 2026-11-25T15:00.");
-      if (start.getTime() < Date.now()) throw new Error("That time has already passed.");
-      const minutes = Math.min(180, Math.max(10, Number(args.minutes) || 30));
-      const notify = args.notify !== false;
-      const ev = await createInvite(a, {
-        email: found.person.email!,
-        title: typeof args.title === "string" && args.title.trim() ? args.title : inviteTitle(found.person.name),
-        description: typeof args.description === "string" ? args.description : undefined,
-        start,
-        minutes,
-        notify,
-      });
-      return { sent: notify, name: found.person.name, email: found.person.email, when: whenLabel(start, a.tz), minutes, link: ev.htmlLink };
+      cancel: async (draftId) => {
+        if (sample) return;
+        const acct = need();
+        const s = (await getSends(acct.id))[draftId];
+        if (!s || s.status !== "queued") throw new Error("Nothing queued with that draftId (it may have gone out already).");
+        // "failed" so the dashboard clears it on its next sync and doesn't queue it again (api/server/sync skips non-queued).
+        await putSend(acct.id, { ...s, status: "failed", doneAt: new Date().toISOString(), error: "Cancelled from a connected AI app" });
+      },
+      handoff: async () => {
+        const items = (a?.handoff ?? []).filter((i) => Date.parse(i.at) > Date.now()).sort((x, y) => x.at.localeCompare(y.at));
+        const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: ctx.tz, ...o }).format(new Date(iso));
+        return {
+          count: items.length,
+          timeZone: ctx.tz,
+          items: items.map((i) => ({
+            name: i.name,
+            to: i.to,
+            email: i.step === 0 ? "First email" : i.step === -1 ? "Check-in" : `Follow-up #${i.step}`,
+            subject: i.subject || undefined,
+            sendAt: fmt(i.at, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+            gmailDate: fmt(i.at, { month: "short", day: "numeric", year: "numeric" }),
+            gmailTime: fmt(i.at, { hour: "numeric", minute: "2-digit" }),
+            draftUrl: gmailDraftUrl(i.messageId),
+          })),
+        };
+      },
+      checkScheduled: async () => {
+        const off = { checked: false, why: "Coverage can't read this Gmail account. Reconnect Google in Coverage → Settings → Account and allow reading." };
+        if (!a) return off;
+        const r = await readScheduled(a);
+        if (!r.read) return off;
+        const at = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: ctx.tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+        const items = (a.handoff ?? []).filter((i) => Date.parse(i.at) > Date.now());
+        const found = items.filter((i) => inGmail({ email: i.to, aliases: [] }, i.at, r.items));
+        return {
+          checked: true,
+          found: found.map((i) => ({ name: i.name, sendAt: at(i.at) })),
+          missing: items.filter((i) => !found.includes(i)).map((i) => ({ name: i.name, sendAt: at(i.at), draftUrl: gmailDraftUrl(i.messageId) })),
+        };
+      },
     },
-  },
-  {
-    name: "emails_to_schedule",
-    title: "Emails to schedule in Gmail",
-    description:
-      "The user's Gmail drafts waiting to be put in Gmail's own Schedule send (Coverage → Cold outreach → Scheduled → To schedule in Gmail). For each: who, the address, the draft's link, and the exact date and time to schedule it for, in the user's time zone as Gmail's \"Pick date & time\" box wants it. Use with Claude in Chrome: open each draftUrl in Gmail, check the To address, then More send options (the arrow next to Send) → Schedule send → Pick date & time → type gmailDate and gmailTime → Schedule send. NEVER press Send. Afterwards call confirm_scheduled.",
-    readOnly: true,
-    schema: obj(),
-    run: async (a) => {
-      const items = (a.handoff ?? []).filter((i) => Date.parse(i.at) > Date.now()).sort((x, y) => x.at.localeCompare(y.at));
-      const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: a.tz, ...o }).format(new Date(iso));
-      return {
-        count: items.length,
-        timeZone: a.tz,
-        listUpdated: when(a, a.handoffAt),
-        note: items.length ? "Gmail's date/time box uses the browser's time zone; these are in the user's time zone (the same unless they're travelling)." : "Nothing waiting. The list fills when the user drafts follow-ups in Coverage with Gmail scheduling.",
-        items: items.map((i) => ({
-          name: i.name,
-          to: i.to,
-          email: i.step === 0 ? "First email" : i.step === -1 ? "Check-in" : `Follow-up #${i.step}`,
-          subject: i.subject || undefined,
-          sendAt: when(a, i.at),
-          gmailDate: fmt(i.at, { month: "short", day: "numeric", year: "numeric" }),
-          gmailTime: fmt(i.at, { hour: "numeric", minute: "2-digit" }),
-          draftUrl: gmailDraftUrl(i.messageId),
-        })),
-        allScheduledUrl: gmailSearchUrl("in:scheduled"),
-      };
-    },
-  },
-  {
-    name: "confirm_scheduled",
-    title: "Check what's in Gmail's Scheduled folder",
-    description: "After scheduling emails in Gmail, check each one on the emails_to_schedule list is really in Gmail's Scheduled folder at its time (within 2 minutes). Read-only; Coverage marks them on its next sync.",
-    readOnly: true,
-    schema: obj(),
-    run: async (a) => {
-      const r = await readScheduled(a);
-      if (!r.read) return { checked: false, why: "Coverage can't read Gmail for this account (reconnect Google in Coverage → Settings → Account with read access)." };
-      const items = (a.handoff ?? []).filter((i) => Date.parse(i.at) > Date.now());
-      const found = items.filter((i) => inGmail({ email: i.to, aliases: [] }, i.at, r.items));
-      const missing = items.filter((i) => !found.includes(i));
-      return {
-        checked: true,
-        found: found.map((i) => ({ name: i.name, sendAt: when(a, i.at) })),
-        missing: missing.map((i) => ({ name: i.name, sendAt: when(a, i.at), draftUrl: gmailDraftUrl(i.messageId) })),
-        totalInGmailScheduled: r.items.length,
-      };
-    },
-  },
-  {
-    name: "cancel_send",
-    title: "Cancel a scheduled send",
-    description: "Stop one queued automatic send (by draftId from scheduled_sends). The Gmail draft stays; the dashboard shows it as cancelled. Only do this when the user asks.",
-    readOnly: false,
-    destructive: true,
-    schema: obj({ draftId: { type: "string" } }, ["draftId"]),
-    run: async (a, args) => {
-      const sends = await getSends(a.id);
-      const s = sends[String(args.draftId)];
-      if (!s || s.status !== "queued") throw new Error("No queued send with that draftId (it may have gone out already).");
-      // "failed" so the dashboard clears it on its next sync and doesn't queue it again (api/server/sync skips non-queued).
-      await putSend(a.id, { ...s, status: "failed", doneAt: new Date().toISOString(), error: "Cancelled from Claude" });
-      return { cancelled: true, name: s.name, was: when(a, s.sendAt) };
-    },
-  },
-];
+  };
+  return ctx;
+}
 
-const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
-
-async function handle(a: Account, m: { id?: unknown; method?: string; params?: Json }) {
+async function handle(caller: Caller, m: Rpc): Promise<Json> {
   const p = m.params ?? {};
   switch (m.method) {
     case "initialize": {
       const asked = String(p.protocolVersion ?? "");
+      const base = new URL(SITE.url).origin;
       return {
-        protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
-        capabilities: { tools: {} },
-        serverInfo: { name: "coverage", title: "Coverage", version: "0.1.0" },
-        instructions:
-          "Coverage tracks a student's investment-banking networking. These tools read what Coverage's server keeps: tonight's to-dos, replies, thank-yous, intros, scheduled sends, and the people the user emailed or talked to (names + emails). send_calendar_invite puts a chat on their Google Calendar: confirm who and when with the user first. Only cancel a send when the user asks.",
+        protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "coverage", title: "Coverage", version: "1.0.0", websiteUrl: `${base}/connectors`, icons: [{ src: `${base}/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] }] },
+        instructions: INSTRUCTIONS,
       };
     }
     case "ping":
       return {};
     case "tools/list":
-      return {
-        tools: TOOLS.map((t) => ({
-          name: t.name,
-          title: t.title,
-          description: t.description,
-          inputSchema: t.schema,
-          annotations: { title: t.title, readOnlyHint: t.readOnly, destructiveHint: !!t.destructive, idempotentHint: t.readOnly, openWorldHint: false },
-        })),
-      };
+      return { tools: listTools(caller.scope) };
     case "tools/call": {
-      const tool = TOOLS.find((t) => t.name === p.name);
-      if (!tool) throw Object.assign(new Error(`Unknown tool ${String(p.name)}`), { code: -32602 });
+      const name = String(p.name ?? "");
       try {
-        const out = await tool.run(a, (p.arguments as Json) ?? {});
-        return { content: [{ type: "text", text: JSON.stringify(out, null, 1) }] };
+        return await callTool(contextFor(caller), name, (p.arguments as Json) ?? {});
       } catch (e) {
-        return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        if ((e as RpcError).code) throw e;
+        // Only messages written for the user go back; anything unexpected is logged by name, never with their data.
+        const known = e instanceof Error && e.constructor !== TypeError && e.constructor !== SyntaxError && e.constructor !== RangeError;
+        if (!known) console.error(`[mcp] ${name}: ${(e as Error)?.name ?? "error"}`);
+        return { content: [{ type: "text", text: known ? (e as Error).message : "Coverage couldn't do that just now. Try again." }], isError: true };
       }
     }
     default:
@@ -308,33 +140,41 @@ async function handle(a: Account, m: { id?: unknown; method?: string; params?: J
   }
 }
 
+const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+const headers = { ...OAUTH_CORS, "Cache-Control": "no-store" };
+
 export async function POST(req: Request) {
-  const a = await accountFromBearer(req).catch(() => null);
-  if (!a)
-    return Response.json(rpcError(null, -32001, "Sign in to Coverage first."), {
-      status: 401,
-      headers: { "WWW-Authenticate": `Bearer resource_metadata="${appUrl(req)}/.well-known/oauth-protected-resource"` },
-    });
+  const caller = await callerFromBearer(req).catch(() => undefined);
+  // Storage down isn't "signed out": a 401 there would make the app throw its connection away.
+  if (caller === undefined) return Response.json(rpcError(null, -32603, "Coverage is briefly unavailable. Try again."), { status: 503, headers: { ...headers, "Retry-After": "30" } });
+  if (!caller) return Response.json(rpcError(null, -32001, "Sign in to Coverage first."), { status: 401, headers: { ...headers, "WWW-Authenticate": challenge(req, !!req.headers.get("authorization")) } });
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return Response.json(rpcError(null, -32700, "Parse error"), { status: 400 });
+    return Response.json(rpcError(null, -32700, "Parse error"), { status: 400, headers });
   }
-  const list = (Array.isArray(body) ? body : [body]) as { id?: unknown; method?: string; params?: Json }[];
+  const list = (Array.isArray(body) ? body.slice(0, 20) : [body]) as Rpc[];
   const out = [];
   for (const m of list) {
+    if (!m || typeof m !== "object" || typeof m.method !== "string") {
+      out.push(rpcError(null, -32600, "Invalid request"));
+      continue;
+    }
     if (m.id === undefined) continue; // notifications
     try {
-      out.push({ jsonrpc: "2.0", id: m.id, result: await handle(a, m) });
+      out.push({ jsonrpc: "2.0", id: m.id, result: await handle(caller, m) });
     } catch (e) {
-      out.push(rpcError(m.id, (e as { code?: number }).code ?? -32603, (e as Error).message));
+      const code = (e as RpcError).code;
+      out.push(rpcError(m.id, typeof code === "number" ? code : -32603, typeof code === "number" ? (e as Error).message : "Internal error"));
     }
   }
-  if (!out.length) return new Response(null, { status: 202 });
-  return Response.json(Array.isArray(body) ? out : out[0]);
+  if (!out.length) return new Response(null, { status: 202, headers });
+  return Response.json(Array.isArray(body) ? out : out[0], { headers });
 }
 
+/** Streamable HTTP without a server-to-client stream: 405 tells the app so (it carries on with POST). */
 export function GET() {
-  return new Response("This MCP endpoint takes POST (Streamable HTTP, no server-sent stream).", { status: 405, headers: { Allow: "POST" } });
+  return new Response("This address is for AI apps (MCP over POST). To connect one: /connectors", { status: 405, headers: { ...OAUTH_CORS, Allow: "POST, OPTIONS" } });
 }
+export const OPTIONS = preflight;
