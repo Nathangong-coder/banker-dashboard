@@ -5,6 +5,7 @@ import { Clock } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { DEFAULT_SEND_WINDOW, nextSendSlot, windowLabel, windowOf, type SendWindow } from "@/lib/sendWindow";
 import { rescheduleQueued } from "@/lib/serverSync";
+import Link from "./Link";
 import { Button, Card, CardHeader, Field, Select, toast } from "./ui";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -102,6 +103,12 @@ export function SendWindowEditor() {
             ))}
           </ul>
         </div>
+        <p className="text-[12.5px] text-muted md:col-span-4">
+          {settings.timing?.off ? "Follow-ups get a random time in this window. " : "Follow-ups get a suggested day and hour in this window, from what has worked so far. "}
+          <Link href="/reapproach?view=times" className="font-medium text-brass-ink hover:underline">
+            See the best times
+          </Link>
+        </p>
         <div className="flex flex-wrap items-center gap-2 md:col-span-4">
           {queued > 0 && (
             <Button

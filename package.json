@@ -38,6 +38,7 @@
     "check:accuracy": "tsx scripts/check-accuracy.mts",
     "check:followups": "tsx scripts/check-followups.mts",
     "check:followtiming": "tsx scripts/check-followtiming.mts",
+    "check:timing": "tsx scripts/check-timing.mts",
     "check:rolodex": "tsx scripts/check-rolodex.mts",
     "check:pageviews": "tsx scripts/check-pageviews.mts",
     "check:names": "tsx scripts/check-names.mts",

@@ -159,9 +159,14 @@ export function ruleAssign(c: Contact, templates: Template[]): Template | undefi
   return find(/^standard|default/i) ?? initial[0];
 }
 
+/** The "something new" follow-ups being tested (defaults.ts#FOLLOW_UP_NEW), by step. */
+export const NEW_WORDING_ID = "tpl_followup_new_";
+export const isNewWording = (t: Pick<Template, "id">) => t.id.startsWith(NEW_WORDING_ID);
+
 /** Which follow-up template to use for the next follow-up (#1, #2, …). */
 export function followUpTemplate(c: Contact, templates: Template[]): Template | undefined {
-  const fus = templates.filter((t) => t.kind === "follow_up").sort((a, b) => (a.step ?? 99) - (b.step ?? 99));
+  // The "something new" wordings being tested are picked by timingRun.ts#followUpFor, never as your usual follow-up.
+  const fus = templates.filter((t) => t.kind === "follow_up" && !isNewWording(t)).sort((a, b) => (a.step ?? 99) - (b.step ?? 99));
   return fus.find((t) => t.step === c.followUps + 1) ?? fus[Math.min(c.followUps, fus.length - 1)];
 }
 

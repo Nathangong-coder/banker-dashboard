@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutDashboard, LayoutGrid, GraduationCap, Mail, MailCheck, NotebookPen, Presentation, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
+import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, Coffee, FileText, Flame, FlaskConical, Home, LayoutDashboard, LayoutGrid, GraduationCap, Mail, MailCheck, NotebookPen, Presentation, RefreshCcwDot, Search, Send, Settings2, Sheet, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -99,6 +99,7 @@ export const STAGES: NavCategory[] = [
       { href: "/steps/followups", label: "Step overview", icon: LayoutDashboard, hint: "Every bank at this step: who needs you, who's in progress, who's past it" },
       { href: "/followups", label: "Follow-ups due", icon: Mail, hint: "Follow-ups to draft and schedule, and who's waiting on a reply" },
       { href: "/outgoing", label: "Scheduled emails", icon: Inbox, hint: "Every email on its way: drafts, scheduled in Gmail, sent" },
+      { href: "/reapproach", label: "Re-approach", icon: RefreshCcwDot, hint: "Banks that never answered: what to change, the best times, new wording" },
     ],
   },
   {

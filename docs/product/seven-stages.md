@@ -17,7 +17,7 @@ column per step), Overview, More. Today keeps a card for Overview plus one per s
 |---|---|---|---|---|
 | — | **Overview** (was "Application overview / Openings") | Where every firm and application stands; when each firm opens | Process tracker (`/process`: Board, or Steps by bank), Application status (`/applications?tab=status`), Analytics | firms in interviews · applied · networking · top firms opened |
 | 1 | **Cold outreach** | Find the contacts and draft first emails in your voice from your templates | Outreach home (`/outreach`), Find people (`/find`), First-email drafts (`/drafts`), Templates (`/templates`) | first emails ready · need an address · emailed this week |
-| 2 | **Follow-ups** (was Inbox warrior 2: proactivity) | The follow-ups per person, and smarter re-approach strategies when a firm isn't responding | Follow-ups due (`/followups`, incl. "Send them word for word"), Scheduled emails (`/outgoing`) | follow-ups due · scheduled · waiting on a reply |
+| 2 | **Follow-ups** (was Inbox warrior 2: proactivity) | The follow-ups per person, and smarter re-approach strategies when a firm isn't responding | Follow-ups due (`/followups`, incl. "Send them word for word"), Scheduled emails (`/outgoing`), Re-approach (`/reapproach`: silent banks, best times, wording) | follow-ups due · scheduled · waiting on a reply |
 | 3 | **Replies** (was Inbox warrior 1: responsiveness) | On top of every conversation (reply within 15 minutes), thank-yous, invites on the move, info sessions, notes after calls | What you owe (`/owed`), Replies & thank-yous (`/think`), Conversations (`/ongoing`), Info sessions (`/info-sessions`) | replies owed · thank-yous owed · check-ins due |
 | 4 | **Status updates** (was Smart coordinator) | Every update relayed automatically (scanning) and by hand (the failsafe): rejections, rounds, dates; re-prioritizes 1–3 | Corrections (`/corrections`), Rejections & rounds (`/applications?tab=status`) | chats to confirm · reminders due · referral steps |
 | 5 | **Applications** | Find roles and mass-apply (experimental) | Applications (`/applications`), Find jobs (`/applications?find=1`) | to apply to · due this week · submitted |
@@ -48,7 +48,7 @@ next step per person computed in one place (`src/lib/queues.ts`).
 3. **Inbox:** smart replies (not trusted yet); one-press invites on the move; info-session reminders with locations;
    prompts to log notes after sessions / calls / rounds so thank-yous and post-session emails can be drafted. Chunky:
    may split in two.
-4. **Follow-ups:** re-approach strategies when a firm isn't responding (campaigns, emailing 3–4 at a time) instead of
+4. **Follow-ups:** (re-approach page, suggested times and a wording test: done 2026-12-24) campaigns, emailing 3–4 at a time, instead of
    only "7+ days, email again"; one follow-up for small funds. Brainstorm with the owner.
 5. **Updates:** ask before changing a banker or an application ("We think this is a rejection from KKR. Right?");
    interview round dates typed in directly; first round+ / rejected firms drop out of 2–4 (partly done).

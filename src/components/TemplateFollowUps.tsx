@@ -11,7 +11,7 @@ import { todoItems } from "@/lib/todoList";
 import { splitQueues } from "@/lib/queues";
 import { bankKey, useStore } from "@/lib/store";
 import { nextAction, pendingFollowUpDraft } from "@/lib/followups";
-import { followUpTemplate } from "@/lib/template";
+import { followUpFor } from "@/lib/timingRun";
 import { templateCheck } from "@/lib/templateCheck";
 import { draftFollowUp } from "@/lib/followUpDraft";
 import { scheduleDrafts } from "@/lib/outreachRun";
@@ -56,6 +56,7 @@ type DueRow = ReturnType<typeof useDueFollowUps>[number];
 
 function FollowUps({ rows, templates }: { rows: DueRow[]; templates: ReturnType<typeof useStore.getState>["templates"] }) {
   const settings = useStore((s) => s.settings);
+  const tracking = useStore((s) => s.tracking);
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [shown, setShown] = useState(50);
@@ -86,7 +87,7 @@ function FollowUps({ rows, templates }: { rows: DueRow[]; templates: ReturnType<
     try {
       const s = await scheduleDrafts(toSchedule.map(({ c }) => c.id));
       if (s.overlap.length) toast.info(`Left out (already in Gmail's Scheduled folder): ${s.overlap.slice(0, 4).join(", ")}`);
-      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} follow-ups (6–8 days after your last email, random times in your send window).` : s.note ?? `${s.n} scheduling in Gmail… (see Scheduled).`);
+      toast.ok(s.mode === "coverage" ? `Scheduled ${s.n} follow-ups (at least 6 days after your last email, inside your send window).` : s.note ?? `${s.n} scheduling in Gmail… (see Scheduled).`);
     } catch (e) {
       toast.err((e as Error).message);
     } finally {
@@ -113,7 +114,7 @@ function FollowUps({ rows, templates }: { rows: DueRow[]; templates: ReturnType<
           {rows.slice(0, shown).map(({ c, a }) => {
             const fu = pendingFollowUpDraft(c);
             const mine = fu?.step === c.followUps + 1 ? fu : undefined;
-            const t = followUpTemplate(c, templates);
+            const t = followUpFor(c, { templates, settings, tracking }).template;
             const check = mine?.body && t ? templateCheck(t.body, mine.body, c, settings) : null;
             const late = a.lateDays ? `${a.lateDays} day${a.lateDays === 1 ? "" : "s"} late` : a.due ? `Due ${fmtDate(a.due.toISOString())}` : "Due now";
             return (

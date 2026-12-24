@@ -12,10 +12,9 @@
 
 ## Product vision: 7 steps (owner, 2026-12-17; summary in memory + CLAUDE.md)
 
-1. **Step 4, re-approach strategies (brainstorm together first).** Today Cold outreach only says "7+ days, email
-   again". Owner wants smart re-approach for a firm that isn't answering: campaigns (3–4 people at a time), new
-   angles, other teams, timing. Bank coverage should show the best team per bank, and at first all teams flagged as
-   needing outreach.
+1. **Re-approach:** "Plan 2 with timing" built 2026-12-24 (/reapproach, `check:timing`; CLAUDE.md). Left: look at it with the owner's real data; after ~30 sends per wording
+   pick one; then bank campaigns (3–4 new people at a time, Plan 3) and other users' opt-in timing data (counts only; privacy page first). Bank coverage should still show the
+   best team per bank, and at first all teams flagged as needing outreach.
 2. **Meeting detection:** done 2026-12-22 (`lib/meetingKind.ts`, `check:meetings`): 28 real chats of 1,214 events, none false, none lost. Left: look
    at the calendar page's "Not counted as chats" list on the owner's account and turn any wrong one into a test case.
 3. **Smart replies** (step 3): auto-draft replies to bankers. Not trusted yet; build with review, never auto-send.
