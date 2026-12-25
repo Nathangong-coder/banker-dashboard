@@ -5,7 +5,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useData } from "@/lib/data";
-import { compose, owedThanks, type Kind } from "@/lib/compose";
+import { compose, owedThanks, sessionName, type Kind } from "@/lib/compose";
+import { useEmailFlow } from "@/lib/emailFlow";
 import type { InfoSession } from "@/lib/types";
 import { Button, Card, Field, Note, Row, Screen, Section, initialsOf } from "@/components/ui";
 import { space, type, useColors } from "@/lib/theme";
@@ -25,7 +26,14 @@ interface Who {
   sessionId?: string;
 }
 
-export default function ThankYou() {
+export default function ThankYouRoute() {
+  // Separate view (lib/emailFlow.tsx): this screen is chats only; info sessions have their own (session-email.tsx).
+  const { flow } = useEmailFlow();
+  return <ThankYou only={flow === "separate" ? "chat" : undefined} />;
+}
+
+/** `only` locks the kind: "chat" (Separate view's Thank-you email) or "session" (its Info session email). */
+export function ThankYou({ only }: { only?: Kind }) {
   const c = useColors();
   const { mode } = useAuth();
   const { contacts, sessions, profile, templates } = useData();
@@ -45,7 +53,8 @@ export default function ThankYou() {
   }, [params.id, params.session, params.person, contacts, sessions]);
 
   const [who, setWho] = useState<Who | null>(initial);
-  const [kind, setKind] = useState<Kind>(initial?.sessionId ? "session" : "chat");
+  const [kind, setKindRaw] = useState<Kind>(only ?? (initial?.sessionId ? "session" : "chat"));
+  const setKind = (k: Kind) => setKindRaw(only ?? k);
   const [sessionId, setSessionId] = useState<string | undefined>(initial?.sessionId ?? sessions[0]?.id);
   const [note, setNote] = useState(() => (initial?.sessionId ? (sessions.find((s) => s.id === initial.sessionId)?.pending?.[Number(params.person ?? 0)]?.note ?? "") : ""));
   const [search, setSearch] = useState("");
@@ -59,8 +68,8 @@ export default function ThankYou() {
   const subject = edited?.subject ?? draft?.subject ?? "";
   const body = edited?.body ?? draft?.body ?? "";
 
-  const owed = owedThanks(contacts);
-  const metAtSessions = sessions.flatMap((s) => (s.pending ?? []).map((p, i) => ({ s, p, i }))).slice(0, 8);
+  const owed = only === "session" ? [] : owedThanks(contacts);
+  const metAtSessions = only === "chat" ? [] : sessions.flatMap((s) => (s.pending ?? []).map((p, i) => ({ s, p, i }))).slice(0, 8);
   const matches = search.trim() ? contacts.filter((x) => `${x.name} ${x.bank}`.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8) : [];
 
   const put = async () => {
@@ -125,7 +134,7 @@ export default function ThankYou() {
                   <Row
                     key={`${s.id}:${i}`}
                     title={p.name}
-                    sub={`Met at ${s.firm}'s info session`}
+                    sub={`Met at ${sessionName(s)}`}
                     initials={initialsOf(p.name)}
                     onPress={() => (setWho({ name: p.name, email: p.email ?? "", bank: p.firm || s.firm, sessionId: s.id }), setKind("session"), setSessionId(s.id), setNote(p.note ?? ""))}
                     last={j === a.length - 1}
@@ -159,21 +168,25 @@ export default function ThankYou() {
 
       {who ? (
         <>
-          <Section title="2 · After a…">
-            <View style={{ flexDirection: "row", gap: space.s }}>
-              <Choice icon="chatbubbles-outline" label="Coffee chat" on={kind === "chat"} onPress={() => (setKind("chat"), setEdited(null))} />
-              <Choice icon="people-outline" label="Info session" on={kind === "session"} onPress={() => (setKind("session"), setEdited(null))} />
-            </View>
+          {only === "chat" ? null : (
+          <Section title={only ? "2 · Which info session?" : "2 · After a…"}>
+            {only ? null : (
+              <View style={{ flexDirection: "row", gap: space.s }}>
+                <Choice icon="chatbubbles-outline" label="Coffee chat" on={kind === "chat"} onPress={() => (setKind("chat"), setEdited(null))} />
+                <Choice icon="people-outline" label="Info session" on={kind === "session"} onPress={() => (setKind("session"), setEdited(null))} />
+              </View>
+            )}
             {kind === "session" && sessions.length > 1 ? (
               <Card>
                 {sessions.slice(0, 4).map((s, i, a) => (
-                  <Row key={s.id} title={s.title} sub={new Date(s.start).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} icon={s.id === sessionId ? "radio-button-on" : "radio-button-off"} onPress={() => (setSessionId(s.id), setEdited(null))} right={<View />} last={i === a.length - 1} />
+                  <Row key={s.id} title={sessionName(s)} sub={new Date(s.start).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} icon={s.id === sessionId ? "radio-button-on" : "radio-button-off"} onPress={() => (setSessionId(s.id), setEdited(null))} right={<View />} last={i === a.length - 1} />
                 ))}
               </Card>
             ) : null}
           </Section>
+          )}
 
-          <Section title="3 · What stood out?">
+          <Section title={only === "chat" ? "2 · What stood out?" : "3 · What stood out?"}>
             <Field
               label={kind === "session" ? "I especially liked your perspective on…" : "I especially enjoyed hearing about…"}
               hint="Your words go in the email as you type them. Tap the microphone on your keyboard to dictate."
@@ -184,7 +197,7 @@ export default function ThankYou() {
             />
           </Section>
 
-          <Section title="4 · Check the email">
+          <Section title={only === "chat" ? "3 · Check the email" : "4 · Check the email"}>
             <Field label="Subject" value={subject} onChangeText={(s) => setEdited({ subject: s, body })} />
             <Field label="Email" value={body} onChangeText={(b) => setEdited({ subject, body: b })} multiline style={{ minHeight: 320, fontSize: 16, lineHeight: 23 }} />
             {draft?.resume ? <Note>Your resume from the website will be attached.</Note> : null}

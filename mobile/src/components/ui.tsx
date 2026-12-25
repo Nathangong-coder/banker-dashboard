@@ -200,3 +200,44 @@ const styles = StyleSheet.create({
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   input: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, fontSize: 17 },
 });
+
+/** A two-option picker (Together / Separate): big targets, the picked one in the accent. */
+export function Choices<T extends string>({ value, options, onChange }: { value: T; options: { id: T; label: string; hint?: string }[]; onChange: (v: T) => void }) {
+  const c = useColors();
+  return (
+    <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 10 }}>
+      {options.map((o) => {
+        const on = o.id === value;
+        return (
+          <Pressable
+            key={o.id}
+            onPress={() => onChange(o.id)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={o.label}
+            accessibilityHint={o.hint}
+            style={{ flex: 1, minHeight: 52, borderRadius: 14, borderWidth: on ? 2 : 1, borderColor: on ? c.accent : c.line, backgroundColor: on ? c.accentSoft : c.card, padding: 12, gap: 2, justifyContent: "center" }}
+          >
+            <Text style={{ fontSize: 16, fontWeight: "700", color: on ? c.accentInk : c.ink }}>{o.label}</Text>
+            {o.hint ? <Text style={[type.small, { color: c.muted }]}>{o.hint}</Text> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Smart reply, not built yet: shown so you know it's coming, never pressable. */
+export function ComingSoon({ icon, label, sub }: { icon: IconName; label: string; sub: string }) {
+  const c = useColors();
+  return (
+    <View accessibilityLabel={`${label}, coming soon`} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: 18, borderWidth: 1, borderStyle: "dashed", borderColor: c.line }}>
+      <Ionicons name={icon} size={26} color={c.muted} />
+      <View style={{ flex: 1 }}>
+        <Text style={[type.h2, { color: c.ink, fontSize: 17 }]}>{label}</Text>
+        <Text style={[type.small, { color: c.muted }]}>{sub}</Text>
+      </View>
+      <Text style={{ fontSize: 13, fontWeight: "600", color: c.muted, backgroundColor: c.bg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>Coming soon</Text>
+    </View>
+  );
+}

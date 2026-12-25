@@ -5,6 +5,7 @@ import { useColorScheme } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { DataProvider } from "@/lib/data";
+import { EmailFlowProvider } from "@/lib/emailFlow";
 import { useColors } from "@/lib/theme";
 
 SplashScreen.preventAutoHideAsync();
@@ -23,6 +24,8 @@ function Root() {
       <Stack.Protected guard={inside}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="thank-you" options={{ title: "Thank-you email", presentation: "modal" }} />
+        <Stack.Screen name="session-email" options={{ title: "Info session email", presentation: "modal" }} />
+        <Stack.Screen name="invite" options={{ title: "Calendar invite", presentation: "modal" }} />
         <Stack.Screen name="sessions" options={{ title: "Info sessions" }} />
         <Stack.Screen name="session/[id]" options={{ title: "Info session" }} />
         <Stack.Screen name="person/[id]" options={{ title: "" }} />
@@ -43,7 +46,9 @@ export default function RootLayout() {
       <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
         <AuthProvider>
           <DataProvider>
-            <Root />
+            <EmailFlowProvider>
+              <Root />
+            </EmailFlowProvider>
           </DataProvider>
         </AuthProvider>
       </ThemeProvider>

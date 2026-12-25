@@ -5,7 +5,7 @@
  */
 import { gzipSync } from "node:zlib";
 import { appRedirect, decodeResume, mime, validChallenge } from "../src/lib/server/mobile";
-import { compose, owedThanks, whenWord } from "../mobile/src/lib/compose";
+import { compose, inviteText, owedThanks, sessionName, whenWord } from "../mobile/src/lib/compose";
 import type { Contact, InfoSession } from "../mobile/src/lib/types";
 
 let failed = 0;
@@ -54,12 +54,19 @@ has("session: greeting", s.body, "Hi Jordan,");
 has("session: your note, lowercased, no period", s.body, "Moelis, I especially liked your perspective on how small deal teams give analysts more responsibility!");
 has("session: right article", s.body, "I'm an Economics student at State University");
 eq("session: resume", s.resume, true);
-eq("session: subject", s.subject, "Thank you – Moelis info session");
+eq("session: subject", s.subject, "Great Meeting You at Moelis Info Session!");
+eq("session: name cleaned to the bank", sessionName({ ...session, title: "Moelis 2028 SA Diversity Info Session (must go)" }), "Moelis Investment Banking Info Session");
+eq("session: a club keeps its title", sessionName({ ...session, title: "Women in Finance Club Info Session", firm: "Women in Finance Club" }), "Women in Finance Club Info Session");
+eq("session: an old saved subject moves to the new one", compose({ kind: "session", name: "Jordan Lee", email: "j@m.com", bank: "Moelis", note: "", profile, templates: [{ id: "tpl_infosession", name: "x", subject: "Thank you – {{bank}} info session", body: "Hi {{first_name}}," }], session }).subject, "Great Meeting You at Moelis Info Session!");
+eq("session: a name keeps its capital", compose({ kind: "session", name: "Jordan Lee", email: "j@m.com", bank: "Moelis", note: "Evercore's tech group", profile, templates: [], session }).body.includes("perspective on Evercore's tech group"), true);
+const inv = inviteText({ myName: "Jane Doe", myPhone: "555-010-0199", theirName: "Rohan Desai", theirPhone: "415-555-0100", at: new Date(now) });
+eq("invite: title", inv.title, "Jane <> Rohan Coffee Chat");
+has("invite: description", inv.description, "Jane (555-010-0199) to call Rohan (415-555-0100) at ");
 has("signature after the sign-off", s.body, "Sincerely,\nJane\n\nJane Doe\nState University Class of 2029\n*Economics*\n555-010-0199 | [LinkedIn](https://linkedin.com/in/janedoe) | jane@state.edu");
 eq("no blank left", /\{\{|\[\[/.test(s.body), false);
 const noNote = compose({ kind: "session", name: "Jordan Lee", email: "j@m.com", bank: "Moelis", note: "", profile, templates: [], session });
 has("no note → no perspective clause", noNote.body, "experiences at Moelis! All of you");
-const chat = compose({ kind: "chat", name: "Maya Okafor", email: "maya@gs.com", bank: "Goldman Sachs", note: "Her move from consulting into tech M&A", profile, templates: [], chatAt: new Date(now - 3_600_000).toISOString() });
+const chat = compose({ kind: "chat", name: "Maya Okafor", email: "maya@gs.com", bank: "Goldman Sachs", note: "Her move from consulting into tech M&A", profile, templates: [], chatAt: new Date(Date.now() - 60_000).toISOString() });
 has("chat: when", chat.body, "speak with me today!");
 has("chat: your note", chat.body, "I especially enjoyed hearing about her move from consulting into tech M&A.");
 eq("chat: no resume", chat.resume, false);

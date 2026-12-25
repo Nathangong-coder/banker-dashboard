@@ -2787,3 +2787,11 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
     mode="any"`: who (owed thank-yous + met at a session) → "It's for…" (their sessions or a coffee chat; skipped when
     they weren't met at one) → note → email (the session template when a session is picked). **Separate** = the two
     tiles / pages above. The phone menu hides `/session-email` in Together.
+- **The Expo app follows the phone website (owner, 2026-12-25: "when i open the expo go session the appearance is not
+  updated"):** the website rounds above never touched `mobile/`. Now: Home = the same tiles (Thank-you email, [Info
+  session email in Separate], Calendar invite, Info session notes, Prep for a chat, Interview prep) + Smart reply
+  "Coming soon" + "Met at an info session, not emailed yet" + the Together / Separate picker (also on You;
+  `mobile/src/lib/emailFlow.tsx`, AsyncStorage `coverage.emailFlow`). `thank-you.tsx` takes `only` (Separate = chats
+  only), `session-email.tsx` = `only="session"`. `compose.ts` matches the website: cleaned session names, "Great Meeting
+  You at {{bank}} Info Session!" (V1 subject moves), `tpl_chat_thanks`, names keep capitals, `inviteText` (owner's
+  format). `invite.tsx` → `POST /api/mobile/invite` (`createInvite`, Connect Google's calendar.events; needs a deploy).
