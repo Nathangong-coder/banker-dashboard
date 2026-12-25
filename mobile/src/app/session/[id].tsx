@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useData } from "@/lib/data";
 import type { InfoSession, SessionPerson } from "@/lib/types";
-import { Button, Card, Field, Note, Row, Screen, Section, initialsOf } from "@/components/ui";
+import { Button, Card, Field, Note, Row, Screen, Section, initialsOf, Title } from "@/components/ui";
 import { space, type, useColors } from "@/lib/theme";
 
 /**
@@ -42,7 +42,7 @@ export default function SessionScreen() {
 
   return (
     <Screen edges={["bottom"]}>
-      <Stack.Screen options={{ title: s.firm }} />
+      <Title back sub="Who you met, what they said">{s.firm}</Title>
       <View style={{ gap: 4 }}>
         <Text accessibilityRole="header" style={[type.title, { color: c.ink, fontSize: 24 }]}>
           {s.title}

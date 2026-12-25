@@ -19,7 +19,11 @@ Sincerely,
 {{my_first_name}}`;
 
 /** src/lib/defaults.ts#INFO_SESSION_TEMPLATE, used until the website adds your own copy. */
-const SESSION_SUBJECT = "Thank you – {{bank}} info session";
+const SESSION_SUBJECT = "Great Meeting You at {{bank}} Info Session!";
+/** The first default subject: a saved copy still on it moves to the owner's (defaults.ts#INFO_SESSION_SUBJECT_V1). */
+const SESSION_SUBJECT_V1 = "Thank you – {{bank}} info session";
+/** A chat thank-you saved on the website under this id is used word for word. */
+const CHAT_THANKS_ID = "tpl_chat_thanks";
 const SESSION_BODY = `Hi {{first_name}},
 
 It was great meeting you at the {{session}} {{session_when}}. Thank you for sharing your experiences at {{bank}}[[AI: perspective]]! All of you had such thoughtful things to say about the firm and the culture, which made me even more excited about {{bank}}. My name is {{my_name}}, and I'm an {{my_major}} student at {{my_school}}.
@@ -45,8 +49,17 @@ export function whenWord(at?: string, now = Date.now()) {
 }
 
 const firstOf = (name: string) => name.trim().split(/\s+/)[0] ?? "";
-/** "Morgan Stanley Info Session" stays; a bare firm becomes "<Firm> info session". */
-const sessionName = (s?: InfoSession) => (!s ? "info session" : /info\s*session/i.test(s.title) ? s.title.replace(/\s*\(.*\)\s*$/, "") : `${s.firm} info session`);
+const CLUB = /\b(club|society|association|fellowship|chapter|council|organization|alliance)\b/i;
+/**
+ * The website's thankYou.ts#sessionNameOf: at a bank always "<Bank> Investment Banking Info Session" (no "2028 SA",
+ * "Diversity", "(must go)"); a club or society keeps its own title, cleaned.
+ */
+export function sessionName(s?: InfoSession) {
+  if (!s) return "info session";
+  const firm = (s.firm || "").trim();
+  if (CLUB.test(s.title) || CLUB.test(firm) || !firm) return s.title.replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+  return `${firm.replace(/\bJeffries\b/i, "Jefferies")} Investment Banking Info Session`;
+}
 
 export interface Draft {
   to: string;
@@ -83,9 +96,10 @@ function fill(text: string, values: Record<string, string>) {
 export function compose(o: { kind: Kind; name: string; email: string; bank: string; note: string; profile: Profile; templates: Template[]; session?: InfoSession; chatAt?: string }): Draft {
   const p = o.profile;
   const note = o.note.trim().replace(/[.!\s]+$/, "");
-  const saved = o.kind === "session" ? o.templates.find((t) => t.id === "tpl_infosession") : undefined;
-  let subject = o.kind === "session" ? (saved?.subject ?? SESSION_SUBJECT) : CHAT_SUBJECT;
-  let body = o.kind === "session" ? (saved?.body ?? SESSION_BODY) : CHAT_BODY;
+  const saved = o.templates.find((t) => t.id === (o.kind === "session" ? "tpl_infosession" : CHAT_THANKS_ID));
+  const savedSubject = saved?.subject === SESSION_SUBJECT_V1 ? undefined : saved?.subject;
+  let subject = savedSubject ?? (o.kind === "session" ? SESSION_SUBJECT : CHAT_SUBJECT);
+  let body = saved?.body ?? (o.kind === "session" ? SESSION_BODY : CHAT_BODY);
   // The template's one blank: your note, or nothing.
   body = body.replace(/\[\[AI:[\s\S]*?\]\]/g, o.kind === "session" && note ? `, I especially liked your perspective on ${lowerFirst(note)}` : "");
   const values: Record<string, string> = {
@@ -109,7 +123,12 @@ export function compose(o: { kind: Kind; name: string; email: string; bank: stri
   return { to: o.email.trim(), subject, body, resume: o.kind === "session" };
 }
 
-const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) && !/^(I|I'm|I've)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+/** Lowercase only a common first word ("The way…" → "the way…"), so names keep their capitals ("Evercore's…"). */
+const COMMON = new Set("the a an her his its our my how their your why what when where which that this these those working being getting building moving staying".split(" "));
+const lowerFirst = (s: string) => {
+  const w = s.split(/\s+/)[0] ?? "";
+  return COMMON.has(w.toLowerCase()) && /^[A-Z][a-z]*$/.test(w) ? s[0].toLowerCase() + s.slice(1) : s;
+};
 
 /** People you owe a thank-you: a call in the last 14 days with no email from you since (thinkAbout.ts#todoFor, simplified). */
 export function owedThanks(contacts: Contact[], now = Date.now()) {
@@ -126,4 +145,26 @@ export function owedThanks(contacts: Contact[], now = Date.now()) {
 /** Calls coming up in the next 7 days, soonest first. */
 export function upcomingChats(contacts: Contact[], now = Date.now()) {
   return contacts.filter((c) => c.call?.at && Date.parse(c.call.at) >= now - 3_600_000 && Date.parse(c.call.at) - now < 7 * DAY).sort((a, b) => Date.parse(a.call!.at) - Date.parse(b.call!.at));
+}
+
+/** People met at an info session in the last 14 days with nothing emailed yet: the session's people not yet in the tracker. */
+export function sessionFollowUps(sessions: InfoSession[], contacts: Contact[], now = Date.now()) {
+  const emailed = new Set(contacts.filter((c) => c.sentAt || c.lastEmailedAt).map((c) => c.name.trim().toLowerCase()));
+  return sessions
+    .filter((s) => Date.parse(s.start) <= now && now - Date.parse(s.start) < 14 * DAY)
+    .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))
+    .flatMap((s) => (s.pending ?? []).map((p, i) => ({ s, p, i })))
+    .filter(({ p }) => p.name && !emailed.has(p.name.trim().toLowerCase()));
+}
+
+/** "Nathan <> Rohan Coffee Chat" / "Nathan (425-…) to call Rohan (415-…) at 2:30 PM PT": the owner's invite format. */
+export function inviteText(o: { myName?: string; myPhone?: string; theirName: string; theirPhone?: string; at: Date }) {
+  const me = firstOf(o.myName ?? "");
+  const them = firstOf(o.theirName);
+  const time = o.at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" }).replace(/\b([ECMP])[DS]T\b/, "$1T");
+  const who = (n: string, ph?: string) => (ph?.trim() ? `${n} (${ph.trim()})` : n);
+  return {
+    title: `${me ? `${me} <> ` : ""}${them} Coffee Chat`,
+    description: `${who(me || "I", o.myPhone)} to call ${who(them, o.theirPhone)} at ${time}`,
+  };
 }

@@ -21,6 +21,8 @@ interface Data {
   profile: Profile;
   templates: Template[];
   generalQuestions: string[];
+  /** The Process tracker's steps you set on the website (`coverage.processAt`, bank key → step id). */
+  processAt: Record<string, string>;
   refresh: () => Promise<void>;
   saveSession: (s: InfoSession) => Promise<void>;
   saveContact: (c: Contact) => Promise<void>;
@@ -127,6 +129,7 @@ function DataFor({ children, mode, user }: { children: ReactNode; mode: ReturnTy
       sessions,
       profile: (isObj(settings.profile) ? settings.profile : {}) as Profile,
       templates: Array.isArray(docs["s:templates"]) ? (docs["s:templates"] as Template[]) : [],
+      processAt: Object.fromEntries(Object.entries(docs).filter(([k, v]) => k.startsWith("cm:processAt\u0000") && typeof v === "string").map(([k, v]) => [k.slice("cm:processAt\u0000".length), v as string])),
       generalQuestions: prep.generalQuestions?.length ? prep.generalQuestions : DEFAULT_QUESTIONS,
       refresh,
       saveSession: (s) => write(`is:${s.id}`, s),

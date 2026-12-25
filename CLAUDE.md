@@ -2787,3 +2787,21 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
     mode="any"`: who (owed thank-yous + met at a session) → "It's for…" (their sessions or a coffee chat; skipped when
     they weren't met at one) → note → email (the session template when a session is picked). **Separate** = the two
     tiles / pages above. The phone menu hides `/session-email` in Together.
+- **The Expo app follows the phone website (owner, 2026-12-25: "when i open the expo go session the appearance is not
+  updated"):** the website rounds above never touched `mobile/`. Now: Home = the same tiles (Thank-you email, [Info
+  session email in Separate], Calendar invite, Info session notes, Prep for a chat, Interview prep) + Smart reply
+  "Coming soon" + "Met at an info session, not emailed yet" + the Together / Separate picker (also on You;
+  `mobile/src/lib/emailFlow.tsx`, AsyncStorage `coverage.emailFlow`). `thank-you.tsx` takes `only` (Separate = chats
+  only), `session-email.tsx` = `only="session"`. `compose.ts` matches the website: cleaned session names, "Great Meeting
+  You at {{bank}} Info Session!" (V1 subject moves), `tpl_chat_thanks`, names keep capitals, `inviteText` (owner's
+  format). `invite.tsx` → `POST /api/mobile/invite` (`createInvite`, Connect Google's calendar.events; needs a deploy).
+- **Same day, the app = the phone website (owner: "the app should look extremely similar to the mobile website …
+  slightly complex but still very reasonable to navigate"):** no bottom tabs; every page draws the website's header
+  (`mobile/src/components/AppHeader.tsx`: ☰, logo, search → /people, light / dark, you → /settings; the demo bar) and
+  the ☰ menu = `mobile/src/lib/nav.ts#STEPS` (navData's phone pages; Rejections & rounds opens the website), with counts.
+  Pages: Home (PhoneHome's tiles + lists), /pipeline, /outreach, /followups (Talking / Waiting on replies / Gone quiet by
+  bank · office · team), /owed, /sessions, /process (steps top to bottom; `processAt` read from the synced
+  `cm:processAt` docs, moving stays on the website), /prep, /practice, /calendar, /people, /settings. Rules in
+  `mobile/src/lib/work.ts` (simplified copies of followups / coldSections / outreachBoard). Thank-you = the website's
+  QuickEmail steps with the step bar. Sizes / corners follow the website (`theme.ts#type`, `radius`); light / dark =
+  `theme.ts#useScheme` (Appearance.setColorScheme only on phones). Checked in the Expo web export at 390 px.

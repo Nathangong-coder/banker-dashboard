@@ -1,80 +1,110 @@
 import { useMemo, useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useData } from "@/lib/data";
-import { compose, owedThanks, type Kind } from "@/lib/compose";
+import { compose, owedThanks, sessionFollowUps, sessionName, type Kind } from "@/lib/compose";
+import { useEmailFlow } from "@/lib/emailFlow";
 import type { InfoSession } from "@/lib/types";
-import { Button, Card, Field, Note, Row, Screen, Section, initialsOf } from "@/components/ui";
-import { space, type, useColors } from "@/lib/theme";
+import { Button, Card, Field, Note, Row, Screen, Section, Steps, Title } from "@/components/ui";
+import { useColors } from "@/lib/theme";
 
 /**
- * A thank-you in four short steps on one screen: who it's for → after a chat or an info session → what stood out
- * (your words, dictate it) → check the email → "Put in Gmail drafts". Nothing is sent from here: it lands in your
- * Gmail drafts (resume attached for info sessions), to send or schedule from Gmail.
- *
- * Opened from Home (`?id=<contact>`), a person's page, or an info session (`?session=<id>&person=<index>`).
+ * The website's QuickEmail on the phone, one decision per screen with the step bar:
+ * - Together (default): who → it's for (their info session or a coffee chat; skipped when you didn't meet them at one)
+ *   → what stood out → the email.
+ * - Separate: this screen is chats only (who → note → email); session-email.tsx is which session → who → note → email.
+ * The email lands in your Gmail drafts (resume attached for info sessions). Nothing is sent from here.
  */
 interface Who {
   name: string;
   email: string;
   bank: string;
   chatAt?: string;
-  sessionId?: string;
+  sessions: InfoSession[];
+}
+type Step = "session" | "who" | "what" | "note" | "email";
+
+export default function ThankYouRoute() {
+  const { flow } = useEmailFlow();
+  return <ThankYou key={flow} only={flow === "separate" ? "chat" : undefined} />;
 }
 
-export default function ThankYou() {
+/** `only` locks the kind: "chat" (Separate view's Thank-you email) or "session" (its Info session email). */
+export function ThankYou({ only }: { only?: Kind }) {
   const c = useColors();
   const { mode } = useAuth();
   const { contacts, sessions, profile, templates } = useData();
   const params = useLocalSearchParams<{ id?: string; session?: string; person?: string }>();
+  const [now] = useState(() => Date.now());
+  const metSessions = (name: string) => sessions.filter((s) => (s.pending ?? []).some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())).sort((a, b) => b.start.localeCompare(a.start));
 
-  const initial = useMemo<Who | null>(() => {
-    if (params.id) {
-      const p = contacts.find((x) => x.id === params.id);
-      if (p) return { name: p.name, email: p.email ?? "", bank: p.bank, chatAt: p.call?.at };
-    }
+  const start = useMemo(() => {
     if (params.session) {
       const s = sessions.find((x) => x.id === params.session);
       const p = s?.pending?.[Number(params.person ?? 0)];
-      if (s && p) return { name: p.name, email: p.email ?? "", bank: p.firm || s.firm, sessionId: s.id };
+      if (s && p) return { who: { name: p.name, email: p.email ?? "", bank: p.firm || s.firm, sessions: [s] }, kind: "session" as Kind, session: s, note: p.note ?? "" };
+      if (s) return { who: null, kind: "session" as Kind, session: s, note: "" };
     }
-    return null;
-  }, [params.id, params.session, params.person, contacts, sessions]);
+    if (params.id) {
+      const p = contacts.find((x) => x.id === params.id);
+      if (p) return { who: { name: p.name, email: p.email ?? "", bank: p.bank, chatAt: p.call?.at, sessions: [] }, kind: "chat" as Kind, session: undefined, note: "" };
+    }
+    return { who: null, kind: (only ?? "chat") as Kind, session: undefined, note: "" };
+  }, [params.id, params.session, params.person, contacts, sessions, only]);
 
-  const [who, setWho] = useState<Who | null>(initial);
-  const [kind, setKind] = useState<Kind>(initial?.sessionId ? "session" : "chat");
-  const [sessionId, setSessionId] = useState<string | undefined>(initial?.sessionId ?? sessions[0]?.id);
-  const [note, setNote] = useState(() => (initial?.sessionId ? (sessions.find((s) => s.id === initial.sessionId)?.pending?.[Number(params.person ?? 0)]?.note ?? "") : ""));
+  const order: Step[] = only === "session" ? ["session", "who", "note", "email"] : only === "chat" ? ["who", "note", "email"] : ["who", "what", "note", "email"];
+  const [step, setStep] = useState<Step>(() => (start.who ? "note" : only === "session" && !start.session ? "session" : "who"));
+  const [who, setWho] = useState<Who | null>(start.who);
+  const [kind, setKind] = useState<Kind>(only ?? start.kind);
+  const [session, setSession] = useState<InfoSession | undefined>(start.session);
+  const [note, setNote] = useState(start.note);
+  const [draft, setDraft] = useState({ to: "", subject: "", body: "", resume: false });
   const [search, setSearch] = useState("");
-  const [edited, setEdited] = useState<{ subject: string; body: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ url: string; resume: boolean } | null>(null);
+  const first = (who?.name ?? "").split(" ")[0];
 
-  const session: InfoSession | undefined = sessions.find((s) => s.id === sessionId);
-  const draft = who ? compose({ kind, name: who.name, email: who.email, bank: who.bank, note, profile, templates, session, chatAt: who.chatAt }) : null;
-  const subject = edited?.subject ?? draft?.subject ?? "";
-  const body = edited?.body ?? draft?.body ?? "";
-
-  const owed = owedThanks(contacts);
-  const metAtSessions = sessions.flatMap((s) => (s.pending ?? []).map((p, i) => ({ s, p, i }))).slice(0, 8);
+  const owed = only === "session" ? [] : owedThanks(contacts, now);
+  const met = only === "chat" ? [] : sessionFollowUps(sessions, contacts, now);
   const matches = search.trim() ? contacts.filter((x) => `${x.name} ${x.bank}`.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8) : [];
 
+  const pickPerson = (w: Who, s?: InfoSession, n?: string) => {
+    setWho(w);
+    setError(null);
+    if (only === "session" || s) {
+      setKind("session");
+      setSession(s ?? session);
+      setNote(n ?? "");
+      return setStep("note");
+    }
+    if (!only && w.sessions.length) return setStep("what");
+    setKind("chat");
+    setNote("");
+    setStep("note");
+  };
+  const write = () => {
+    if (!who) return;
+    const d = compose({ kind, name: who.name, email: who.email, bank: kind === "session" && session ? session.firm || who.bank : who.bank, note, profile, templates, session, chatAt: who.chatAt });
+    setDraft(d);
+    setStep("email");
+  };
+  const back = () => {
+    const i = order.indexOf(step);
+    if (step === "note" && !only && kind === "chat" && !who?.sessions.length) return setStep("who");
+    if (i <= 0) return router.canGoBack() ? router.back() : router.replace("/");
+    setStep(order[i - 1]);
+  };
   const put = async () => {
-    if (!who || !draft) return;
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(who.email.trim())) return setError("Add their email address first.");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(draft.to.trim())) return setError(`Add ${first || "their"}'s email address first.`);
     setBusy(true);
     setError(null);
     try {
-      if (mode === "demo") {
-        setDone({ url: "https://mail.google.com/mail/#drafts", resume: draft.resume });
-        return;
-      }
-      const r = await api<{ url: string; resume: boolean }>("/api/mobile/draft", { body: { to: who.email.trim(), subject, body, resume: draft.resume } });
-      setDone(r);
+      if (mode === "demo") return setDone({ url: "https://mail.google.com/mail/#drafts", resume: draft.resume });
+      setDone(await api<{ url: string; resume: boolean }>("/api/mobile/draft", { body: { to: draft.to.trim(), subject: draft.subject, body: draft.body, resume: draft.resume } }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -84,133 +114,151 @@ export default function ThankYou() {
 
   if (done)
     return (
-      <Screen edges={["bottom"]}>
-        <View style={{ alignItems: "center", gap: space.m, marginTop: 48 }}>
-          <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name="checkmark" size={48} color={c.accent} />
+      <Screen>
+        <Title>In your Gmail drafts</Title>
+        <View style={{ alignItems: "center", gap: 10, paddingVertical: 16 }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="checkmark" size={34} color={c.accent} />
           </View>
-          <Text accessibilityRole="header" style={[type.title, { color: c.ink, textAlign: "center" }]}>
-            In your Gmail drafts
-          </Text>
-          <Text style={[type.body, { color: c.muted, textAlign: "center" }]}>
-            {`To ${who?.name}. ${done.resume ? "Your resume is attached. " : ""}Open Gmail to send it or schedule it for the morning.`}
-          </Text>
+          <Text style={{ fontSize: 15, color: c.muted, textAlign: "center" }}>{`To ${who?.name}. ${done.resume ? "Your resume is attached. " : ""}Open Gmail to send it or schedule it.`}</Text>
         </View>
         {mode === "demo" ? <Note>Sample data: nothing was put in Gmail.</Note> : null}
-        <Button label="Open Gmail" icon="open-outline" onPress={() => Linking.openURL(done.url)} />
-        <Button label="Write another" kind="secondary" onPress={() => (setDone(null), setWho(null), setNote(""), setEdited(null))} />
-        <Button label="Done" kind="ghost" onPress={() => router.back()} />
+        <Button label="Open Gmail drafts" icon="open-outline" onPress={() => Linking.openURL(done.url)} />
+        <Button label="Write another" kind="secondary" onPress={() => (setDone(null), setWho(null), setNote(""), setStep(order[0]))} />
       </Screen>
     );
 
+  const title =
+    step === "session"
+      ? "Info session email"
+      : step === "who"
+        ? kind === "session" && only
+          ? "Who did you meet?"
+          : "Write a thank-you"
+        : kind === "session"
+          ? `Email ${first}`
+          : `Thank ${first}`;
+
   return (
-    <Screen edges={["bottom"]}>
-      <Section title="1 · Who is it for?">
-        {who ? (
+    <Screen>
+      <View style={{ gap: 12 }}>
+        <TitleBack title={title} sub={session && kind === "session" && step !== "session" && step !== "what" ? sessionName(session) : undefined} onBack={back} />
+        <Steps count={order.length} at={order.indexOf(step)} />
+      </View>
+
+      {step === "session" ? (
+        <Section title="Which info session?">
           <Card>
-            <Row title={who.name} sub={who.bank} initials={initialsOf(who.name)} right={<Text style={{ color: c.accentInk, fontWeight: "700", fontSize: 16 }}>Change</Text>} onPress={() => (setWho(null), setEdited(null))} />
+            {sessions
+              .filter((s) => now - Date.parse(s.start) < 30 * 86_400_000 && Date.parse(s.start) <= now)
+              .map((s, i, a) => (
+                <Row key={s.id} icon="easel-outline" title={sessionName(s)} sub={`${new Date(s.start).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} · ${s.pending?.length ?? 0} met`} onPress={() => (setSession(s), setStep("who"))} last={i === a.length - 1} />
+              ))}
           </Card>
-        ) : (
-          <View style={{ gap: space.s }}>
-            {owed.length ? (
+        </Section>
+      ) : null}
+
+      {step === "who" ? (
+        <View style={{ gap: 20 }}>
+          <Field label="Search a name or bank" placeholder="Search a name or bank" value={search} onChangeText={setSearch} autoCorrect={false} />
+          {matches.length ? (
+            <Card>
+              {matches.map((p, i, a) => (
+                <Row key={p.id} title={p.name} sub={p.bank} onPress={() => pickPerson({ name: p.name, email: p.email ?? "", bank: p.bank, chatAt: p.call?.at, sessions: metSessions(p.name) })} last={i === a.length - 1} />
+              ))}
+            </Card>
+          ) : null}
+          {only === "session" && session ? (
+            <Section title={`Who you met at ${sessionName(session)}`}>
               <Card>
-                {owed.slice(0, 4).map((p, i, a) => (
-                  <Row key={p.id} title={p.name} sub={`${p.bank} · you talked recently`} initials={initialsOf(p.name)} onPress={() => (setWho({ name: p.name, email: p.email ?? "", bank: p.bank, chatAt: p.call?.at }), setKind("chat"))} last={i === a.length - 1} />
+                {(session.pending ?? []).map((p, i, a) => (
+                  <Row key={i} title={p.name} sub={[p.title, p.firm].filter(Boolean).join(" · ")} onPress={() => pickPerson({ name: p.name, email: p.email ?? "", bank: p.firm || session.firm, sessions: [session] }, session, p.note)} last={i === a.length - 1} />
                 ))}
               </Card>
-            ) : null}
-            {metAtSessions.length ? (
-              <Card>
-                {metAtSessions.slice(0, 4).map(({ s, p, i }, j, a) => (
-                  <Row
-                    key={`${s.id}:${i}`}
-                    title={p.name}
-                    sub={`Met at ${s.firm}'s info session`}
-                    initials={initialsOf(p.name)}
-                    onPress={() => (setWho({ name: p.name, email: p.email ?? "", bank: p.firm || s.firm, sessionId: s.id }), setKind("session"), setSessionId(s.id), setNote(p.note ?? ""))}
-                    last={j === a.length - 1}
-                  />
-                ))}
-              </Card>
-            ) : null}
-            <Field label="Search everyone" placeholder="Name or firm" value={search} onChangeText={setSearch} autoCorrect={false} />
-            {matches.length ? (
-              <Card>
-                {matches.map((p, i, a) => (
-                  <Row key={p.id} title={p.name} sub={p.bank} initials={initialsOf(p.name)} onPress={() => (setWho({ name: p.name, email: p.email ?? "", bank: p.bank, chatAt: p.call?.at }), setSearch(""))} last={i === a.length - 1} />
-                ))}
-              </Card>
-            ) : null}
-            <Button label="Someone new" kind="secondary" icon="person-add-outline" onPress={() => setWho({ name: "", email: "", bank: "" })} />
-          </View>
-        )}
-        {who && (!who.email || !contacts.some((x) => x.name === who.name)) ? (
-          <View style={{ gap: space.s }}>
-            {!contacts.some((x) => x.name === who.name) ? (
-              <>
-                <Field label="Their name" value={who.name} onChangeText={(name) => setWho({ ...who, name })} placeholder="First and last name" />
-                <Field label="Their firm" value={who.bank} onChangeText={(bank) => setWho({ ...who, bank })} placeholder="e.g. Evercore" />
-              </>
-            ) : null}
-            <Field label="Their email" value={who.email} onChangeText={(email) => setWho({ ...who, email })} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="name@firm.com" />
-          </View>
-        ) : null}
-      </Section>
+            </Section>
+          ) : (
+            <Section title={only ? "Owed a thank-you" : "Owed an email"}>
+              {owed.length || met.length ? (
+                <Card>
+                  {owed.map((p) => (
+                    <Row key={p.id} title={p.name} sub={`${p.bank} · Thank-you not sent yet`} onPress={() => pickPerson({ name: p.name, email: p.email ?? "", bank: p.bank, chatAt: p.call?.at, sessions: metSessions(p.name) })} />
+                  ))}
+                  {met.map(({ s, p, i }, j) => (
+                    <Row key={`${s.id}:${i}`} title={p.name} sub={`${p.firm || s.firm} · Met at ${sessionName(s)}`} onPress={() => pickPerson({ name: p.name, email: p.email ?? "", bank: p.firm || s.firm, sessions: [s] }, only ? s : undefined, p.note)} last={j === met.length - 1} />
+                  ))}
+                </Card>
+              ) : (
+                <Note>Nobody&apos;s waiting on one. Search above for anyone else.</Note>
+              )}
+            </Section>
+          )}
+          <Button label="Someone new" kind="secondary" icon="person-add-outline" onPress={() => pickPerson({ name: "", email: "", bank: "", sessions: [] })} />
+        </View>
+      ) : null}
 
-      {who ? (
-        <>
-          <Section title="2 · After a…">
-            <View style={{ flexDirection: "row", gap: space.s }}>
-              <Choice icon="chatbubbles-outline" label="Coffee chat" on={kind === "chat"} onPress={() => (setKind("chat"), setEdited(null))} />
-              <Choice icon="people-outline" label="Info session" on={kind === "session"} onPress={() => (setKind("session"), setEdited(null))} />
-            </View>
-            {kind === "session" && sessions.length > 1 ? (
-              <Card>
-                {sessions.slice(0, 4).map((s, i, a) => (
-                  <Row key={s.id} title={s.title} sub={new Date(s.start).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} icon={s.id === sessionId ? "radio-button-on" : "radio-button-off"} onPress={() => (setSessionId(s.id), setEdited(null))} right={<View />} last={i === a.length - 1} />
-                ))}
-              </Card>
-            ) : null}
-          </Section>
+      {step === "what" && who ? (
+        <Section title="It's for…">
+          <Card>
+            {who.sessions.map((s) => (
+              <Row key={s.id} title={sessionName(s)} sub={`Info session · ${new Date(s.start).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · your info-session email`} onPress={() => (setKind("session"), setSession(s), setNote((s.pending ?? []).find((p) => p.name === who.name)?.note ?? ""), setStep("note"))} />
+            ))}
+            <Row title={who.chatAt ? `Your chat, ${new Date(who.chatAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "A coffee chat or call"} sub="A thank-you for their time" onPress={() => (setKind("chat"), setSession(undefined), setNote(""), setStep("note"))} last />
+          </Card>
+        </Section>
+      ) : null}
 
-          <Section title="3 · What stood out?">
-            <Field
-              label={kind === "session" ? "I especially liked your perspective on…" : "I especially enjoyed hearing about…"}
-              hint="Your words go in the email as you type them. Tap the microphone on your keyboard to dictate."
-              value={note}
-              onChangeText={(t) => (setNote(t), setEdited(null))}
-              multiline
-              placeholder={kind === "session" ? "how small deal teams give analysts more responsibility" : "your move from consulting into tech M&A"}
-            />
-          </Section>
+      {step === "note" && who ? (
+        <View style={{ gap: 14 }}>
+          {!who.name || !contacts.some((x) => x.name === who.name) ? (
+            <>
+              <Field label="Their name" value={who.name} onChangeText={(name) => setWho({ ...who, name })} placeholder="First and last name" />
+              <Field label="Their firm" value={who.bank} onChangeText={(bank) => setWho({ ...who, bank })} placeholder="e.g. Evercore" />
+            </>
+          ) : null}
+          <Field
+            label={kind === "session" ? `What did ${first || "they"} talk about?` : "What stood out?"}
+            hint={`One thing, in your words. It goes into the email as written${kind === "session" ? ' ("I especially liked your perspective on …")' : ""}. Leave it empty to skip that line.`}
+            value={note}
+            onChangeText={setNote}
+            multiline
+            autoFocus
+            placeholder={kind === "session" ? "how small deal teams give analysts more responsibility" : "their move from consulting into tech banking"}
+          />
+          <Button label="Write the email" onPress={write} />
+        </View>
+      ) : null}
 
-          <Section title="4 · Check the email">
-            <Field label="Subject" value={subject} onChangeText={(s) => setEdited({ subject: s, body })} />
-            <Field label="Email" value={body} onChangeText={(b) => setEdited({ subject, body: b })} multiline style={{ minHeight: 320, fontSize: 16, lineHeight: 23 }} />
-            {draft?.resume ? <Note>Your resume from the website will be attached.</Note> : null}
-          </Section>
-
+      {step === "email" ? (
+        <View style={{ gap: 14 }}>
+          <Field label="To" value={draft.to} onChangeText={(to) => setDraft({ ...draft, to })} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="their email address" />
+          <Field label="Subject" value={draft.subject} onChangeText={(subject) => setDraft({ ...draft, subject })} />
+          <Field label="Email" value={draft.body} onChangeText={(body) => setDraft({ ...draft, body })} multiline style={{ minHeight: 360, fontSize: 15, lineHeight: 22 }} />
+          {draft.resume ? <Note>Your resume from the website will be attached.</Note> : null}
           {error ? <Note tone="red">{error}</Note> : null}
-          <Button label="Put in Gmail drafts" icon="mail" onPress={put} busy={busy} />
-          <Text style={[type.small, { color: c.muted, textAlign: "center" }]}>Nothing is sent. You send or schedule it from Gmail.</Text>
-        </>
+          <Button label="Put in Gmail drafts" icon="mail-outline" onPress={put} busy={busy} />
+          <Text style={{ fontSize: 13, color: c.muted, textAlign: "center" }}>Nothing is sent. You send or schedule it from Gmail.</Text>
+        </View>
       ) : null}
     </Screen>
   );
 }
 
-function Choice({ icon, label, on, onPress }: { icon: "chatbubbles-outline" | "people-outline"; label: string; on: boolean; onPress: () => void }) {
+/** The title with the website's back arrow, which steps back through the flow before leaving it. */
+function TitleBack({ title, sub, onBack }: { title: string; sub?: string; onBack: () => void }) {
   const c = useColors();
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked: on }}
-      accessibilityLabel={label}
-      style={{ flex: 1, minHeight: 64, borderRadius: 16, borderWidth: on ? 2 : 1, borderColor: on ? c.accent : c.line, backgroundColor: on ? c.accentSoft : c.card, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 }}
-    >
-      <Ionicons name={icon} size={22} color={on ? c.accentInk : c.ink2} />
-      <Text style={{ fontSize: 17, fontWeight: "700", color: on ? c.accentInk : c.ink }}>{label}</Text>
-    </Pressable>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <Ionicons name="arrow-back" size={22} color={c.muted} onPress={onBack} accessibilityRole="button" accessibilityLabel="Back" style={{ padding: 10, marginLeft: -10 }} />
+      <View style={{ flex: 1 }}>
+        <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: "700", color: c.ink }}>
+          {title}
+        </Text>
+        {sub ? (
+          <Text style={{ fontSize: 13, color: c.muted }} numberOfLines={1}>
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+    </View>
   );
 }
