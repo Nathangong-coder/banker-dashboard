@@ -21,6 +21,10 @@ export interface Contact {
   lastHeardAt?: string;
   repliedAt?: string;
   handledAt?: string;
+  lastTouchAt?: string;
+  followUps?: number;
+  location?: string;
+  metAt?: { sessionId: string; at: string }[];
   call?: { at: string; eventId?: string; link?: string };
   chats?: { id: string; at: string; kind?: string; notes?: string }[];
   prep?: CoffeePrep;

@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import * as Crypto from "expo-crypto";
 import { useData } from "@/lib/data";
 import type { InfoSession } from "@/lib/types";
-import { Button, Card, Field, Note, Row, Screen, Section } from "@/components/ui";
+import { Button, Card, Field, Note, Row, Screen, Section, Title } from "@/components/ui";
 import { space } from "@/lib/theme";
 
 const day = (at: string) => new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
@@ -36,7 +36,8 @@ export default function Sessions() {
   };
 
   return (
-    <Screen edges={["bottom"]}>
+    <Screen>
+      <Title>Info sessions</Title>
       <Section title="At one right now?">
         <View style={{ gap: space.s }}>
           <Field label="Firm" placeholder="e.g. Moelis" value={firm} onChangeText={(t) => (setFirm(t), setError(null))} onSubmitEditing={start} returnKeyType="go" />

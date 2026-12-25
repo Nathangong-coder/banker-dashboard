@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { DECKS, type Card as Q } from "@/lib/prepDecks";
-import { Button, Note, Screen } from "@/components/ui";
+import { Button, Note, Screen, Title } from "@/components/ui";
 import { space, type, useColors } from "@/lib/theme";
 
 /**
@@ -29,7 +29,7 @@ export default function Deck() {
   if (!card)
     return (
       <Screen edges={["bottom"]}>
-        <Stack.Screen options={{ title: deck.title }} />
+        <Title back>{deck.title}</Title>
         <Text accessibilityRole="header" style={[type.title, { color: c.ink, marginTop: 32, textAlign: "center" }]}>
           Round done
         </Text>
@@ -40,7 +40,7 @@ export default function Deck() {
     );
   return (
     <Screen edges={["bottom"]} scroll>
-      <Stack.Screen options={{ title: deck.title }} />
+      <Title back>{deck.title}</Title>
       <View style={{ flexDirection: "row", gap: 4 }} accessibilityLabel={`${done} of ${total} done`}>
         {deck.cards.map((_, i) => (
           <View key={i} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i < done ? c.accent : c.line }} />

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useData } from "@/lib/data";
 import { WEBSITE } from "@/lib/api";
-import { Button, Card, Field, Note, Screen, Section } from "@/components/ui";
+import { Button, Card, Field, Note, Screen, Section, Title } from "@/components/ui";
 import { space, type, useColors } from "@/lib/theme";
 
 /**
@@ -32,7 +32,7 @@ export default function ChatPrep() {
 
   return (
     <Screen edges={["bottom"]}>
-      <Stack.Screen options={{ title: p.name }} />
+      <Title back sub={`Prep for your chat · ${p.bank}`}>{p.name}</Title>
       {prep.brief ? (
         <Section title="Who they are">
           <Card style={{ padding: space.m, gap: space.s }}>

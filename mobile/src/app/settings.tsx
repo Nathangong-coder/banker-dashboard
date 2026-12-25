@@ -16,7 +16,8 @@ export default function You() {
   const [failed, setFailed] = useState<string | null>(null);
   return (
     <Screen>
-      <Title sub={user?.email}>{user?.name ?? "You"}</Title>
+      <Title sub={user?.email}>Settings & more</Title>
+      <Note>Templates, outreach rules and the spreadsheet are easier on a computer: open the Coverage website.</Note>
       {mode === "demo" ? <Note>You&apos;re looking at sample data. Sign in to use your own account.</Note> : null}
       <Section title="Your account">
         <Card>

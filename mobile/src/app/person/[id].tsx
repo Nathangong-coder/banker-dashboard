@@ -1,7 +1,7 @@
 import { Linking, Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useData } from "@/lib/data";
-import { Button, Card, Note, Row, Screen, Section, initialsOf } from "@/components/ui";
+import { Button, Card, Note, Row, Screen, Section, initialsOf, Title } from "@/components/ui";
 import { space, type, useColors } from "@/lib/theme";
 
 /** A person, HubSpot-style: who they are, the three things you'd do from your phone, then what you know. */
@@ -15,7 +15,7 @@ export default function Person() {
   const chats = (p.chats ?? []).filter((h) => h.notes?.trim()).sort((a, b) => b.at.localeCompare(a.at));
   return (
     <Screen edges={["bottom"]}>
-      <Stack.Screen options={{ title: p.name }} />
+      <Title back sub={p.bank}>{p.name}</Title>
       <View style={{ alignItems: "center", gap: space.s, marginTop: space.s }}>
         <View style={{ width: 80, height: 80, borderRadius: 40, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: c.accentInk, fontSize: 28, fontWeight: "700" }}>{initialsOf(p.name)}</Text>

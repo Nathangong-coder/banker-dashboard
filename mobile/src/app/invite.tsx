@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { useData } from "@/lib/data";
 import { inviteText } from "@/lib/compose";
 import type { Contact } from "@/lib/types";
-import { Button, Card, Field, Note, Row, Screen, Section, initialsOf } from "@/components/ui";
+import { Button, Card, Field, Note, Row, Screen, Section, Title, initialsOf } from "@/components/ui";
 import { space, type, useColors } from "@/lib/theme";
 
 /**
@@ -76,8 +76,8 @@ export default function Invite() {
 
   if (done)
     return (
-      <Screen edges={["bottom"]}>
-        <View style={{ alignItems: "center", gap: space.m, marginTop: 48 }}>
+      <Screen>
+        <View style={{ alignItems: "center", gap: space.m, marginTop: 24 }}>
           <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}>
             <Ionicons name="checkmark" size={48} color={c.accent} />
           </View>
@@ -93,7 +93,8 @@ export default function Invite() {
     );
 
   return (
-    <Screen edges={["bottom"]}>
+    <Screen>
+      <Title back sub="Put a coffee chat on your calendar and invite them">Calendar invite</Title>
       <Section title="1 · Who is it with?">
         {who ? (
           <Card>
