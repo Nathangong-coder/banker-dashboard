@@ -2781,3 +2781,9 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   - Phone home = 6 tiles (Thank-you email, Info session email, Calendar invite, Info session notes, Prep for a chat,
     Interview prep) + Smart reply + Owed a thank-you + Met at an info session, not emailed yet + Coming up. The demo
     has a made-up profile (Alex Kim) and a messy session title (Houlihan Lokey 2028 SA Diversity Info Session).
+  - **Two email views to compare** (owner: "i still like the UI u had before … maybe we can A/B test that as well with a
+    view selection"; `lib/emailFlow.ts`, localStorage `coverage:emailFlow`, picker `EmailFlowPicker.tsx` on the phone
+    home + Settings → Appearance): **Together** (default) = one Thank-you email tile; `/thank-you` = `QuickEmail
+    mode="any"`: who (owed thank-yous + met at a session) → "It's for…" (their sessions or a coffee chat; skipped when
+    they weren't met at one) → note → email (the session template when a session is picked). **Separate** = the two
+    tiles / pages above. The phone menu hides `/session-email` in Together.

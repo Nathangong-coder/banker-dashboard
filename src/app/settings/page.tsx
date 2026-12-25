@@ -2,6 +2,7 @@
 
 import { LayoutPicker } from "@/components/NavViews";
 import { PhoneMore } from "@/components/PhoneMore";
+import { EmailFlowPicker } from "@/components/EmailFlowPicker";
 
 import { TopBanksCard } from "@/components/TopBanks";
 import { AgentSettings } from "@/components/AgentSettings";
@@ -593,6 +594,12 @@ function SettingsBody() {
               <CardHeader title="Navigation" sub="How the menus are laid out. Applies right away, in this browser." />
               <div className="px-4 pb-4">
                 <LayoutPicker />
+              </div>
+            </Card>
+            <Card>
+              <CardHeader title="Thank-you & info session emails" sub="One Thank-you email screen that asks coffee chat or info session, or two separate screens. Applies right away, in this browser." />
+              <div className="px-4 pb-4">
+                <EmailFlowPicker />
               </div>
             </Card>
             <Card>
