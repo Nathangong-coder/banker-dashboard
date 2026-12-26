@@ -166,7 +166,12 @@ function DraftsInner() {
     if (senior.length) toast.info(`Heads up: ${senior.map((c) => `${c.name} (${c.position})`).join(", ")} ${senior.length > 1 ? "are" : "is"} VP or above. Double-check before sending.`);
     setPhase({ label: "Writing drafts", done: 0, total: list.length });
     // lib/outreachRun.ts: the same steps as Outreach home's "Draft", the bank page and the person page.
-    const r = await draftFirstEmails(ids, { allowSenior, skip, onProgress: (done, total) => setPhase({ label: "Writing drafts", done, total }) });
+    const r = await draftFirstEmails(ids, {
+      allowSenior,
+      skip,
+      onReading: (n) => setPhase({ label: `Reading ${n} LinkedIn profile${n > 1 ? "s" : ""}`, done: 0, total: list.length }),
+      onProgress: (done, total) => setPhase({ label: "Writing drafts", done, total }),
+    });
     setPhase(null);
     if (r.needs.length) return setNeeds(r.needs);
     const notes = draftNotes(r);

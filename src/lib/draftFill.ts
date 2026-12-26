@@ -2,7 +2,8 @@
 
 import { callApi } from "./api";
 import { aiKeysFor } from "./keys";
-import { extractSlots, spliceSlots, type FillIssue } from "./draftSlots";
+import { asSpliced, extractSlots, refusalOf, spliceSlots, type FillIssue } from "./draftSlots";
+import { plainQuestion, tailorOf, type TailorFact, type TailorPick } from "./tailorFacts";
 import type { Settings } from "./types";
 
 export type FillContact = { id: string; name: string; bank: string; position: string; location: string; region: string; school?: string; headline?: string; comment: string; profile?: string };
@@ -23,13 +24,15 @@ export function draftingSettings(s: Settings): Settings {
 /**
  * Write the [[AI: …]] blanks (and any {{placeholder}} still empty) of one email. Only the blanks go to the model;
  * the email is put back together here, so your template's wording, line breaks and signature never pass through
- * the model (lib/draftSlots.ts). `issues` = answers worth a look (a name that isn't in their facts).
+ * the model (lib/draftSlots.ts). `issues` = answers worth a look (a name that isn't in their facts). `about` = the
+ * thing on their profile the email asks about: when the AI's question is refused (it said something that isn't on the
+ * profile) or left empty, the plain one written by code goes in; `tailor` = what to keep on the draft.
  */
 export async function aiFill(
-  input: { contact: FillContact; sender: Record<string, string | undefined>; subject: string; body: string; examples?: string[] },
+  input: { contact: FillContact; sender: Record<string, string | undefined>; subject: string; body: string; examples?: string[]; about?: TailorFact },
   s: Settings,
   opts: { exact?: boolean; task?: string } = {},
-): Promise<{ subject: string; body: string; issues: FillIssue[]; usage: FillUsage; fills: Record<string, string> }> {
+): Promise<{ subject: string; body: string; issues: FillIssue[]; usage: FillUsage; fills: Record<string, string>; tailor?: TailorPick }> {
   const slots = extractSlots(input.subject, input.body);
   if (!slots.length) return { subject: input.subject, body: input.body, issues: [], usage: [], fills: {} };
   const sender = Object.fromEntries(Object.entries(input.sender).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1]));
@@ -40,5 +43,15 @@ export async function aiFill(
     opts.exact ? s : draftingSettings(s),
     { task: opts.task ?? "draft.first" },
   );
-  return { ...spliceSlots(input.subject, input.body, r.fills), issues: r.issues ?? [], usage: r.usage ?? [], fills: r.fills };
+  const issues = r.issues ?? [];
+  const q = input.about && slots.find((x) => tailorOf(x.ask));
+  const said = q && asSpliced(r.fills[q.id] ?? "");
+  const tailor = q && tailorPickOf(input.about!, said || undefined, said ? undefined : (refusalOf(issues, q.id) ?? "the AI left it empty"));
+  const fills = tailor ? { ...r.fills, [q.id]: tailor.text } : r.fills;
+  return { ...spliceSlots(input.subject, input.body, fills), issues, usage: r.usage ?? [], fills, tailor };
+}
+
+/** What a draft keeps about its question; with no `question` from the AI, the plain one (`refused` = why). */
+export function tailorPickOf(f: TailorFact, question?: string, refused?: string): TailorPick {
+  return { id: f.id, kind: f.kind, fact: f.fact, quote: f.quote, source: f.source, text: question ?? asSpliced(plainQuestion(f)), ...(question ? {} : { plain: true }), ...(refused ? { refused } : {}) };
 }

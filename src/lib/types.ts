@@ -252,7 +252,7 @@ export interface Contact {
   /** Coffee chat prep generated for this person (see app/prep). */
   prep?: CoffeePrep;
   /** What produced the current draft, for A/B results: the template, the base, the hook, and when. */
-  draftMeta?: { templateId: string; baseId: string; hookId?: string; createdAt: string; /** Who a smart mention named. */ mention?: string };
+  draftMeta?: { templateId: string; baseId: string; hookId?: string; createdAt: string; /** Who a smart mention named. */ mention?: string; /** What on their LinkedIn the first email asks about, with the exact words (lib/tailorFacts.ts). */ tailor?: import("./tailorFacts").TailorPick };
   /** Hook chosen by hand for this person; otherwise it follows their team (lib/hooks.ts). */
   hookId?: string;
   /** Set when the Gmail draft is made: the font it went out in and the arm of each running experiment. Kept on updates. */

@@ -246,18 +246,51 @@ export function startPeopleSearch(rows: BoardRow[], opts: { findEmails: boolean;
 
 export const stopPeopleSearch = () => sendCommand("stopPeople", {});
 
+/** The run drafting started for itself (`readProfilesNow`): its end is quiet (no toast, no phone text). */
+let quietRun = "";
+
 /** Read the LinkedIn profiles of these people (for tailored emails): only ones with a LinkedIn link and no profile yet. */
-export async function readProfilesFor(ids: string[], watch = false): Promise<number> {
+export async function readProfilesFor(ids: string[], watch = false, quiet = false): Promise<number> {
   const people = useStore
     .getState()
     .contacts.filter((c) => ids.includes(c.id) && !c.profile?.text && linkedinSlug(c.linkedin))
     .map((c) => ({ id: c.id, slug: linkedinSlug(c.linkedin) }));
   if (!people.length) return 0;
   const runId = crypto.randomUUID();
+  if (quiet) quietRun = runId;
   usePeopleRun.getState().set({ runId });
   const r = await sendCommand<{ total: number }>("readProfiles", { people, watch, runId });
   usePeopleRun.getState().set({ running: true, text: `Reading ${r.total} LinkedIn profiles…` });
   return r.total;
+}
+
+/** About 20 seconds each on LinkedIn; a profile that takes over a minute isn't waited for. */
+const PROFILE_WAIT_MS = 60_000;
+
+/**
+ * Read a few profiles and wait for them, for the draft being written right now. Resolves when they're read, or with
+ * whatever arrived when LinkedIn / the extension stops or stalls. Does nothing while another LinkedIn run is on (a
+ * new run would cut it off); throws when the extension can't read (off, today's limit).
+ */
+export async function readProfilesNow(ids: string[]): Promise<void> {
+  if (usePeopleRun.getState().running) return;
+  const n = await readProfilesFor(ids, false, true);
+  if (!n) return;
+  const { runId } = usePeopleRun.getState();
+  await new Promise<void>((resolve) => {
+    const over = () => {
+      clearTimeout(timer);
+      stop();
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      if (usePeopleRun.getState().runId === runId) usePeopleRun.getState().set({ running: false });
+      over();
+    }, n * PROFILE_WAIT_MS);
+    const stop = usePeopleRun.subscribe((s) => {
+      if (!s.running || s.runId !== runId) over();
+    });
+  });
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -466,6 +499,7 @@ async function peopleStatus(payload: unknown) {
     if (p.profiles !== true && pos) run.set({ searched: Math.max(0, pos - 1), total, current: { bank: str(p.bank, 120), label: str(p.url, 800) ? keywordsOf(str(p.url, 800)) : "", page: Number(p.page) || 1 } });
     return { ok: true };
   }
+  if (quietRun && quietRun === run.runId) return { ok: true };
   run.set({ current: undefined, searched: run.phase === "searching" ? run.total : run.searched });
   // The search finished: check the matches on their profiles, then wrap up.
   if (p.profiles !== true && pending.size) {

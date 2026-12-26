@@ -86,7 +86,7 @@ export default function OutreachHome() {
     step("draft", async () => {
       const r = await draftFirstEmails(
         list.map((c) => c.id),
-        { allowSenior },
+        { allowSenior, onReading: (n) => toast.info(`Reading ${n} LinkedIn profile${n > 1 ? "s" : ""} first, about ${n * 20} seconds.`) },
       );
       if (r.needs.length) {
         toast.info(`${r.needs.length} template${r.needs.length > 1 ? "s need" : " needs"} a fact first (like their school). Opening Drafts to ask.`);
@@ -173,7 +173,7 @@ export default function OutreachHome() {
               </div>
               {stage === "people" && linkedinOn && <LabeledCheck checked={run.findEmails} onChange={(v) => run.set({ findEmails: v })} label="Then find their emails" />}
               {stage === "draft" && linkedinOn && ready.some((c) => !c.profile?.text && c.linkedin) && (
-                <Button size="sm" icon={<UserSearch className="size-3.5" />} loading={busy === "profiles"} onClick={() => step("profiles", async () => toast.ok(`Reading ${await readProfilesFor(ready.map((c) => c.id))} profiles in a background tab.`))} title="So the draft can mention their path from X to Y">
+                <Button size="sm" icon={<UserSearch className="size-3.5" />} loading={busy === "profiles"} onClick={() => step("profiles", async () => toast.ok(`Reading ${await readProfilesFor(ready.map((c) => c.id))} profiles in a background tab.`))} title="So the draft can ask about something on their profile">
                   Read their LinkedIn first
                 </Button>
               )}

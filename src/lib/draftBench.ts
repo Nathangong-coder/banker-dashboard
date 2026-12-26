@@ -1,11 +1,12 @@
 /**
  * Which models can write the blanks in your emails (owner, 2026-12-02: "benchmark / see which models can do this
- * task… optimize for cheaper / dumber models like DeepSeek flash or GLM flash"). Eight made-up people, one per kind
+ * task… optimize for cheaper / dumber models like DeepSeek flash or GLM flash"). Eleven made-up people, one per kind
  * of blank the app actually sends (career path, high school, shared major, chat notes, info-session note, an empty
- * fact), each with checks a right answer must pass. Pure: Settings → Data runs it with your keys through
+ * fact, a question about a deal / startup / career switch on their LinkedIn), each with checks a right answer must pass. Pure: Settings → Data runs it with your keys through
  * /api/draft, and scripts/bench-draft.mts runs it from the command line.
  */
-import { cleanFill, extractSlots, factsTextOf, spliceSlots, unknownNames } from "./draftSlots";
+import { checkFills, cleanFill, extractSlots, factsTextOf, spliceSlots, unknownNames } from "./draftSlots";
+import { questionSlot, tailorFacts, tailorOf } from "./tailorFacts";
 import { priceOf } from "./aiUsage";
 import { PATH } from "./outreach";
 
@@ -27,6 +28,15 @@ export interface BenchCase {
 
 const SENDER = { name: "Alex Rivera", school: "UCLA", year: "2029", major: "Economics & Applied Mathematics", hometown: "Seattle, WA" };
 const SIGN = "\n\nSincerely,\nAlex\n\nAlex Rivera\nUCLA Class of 2029\n*Economics & Applied Mathematics*";
+/** The first email's hook paragraph with the question the app would ask about this profile (lib/tailorFacts.ts). */
+const asks = (first: string, lead: string, bank: string, profile: string) =>
+  `Hi ${first},\n\n${lead} ${questionSlot(tailorFacts(profile, { bank })[0], bank)} If you happen to be available, I would greatly appreciate the chance to connect over a quick call sometime.${SIGN}`;
+const DEAL_PROFILE =
+  "Quinn Mercer\nAssociate at Harbor Lane Partners\nExperience\nAssociate\nHarbor Lane Partners · Full-time\nJul 2024 - Present\nAdvised Larkspur Software on its $450M sale to Tidewater Holdings\nInvestment Banking Analyst\nCedarpoint Advisors · Full-time\nJul 2022 - Jun 2024\nEducation\nBoston College\nBS Finance, 2022";
+const STARTUP_PROFILE =
+  "Reese Calloway\nAnalyst at Northgate Capital\nExperience\nInvestment Banking Analyst\nNorthgate Capital · Full-time\nJul 2025 - Present\nCo-Founder\nLoopwell · Self-employed\nJan 2023 - May 2025\nMeal planning app for college students\nEducation\nUniversity of Michigan\nBBA, 2025";
+const SWITCH_PROFILE =
+  "Avery Stroud\nAssociate at Summit Ridge\nExperience\nInvestment Banking Associate\nSummit Ridge · Full-time\nAug 2025 - Present\nMechanical Engineer\nFerrand Turbines · Full-time\nJun 2019 - Jul 2023\nEducation\nPurdue University\nBS Mechanical Engineering, 2019";
 const base = { id: "bench", region: "SF", location: "San Francisco · Tech", comment: "" };
 
 export const BENCH_CASES: BenchCase[] = [
@@ -131,6 +141,37 @@ export const BENCH_CASES: BenchCase[] = [
     include: { s1: [["usc", "southern california", "marshall"]] },
     maxLen: { s1: 50 },
   },
+  {
+    id: "ask-deal",
+    label: "A question about a deal on their LinkedIn",
+    contact: { ...base, name: "Quinn Mercer", bank: "Harbor Lane Partners", position: "Associate", profile: DEAL_PROFILE },
+    sender: SENDER,
+    subject: "UCLA Student Seeking to Connect",
+    body: asks("Quinn", "I wanted to reach out to you because I'm interested in learning more about investment banking at Harbor Lane Partners.", "Harbor Lane Partners", DEAL_PROFILE),
+    include: { s1: [["larkspur", "tidewater"]] },
+    maxLen: { s1: 260 },
+  },
+  {
+    // The school is on their profile but not in the quote, and the sender has a startup-free resume: neither belongs here.
+    id: "ask-startup",
+    label: "A question about a startup (nothing about the sender)",
+    contact: { ...base, name: "Reese Calloway", bank: "Northgate Capital", position: "Analyst", profile: STARTUP_PROFILE },
+    sender: SENDER,
+    subject: "UCLA Student Seeking to Connect",
+    body: asks("Reese", "I wanted to reach out to you because I'm interested in learning more about investment banking at Northgate Capital.", "Northgate Capital", STARTUP_PROFILE),
+    include: { s1: [["loopwell"]] },
+    maxLen: { s1: 260 },
+  },
+  {
+    id: "ask-switch",
+    label: "A question about a career switch (no made-up reason)",
+    contact: { ...base, name: "Avery Stroud", bank: "Summit Ridge", position: "Associate", profile: SWITCH_PROFILE },
+    sender: SENDER,
+    subject: "UCLA Student Seeking to Connect",
+    body: asks("Avery", "I wanted to reach out to you because I'm interested in learning more about investment banking at Summit Ridge.", "Summit Ridge", SWITCH_PROFILE),
+    include: { s1: [["ferrand", "engineer"]] },
+    maxLen: { s1: 260 },
+  },
 ];
 
 export interface CaseResult {
@@ -166,6 +207,12 @@ export function scoreCase(c: BenchCase, raw: Record<string, string>, ms: number,
     if (start && f && !low.startsWith(start.toLowerCase())) issues.push(`${s.id} should start "${start}"`);
     const max = c.maxLen?.[s.id];
     if (max && f.length > max) issues.push(`${s.id} too long (${f.length} > ${max})`);
+    if (tailorOf(s.ask)) {
+      // A question about their profile: the same checks that refuse it in the app.
+      const names = `${c.contact.name} ${c.contact.bank} ${c.contact.position}`;
+      issues.push(...checkFills([s], { [s.id]: f }, facts, { names, profile: c.contact.profile ?? "" }).map((i) => `${s.id} ${i.text}`));
+      continue;
+    }
     const unknown = unknownNames(f, `${facts} ${s.ask}`);
     if (unknown.length) issues.push(`${s.id} names not in the facts: ${unknown.join(", ")}`);
   }

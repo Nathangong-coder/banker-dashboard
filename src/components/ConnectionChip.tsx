@@ -83,13 +83,15 @@ export function ConnectionChip({ plan, className }: { plan?: PlannedConnection; 
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        title={`Planned connection: ${plan.label} (${plan.strength}). Click for why.`}
+        title={`Planned connection: ${plan.label} (${plan.strength}).${plan.tailor ? ` Asks about: ${plan.tailor.fact}.` : ""} Click for why.`}
         className={cn("inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded text-left text-[12px] text-ink-2 hover:text-ink hover:underline", className)}
       >
         <StrengthDot strength={plan.strength} />
         <span className="truncate">{plan.label}</span>
         <span className="text-muted">· {plan.strength}</span>
         {plan.mention && <span className="text-muted">· chat</span>}
+        {/* In a narrow column this part gives way first, so the connection itself stays readable. */}
+        {plan.tailor && <span className="min-w-0 shrink-[999] truncate text-muted">· question</span>}
       </button>
       {open &&
         pos &&
@@ -141,13 +143,24 @@ export function ConnectionDetails({ plan, showHow = true }: { plan: PlannedConne
         <div className="mt-0.5 text-ink">{plan.subject}</div>
         {plan.draftSubject && <div className="mt-0.5 text-muted">Your draft says: {plan.draftSubject}</div>}
       </div>
+      {plan.tailor && (
+        <div>
+          <div className="text-muted">Asks about</div>
+          <div className="mt-0.5 text-ink">{plan.tailor.fact}</div>
+          <div className="mt-0.5">
+            “{plan.tailor.quote.replace(/\n/g, " · ")}” in {plan.tailor.source}
+          </div>
+        </div>
+      )}
       <ul className="space-y-0.5">
         <li>
-          {plan.tailored
-            ? "Hook: tailored (“your path from X to Y”, from their LinkedIn profile; about 1 in 5 get the template wording instead)"
-            : plan.hasProfile
-              ? "Hook: template wording"
-              : "Hook: template wording (no LinkedIn profile captured, so no career-path hook)"}
+          {plan.tailor
+            ? "Hook: asks one question about their LinkedIn profile (about 1 in 5 get the template wording instead)"
+            : plan.tailored
+              ? "Hook: tailored (“your path from X to Y”, from their LinkedIn profile; about 1 in 5 get the template wording instead)"
+              : plan.hasProfile
+                ? "Hook: template wording"
+                : "Hook: template wording (no LinkedIn profile captured, so no career-path hook)"}
         </li>
         <li>{plan.techHook ? `Team hook: ${plan.techHook} (paragraph 1)` : "Team hook: none (their team has no hook)"}</li>
         {plan.seniorWording && <li>Senior wording: the “I know you are extremely busy” line</li>}
@@ -220,7 +233,10 @@ export function HowItPicks() {
         LinkedIn profile (volunteering, sports and hometown read the whole profile). Each list of schools and places is yours to edit.
       </p>
       <p>{r.heritage.word ? `Heritage is only ever taken from your own Comment notes, never guessed from a name.` : "Heritage is off (no word set)."}</p>
-      <p>A “your path from X to Y” hook is only written when their LinkedIn profile is captured; otherwise it’s the template wording.</p>
+      <p>
+        With their LinkedIn profile captured, the hook asks one question about something on it (a deal, a startup, a career switch, a club, a cause), or
+        says “your path from X to Y” when nothing stands out. Without a profile it’s the template wording.
+      </p>
       <p>Strong = a personal tie or your own school; medium = a wider school group (or a good chat with someone at the bank); weak = standard.</p>
       <Link href="/settings?tab=outreach" className="inline-block font-medium text-brass-ink hover:underline">
         Edit in Settings → Outreach rules

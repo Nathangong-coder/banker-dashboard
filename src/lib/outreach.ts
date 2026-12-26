@@ -7,14 +7,17 @@
  *      hook (only for Tech/TMT people; base intro + {{my_pitch}}).
  *   2. One affinity / career-path hook + the ask ({{outreach_hook}} {{base_ask}}, where the base ask is {{outreach_ask}}).
  *   3. The close ({{outreach_close}}), then the sign-off and signature.
- * At most 2 hooks per email (tech + one affinity). Every fact in a hook comes from the person's own profile: a
- * "your path from X to Y" hook is only written when their LinkedIn profile was captured (else the template wording).
+ * At most 2 hooks per email (tech + one affinity). With their profile, the affinity hook ends in one question about
+ * something on it (lib/tailorFacts.ts), which takes the place of the "your path from X to Y" clause, never a third hook.
+ * Every fact in a hook comes from the person's own profile: a "your path from X to Y" hook is only written when their
+ * LinkedIn profile was captured (else the template wording).
  */
 import type { Contact, Experiment, Settings } from "./types";
 import { canonBank } from "./banks";
 import { hookFor } from "./hooks";
 import { fieldForPerson, sectorsOf } from "./sectors";
-import { currentTitle } from "./titles";
+import { currentTitle, isVpPlus } from "./titles";
+import { questionSlot, tailorFacts, type TailorFact } from "./tailorFacts";
 
 /* ---------------- affinity (your own rules: Settings → Outreach rules) ---------------- */
 
@@ -427,8 +430,35 @@ export interface OutreachPlan {
   techHook: boolean;
   /** Experiment arms that actually shaped this email (what gets recorded). */
   arms: Record<string, string>;
+  /** The thing on their LinkedIn profile the hook asks about (undefined = the career-path or template wording). */
+  tailor?: TailorFact;
   /** Things the owner should look at before sending. */
   flags: string[];
+}
+
+const factCache = new WeakMap<object, Map<string, TailorFact[]>>();
+/**
+ * What could be asked about for this person, best first ("Use another" lists the rest). Never for a VP or above
+ * without a real tie ("Email them anyway" isn't one). Cached per captured profile: tables plan every contact.
+ */
+export function tailorCandidates(c: Contact, s: Settings): TailorFact[] {
+  if (!c.profile?.text?.trim()) return [];
+  const rules = rulesOf(s);
+  const title = c.position || c.headline;
+  if ((isVpPlus(title) || isSeniorWording(title)) && !seniorException(c, rules)) return [];
+  const key = [c.bank, rules.school.match, s.profile.club].join("|");
+  const cached = factCache.get(c.profile) ?? new Map<string, TailorFact[]>();
+  factCache.set(c.profile, cached);
+  let facts = cached.get(key);
+  if (!facts) cached.set(key, (facts = tailorFacts(c.profile.text, { bank: c.bank, isMySchool: (x) => !!findMatch(rules.school.match, x), myClub: s.profile.club })));
+  return facts;
+}
+
+/** The one to ask about: the one you picked with "Use another" (while it's still on their profile), else the best. */
+export function tailorPick(c: Contact, s: Settings): TailorFact | undefined {
+  const facts = tailorCandidates(c, s);
+  const mine = c.draftMeta?.tailor?.picked ? c.draftMeta.tailor.id : undefined;
+  return facts.find((f) => f.id === mine) ?? facts[0];
 }
 
 /**
@@ -463,6 +493,12 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
   const theirSchool = (label: string) => a.schoolName || `[[AI: the ${label} school they attended, from the facts]]`;
   const journeyA = tailored && JOURNEY.has(a.kind) && !senior && (want[X.journey] ?? "A") === "A";
   if (tailored && JOURNEY.has(a.kind) && !senior) arms[X.journey] = journeyA ? "A" : "B";
+
+  // One question about something on their profile, in place of the career-path clause, so it's still one hook. Volunteer,
+  // sport and hometown hooks have no such clause: a question there would be an extra hook, so they stay as they are.
+  const fact = tailored && a.kind !== "volunteer" && (senior || !["sports", "hometown"].includes(a.kind)) ? tailorPick(c, s) : undefined;
+  const ask1 = (lead: string) => `${lead} ${questionSlot(fact!, bank)}`;
+  const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
   const { city, system, state, grad, hometown, heritage } = rules;
   const fellow: Partial<Record<Affinity, string>> = {
@@ -500,9 +536,12 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
     subject = fellow[a.school ?? "standard"] ?? standardSubject;
   } else if (senior) {
     // VP / Director / approved exception: the seniority line folds into the hook, humble and bare-bones.
-    hook = tailored
-      ? `I know you are extremely busy as a {{position}}, but your path from ${PATH} really stood out to me and made me feel that you would have differentiated insights into building a career in ${field}.`
-      : `I know you are extremely busy as a {{position}}, but I felt that you would have differentiated insights into building a career in ${field}.`;
+    const plain = `I know you are extremely busy as a {{position}}, but I felt that you would have differentiated insights into building a career in ${field}.`;
+    hook = fact
+      ? ask1(plain)
+      : tailored
+        ? `I know you are extremely busy as a {{position}}, but your path from ${PATH} really stood out to me and made me feel that you would have differentiated insights into building a career in ${field}.`
+        : plain;
     subject =
       a.kind === "hometown"
         ? homeSubject
@@ -525,20 +564,26 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
     subject = homeSubject;
   } else if (a.kind === "heritage") {
     const word = heritage.word;
-    hook = tailored
-      ? `Being ${word} myself, your path from ${PATH} really stood out, and I wanted to reach out to learn more.`
-      : `Being ${word} myself, I wanted to reach out to you specifically to hear more about your journey and how you found yourself at ${bank}.`;
+    hook = fact
+      ? ask1(`Being ${word} myself, I wanted to reach out to learn more.`)
+      : tailored
+        ? `Being ${word} myself, your path from ${PATH} really stood out, and I wanted to reach out to learn more.`
+        : `Being ${word} myself, I wanted to reach out to you specifically to hear more about your journey and how you found yourself at ${bank}.`;
     const shared = own(a.school) ? `Fellow ${word} ${my.nick}` : a.school === "system" ? `Fellow ${word} ${system.label} Student` : a.school === "city" ? `Fellow ${word} ${city.label} Student` : "";
     subject = shared ? `${shared} Seeking to Connect` : `${word} Student Seeking to Connect`;
   } else if (a.kind === "standard") {
-    hook = tailored ? `Your path from ${PATH} stood out to me, and I wanted to reach out to learn more.` : `I wanted to reach out to you because I'm interested in learning more about ${field} at ${bank}.`;
+    const plain = `I wanted to reach out to you because I'm interested in learning more about ${field} at ${bank}.`;
+    hook = fact ? ask1(plain) : tailored ? `Your path from ${PATH} stood out to me, and I wanted to reach out to learn more.` : plain;
     subject = standardSubject;
   } else {
-    hook = journeyA
-      ? `Your path from ${PATH} really stood out to me, and ${shaped[a.kind]}`
-      : tailored
-        ? `Your path from ${PATH} stood out to me, and ${why[a.kind]}, I wanted to reach out to learn more.`
-        : `${why[a.kind]![0].toUpperCase()}${why[a.kind]!.slice(1)}, I wanted to reach out to you specifically to hear more about your journey and how you found yourself at ${bank} after graduation.`;
+    // E4 keeps its two wordings either way: "shaped that journey" or "reach out to learn more".
+    hook = fact
+      ? ask1(journeyA ? cap(shaped[a.kind]!).replace("that journey.", "your journey.") : `${cap(why[a.kind]!)}, I wanted to reach out to learn more.`)
+      : journeyA
+        ? `Your path from ${PATH} really stood out to me, and ${shaped[a.kind]}`
+        : tailored
+          ? `Your path from ${PATH} stood out to me, and ${why[a.kind]}, I wanted to reach out to learn more.`
+          : `${why[a.kind]![0].toUpperCase()}${why[a.kind]!.slice(1)}, I wanted to reach out to you specifically to hear more about your journey and how you found yourself at ${bank} after graduation.`;
     subject = fellow[a.kind]!;
   }
 
@@ -555,7 +600,7 @@ export function composeOutreach(c: Contact, s: Settings): OutreachPlan {
   arms[X.close] = closeArm === "2" ? "2" : "1";
   const close = closeArm === "2" ? "Thank you for your time; hope we get a chance to connect!" : "Thank you for your time, and I look forward to hearing from you soon!";
 
-  return { affinity: a, subject, hook, ask, close, techHook, arms, flags };
+  return { affinity: a, subject, hook, ask, close, techHook, arms, tailor: fact, flags };
 }
 
 /**

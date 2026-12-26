@@ -38,6 +38,33 @@ const ET = "America/New_York";
 const PT = "America/Los_Angeles";
 
 type P = [name: string, bank: string, region: Contact["region"], team: string, position: string, status: Status, sentDaysAgo?: number, extra?: Partial<Contact>];
+const OMAR = `Omar Haddad
+Analyst at Qatalyst Partners
+Experience
+Investment Banking Analyst
+Qatalyst Partners · Full-time
+Jul 2025 - Present
+San Francisco, California
+Investment Banking Summer Analyst
+Harbor Lane Partners · Internship
+Jun 2024 - Aug 2024
+Advised Larkspur Software on its sale to Tidewater Holdings
+Co-Founder
+Loopwell · Self-employed
+Jan 2023 - May 2024
+Meal planning app for college students
+Software Engineer Intern
+Riverton Robotics · Internship
+Jun 2022 - Aug 2022
+Education
+San Jose State University
+BS Computer Science
+2021 - 2025
+Activities and societies: Spartan Investment Fund (Vice President), Club Rowing
+Volunteering
+Weekend Driver
+Harborview Food Bank
+Sep 2021 - May 2023`;
 const PEOPLE: P[] = [
   ["Maya Okafor", "Goldman Sachs", "SF", "Tech", "Analyst", "replied", 12, { repliedAt: ago(9), lastHeardAt: ago(1, 9), lastReply: { at: ago(1, 9), messageId: "demo-m1", text: "Hi Nathan,\n\nThanks for reaching out, and great to hear from a fellow Bruin. Our team is heads-down on a deal through December, so feel free to reach out in January and we can find 20 minutes.\n\nBest,\nMaya" } }],
   ["Daniel Brooks", "Goldman Sachs", "NY", "Generalist", "Associate", "sent", 8],
@@ -46,7 +73,8 @@ const PEOPLE: P[] = [
   ["Sofia Alvarez", "J.P. Morgan", "SF", "Tech", "Associate", "sent", 7],
   ["Marcus Chen", "Evercore", "SF", "Tech", "Analyst", "replied", 20, { repliedAt: ago(17), referral: { at: ago(5), source: "manual" } }],
   ["Hannah Lee", "Evercore", "NY", "Generalist", "Associate", "drafted", undefined, { draft: { subject: "UCLA Student Seeking to Connect", body: "Hi Hannah,\n\nI hope this email finds you well!…", createdAt: ago(1) } }],
-  ["Omar Haddad", "Qatalyst Partners", "SF", "Tech", "Analyst", "new"],
+  // With a made-up LinkedIn profile: Drafts shows what the email asks about, and "Use another" (2026-12-26).
+  ["Omar Haddad", "Qatalyst Partners", "SF", "Tech", "Analyst", "new", undefined, { profile: { text: OMAR, source: "paste", capturedAt: ago(1) } }],
   ["Grace Kim", "Centerview Partners", "NY", "Generalist", "Analyst", "new"],
   ["Lucas Moreau", "Moelis & Company", "LA", "Generalist", "Associate", "sent", 3],
   ["Aisha Patel", "Jefferies", "SF", "Tech", "Analyst", "replied", 25, { repliedAt: ago(22), lastHeardAt: ago(22), lastEmailedAt: ago(6), lastReply: { at: ago(22), messageId: "demo-m2", text: "Happy to chat! Send over a few times that work for you next week." }, mail: { checkedAt: ago(0, 8), messages: [{ id: "demo-o1", threadId: "dt1", at: ago(25), dir: "out", subject: "UCLA Student Seeking to Connect", snippet: "Hi Aisha, I hope this email finds you well! My name is…" }, { id: "demo-m2", threadId: "dt1", at: ago(22), dir: "in", subject: "Re: UCLA Student Seeking to Connect", snippet: "Happy to chat! Send over a few times that work for you next week." }, { id: "demo-o2", threadId: "dt1", at: ago(6), dir: "out", subject: "Re: UCLA Student Seeking to Connect", snippet: "Hi Aisha, following up with a few times that work for me…" }], lastIn: { id: "demo-m2", at: ago(22), text: "Happy to chat! Send over a few times that work for you next week." }, lastOut: { id: "demo-o2", at: ago(6), text: "Hi Aisha,\n\nFollowing up with a few times that work for me next week: Tue 10-11 AM, Wed after 2 PM, or Thu morning PT.\n\nSincerely,\nNathan" } } }],

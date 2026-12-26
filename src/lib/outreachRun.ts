@@ -1,7 +1,9 @@
 "use client";
 
 import { blobs, useStore } from "./store";
-import { aiFill } from "./draftFill";
+import { aiFill, tailorPickOf } from "./draftFill";
+import { putQuestion } from "./draftSlots";
+import type { TailorPick } from "./tailorFacts";
 import { connectGmail, upsertDraft } from "./gmail";
 import { notePixelDraft, pixelFor, trackedKindOf } from "./trackingActions";
 import { fillPlaceholders, hasAiSlots, missingFacts, missingPlaceholders, ruleAssign, AI_SLOT } from "./template";
@@ -9,7 +11,7 @@ import { EMAIL_FONTS, type Contact, type RequiredFact, type Settings, type Templ
 import { pool } from "./util";
 import { pendingFollowUpDraft, pendingSend } from "./followups";
 import { assignTrial, pickBase, pickVariant, trialTally, usageTally } from "./experiments";
-import { assignOutreachArms, composeOutreach, emailUsable, rulesOf, settleOutreachArms } from "./outreach";
+import { assignOutreachArms, composeOutreach, emailUsable, OUTREACH_EXPERIMENT_IDS, PATH, rulesOf, settleOutreachArms } from "./outreach";
 import { vpPlusWarning } from "./seniority";
 import { hookFor } from "./hooks";
 import { normalizeBody, normalizeSubject, withSignature } from "./emailFormat";
@@ -47,6 +49,18 @@ export function factsOf(c: Contact) {
   };
 }
 
+/** The facts for writing one email: their whole profile (the server trims what the model reads, and checks quotes against all of it). */
+export const draftFacts = (c: Contact) => ({ ...factsOf(c), profile: c.profile?.text.slice(0, 12000) });
+
+/** Your own tailored emails as style examples, only when we have their LinkedIn profile to tailor from. */
+export const examplesFor = (c: Contact, s: Settings) => {
+  const list = (rulesOf(s).tailoredExamples ?? []).filter((x) => x.trim()).slice(0, 4);
+  return c.profile?.text && list.length ? list : undefined;
+};
+
+/** Profiles read on the way to a draft: a batch. More than that go through "Read N LinkedIn first". */
+const READ_FIRST_MAX = BATCH_SIZE;
+
 export function senderFacts(s: Settings) {
   const p = s.profile;
   return { name: p.name, school: p.school, year: p.year, major: p.major, hometown: p.hometown, linkedin: p.linkedin, phone: p.phone };
@@ -66,18 +80,29 @@ export interface DraftResult {
   needs: Needs[];
   /** Drafts where the AI wrote a name that isn't in that person's facts: "Jane Doe (Goldman)". Worth a look. */
   checks: string[];
+  /** The AI's question about their profile said something that isn't on it, so the plain one went in: "Jane Doe (why)". */
+  refused: string[];
+  /** Written without their LinkedIn although the extension could read it (too many at once, or it couldn't). */
+  unread: Contact[];
 }
 
-export async function draftFirstEmails(ids: string[], opts: { allowSenior?: boolean; skip?: Set<string>; onProgress?: (done: number, total: number) => void } = {}): Promise<DraftResult> {
+/**
+ * `readProfiles: false` = never stop to read LinkedIn (one-click Draft & schedule and redrafts, where every second counts).
+ * `onReading` = N profiles are being read first (about 20 seconds each).
+ */
+export async function draftFirstEmails(
+  ids: string[],
+  opts: { allowSenior?: boolean; skip?: Set<string>; readProfiles?: boolean; onReading?: (n: number) => void; onProgress?: (done: number, total: number) => void } = {},
+): Promise<DraftResult> {
   const s = useStore.getState();
   const { settings, templates } = s;
   const initial = templates.filter((t) => t.kind === "initial");
   const chosen = s.contacts.filter((c) => ids.includes(c.id) && !opts.skip?.has(c.id) && (c.templateId || initial[0]));
-  const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [], checks: [] };
+  const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [], checks: [], refused: [], unread: [] };
   out.unverified = chosen.filter((c) => !emailUsable(c));
   const verified = chosen.filter((c) => emailUsable(c));
   out.senior = verified.filter((c) => seniorBlocked(c, settings, opts.allowSenior));
-  const list = verified.filter((c) => !seniorBlocked(c, settings, opts.allowSenior));
+  let list = verified.filter((c) => !seniorBlocked(c, settings, opts.allowSenior));
   out.needs = list
     .map((c) => {
       const t = templates.find((x) => x.id === c.templateId) ?? ruleAssign(c, templates)!;
@@ -85,9 +110,22 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
     })
     .filter((x) => x.missing.length);
   if (out.needs.length || !list.length) return out;
+  // No LinkedIn text yet: the extension reads it first, for a batch at most. Without it, the template wording is used.
+  const canRead = useExtension.getState().features.linkedinPeople;
+  const missing = (c: Contact) => !c.profile?.text && /linkedin\.com\/in\//i.test(c.linkedin) && c.trial?.arms?.[OUTREACH_EXPERIMENT_IDS.tailored] !== "template";
+  if (canRead && opts.readProfiles !== false) {
+    const unread = list.filter(missing);
+    if (unread.length && unread.length <= READ_FIRST_MAX) {
+      opts.onReading?.(unread.length);
+      const { readProfilesNow } = await import("./peopleRun");
+      await readProfilesNow(unread.map((c) => c.id)).catch(() => undefined);
+      const now = new Map(useStore.getState().contacts.map((c) => [c.id, c]));
+      list = list.flatMap((c) => now.get(c.id) ?? []);
+    }
+    out.unread = list.filter(missing);
+  }
   const tally = usageTally(useStore.getState().contacts);
   const outreachTally = trialTally(useStore.getState().contacts);
-  const examples = (rulesOf(settings).tailoredExamples ?? []).filter((x) => x.trim()).slice(0, 4);
   await pool(
     list,
     4,
@@ -97,10 +135,18 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
       // Word-for-word templates keep the Original wording and stay out of base tests.
       const base = t.lockBase ? (settings.emailBases?.find((b) => b.id === ORIGINAL_BASE.id) ?? ORIGINAL_BASE) : pickBase(settings, tally.base);
       let cc = c;
+      let about: ReturnType<typeof composeOutreach>["tailor"];
+      let tailor: TailorPick | undefined;
       if (/\{\{\s*outreach_/.test(t.subject + t.body + base.ask + base.close)) {
         const arms = assignOutreachArms(c, settings, outreachTally);
         cc = { ...c, trial: { ...(c.trial ?? { at: new Date().toISOString() }), arms } };
-        const plan = composeOutreach(cc, settings);
+        let plan = composeOutreach(cc, settings);
+        // "Your path from X to Y" needs the AI: without it the sentence would have a hole, so it's the template wording.
+        if (!aiReady(settings) && plan.hook.includes(PATH)) {
+          arms[OUTREACH_EXPERIMENT_IDS.tailored] = "template";
+          plan = composeOutreach(cc, settings);
+        }
+        about = plan.tailor;
         cc = { ...cc, trial: { ...cc.trial!, arms: settleOutreachArms(arms, plan.arms, outreachTally) } };
       }
       let subject = fillPlaceholders(t.subject, cc, settings, {}, base);
@@ -110,10 +156,11 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
       const needsAi = hasAiSlots(subject + body) || missingPlaceholders(subject + body).length > 0;
       if (needsAi && aiReady(settings)) {
         try {
-          // Your own tailored emails as style examples, only when we have their LinkedIn profile to tailor from.
-          const r = await aiFill({ contact: factsOf(c), sender: senderFacts(settings), subject, body, examples: c.profile?.text && examples.length ? examples : undefined }, settings, { task: "draft.first" });
+          const r = await aiFill({ contact: draftFacts(c), sender: senderFacts(settings), subject, body, examples: examplesFor(c, settings), about }, settings, { task: "draft.first" });
           subject = r.subject;
           body = r.body;
+          tailor = r.tailor;
+          if (tailor?.refused) out.refused.push(`${c.name}: ${tailor.refused}`);
           const names = r.issues.filter((i) => i.kind === "unknown_name").map((i) => i.text.replace(/ isn't.*/, ""));
           if (names.length) out.checks.push(`${c.name} (${[...new Set(names)].join(", ")})`);
         } catch (e) {
@@ -121,6 +168,12 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
           return;
         }
       } else if (needsAi) {
+        // No AI: the question written by code, then the other blanks are dropped.
+        if (about) {
+          const plain = tailorPickOf(about);
+          body = putQuestion(body, plain.text);
+          if (body.includes(plain.text)) tailor = plain;
+        }
         body = body.replace(new RegExp(AI_SLOT.source, "g"), "").replace(/\n{3,}/g, "\n\n");
       }
       body = withSignature(body, settings.profile);
@@ -128,7 +181,7 @@ export async function draftFirstEmails(ids: string[], opts: { allowSenior?: bool
       useStore.getState().updateContact(c.id, {
         templateId: t.id,
         draft: { subject: normalizeSubject(subject), body: normalizeBody(body), createdAt, gmailDraftId: c.draft?.gmailDraftId },
-        draftMeta: { templateId: t.id, baseId: base.id, hookId: hookFor(c, settings).id, createdAt, ...(smart.mention ? { mention: smart.mention.name } : {}) },
+        draftMeta: { templateId: t.id, baseId: base.id, hookId: hookFor(c, settings).id, createdAt, ...(smart.mention ? { mention: smart.mention.name } : {}), ...(tailor ? { tailor: { ...tailor, ...(c.draftMeta?.tailor?.picked && c.draftMeta.tailor.id === tailor.id ? { picked: true } : {}) } } : {}) },
         draftReview: undefined,
         ...(cc.trial !== c.trial ? { trial: cc.trial } : {}),
       });
@@ -197,6 +250,8 @@ export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: 
   const err: string[] = [];
   if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). To email them anyway: tick "Include VP+" on Drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
   if (r.checks?.length) info.push(`Check ${r.checks.length} draft${r.checks.length > 1 ? "s" : ""} before sending: the AI used a name that isn't in their facts (${r.checks.slice(0, 3).join("; ")}${r.checks.length > 3 ? "…" : ""}).`);
+  if (r.refused.length) info.push(`${r.refused.length} question${r.refused.length > 1 ? "s" : ""} about their LinkedIn put in plain words: the AI said something their profile doesn't (${r.refused.slice(0, 2).join("; ")}${r.refused.length > 2 ? "…" : ""}).`);
+  if (r.unread.length) info.push(`${r.unread.length} written without their LinkedIn (${few(r.unread)}): template wording, no question. To tailor them, press "Read N LinkedIn first" on Drafts before writing.`);
   if (r.unverified.length) info.push(`${r.unverified.length} skipped: no verified email (${few(r.unverified, (c) => c.firstName || c.name)}). Find their emails first.`);
   if (r.failed.length) err.push(`Not drafted: ${r.failed.slice(0, 3).join("; ")}${r.failed.length > 3 ? ` (+${r.failed.length - 3} more)` : ""}`);
   return { ok: r.drafted.length ? `Drafted ${r.drafted.length} email${r.drafted.length > 1 ? "s" : ""}.` : undefined, info, err };
@@ -346,7 +401,7 @@ export async function redraftEmails(ids: string[], opts: { allowSenior?: boolean
   if (firsts.length) {
     const d = await draftFirstEmails(
       firsts.map((c) => c.id),
-      { allowSenior: opts.allowSenior, onProgress: (x) => opts.onProgress?.(done + x, total) },
+      { allowSenior: opts.allowSenior, readProfiles: false, onProgress: (x) => opts.onProgress?.(done + x, total) },
     );
     if (d.needs.length) return { ...out, needs: d.needs };
     const notes = draftNotes(d);
@@ -405,7 +460,8 @@ export async function draftAndSchedule(
   }
   const toDraft = useStore.getState().contacts.filter((c) => ids.includes(c.id) && !c.draft && !c.sentAt).map((c) => c.id);
   if (toDraft.length) {
-    const d = await draftFirstEmails(toDraft, opts);
+    // One click straight to the schedule: no stop at LinkedIn here (~20 s a person); profiles already read are used.
+    const d = await draftFirstEmails(toDraft, { ...opts, readProfiles: false });
     if (d.needs.length) return { ...out, needs: d.needs };
     const n = draftNotes(d);
     out.err.push(...n.err);

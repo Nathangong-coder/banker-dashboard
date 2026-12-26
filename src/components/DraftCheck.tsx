@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, CircleAlert, ExternalLink, Mail, MoreHorizontal, RotateCcw, Send, Sparkles, X } from "lucide-react";
 import Link from "./Link";
 import { blobs, useStore } from "@/lib/store";
@@ -11,7 +11,7 @@ import { EMAIL_FONTS, STATUS_LABEL, type Contact, type Template } from "@/lib/ty
 import { cn } from "@/lib/util";
 import { teamOf } from "@/lib/locationTeam";
 import { assignTrial, trialTally } from "@/lib/experiments";
-import { emailUsable, emailVerified, emailWarning, leftFirm } from "@/lib/outreach";
+import { emailUsable, emailVerified, emailWarning, leftFirm, tailorCandidates } from "@/lib/outreach";
 import { vpPlusWarning } from "@/lib/seniority";
 import { autoHook, hookFor, hooksOf } from "@/lib/hooks";
 import { bodyToPlain, normalizeBody, signOffIssues, withSignature } from "@/lib/emailFormat";
@@ -28,7 +28,8 @@ import { TeamTag } from "./TeamSeats";
  * info (on their first attempt point it out…), make sure the user can re-draft emails that are wrong (mark them as
  * 'incorrect' or 'wrong hook'…) … i like the in-app email tab, but really dislike how the stuff above is presented").
  * One person at a time: who they are with their LinkedIn one click away, what to check, one line on why this email
- * (connection, hook, template; Change opens the pickers), the email as a composer, and a review bar that marks it
+ * (connection, hook, template; Change opens the pickers) with what on their LinkedIn it asks about and the exact words
+ * (Use another swaps only that question), the email as a composer, and a review bar that marks it
  * Looks good / Wrong hook / Something's wrong. Marked drafts stay flagged in the list until they're written again.
  */
 
@@ -91,6 +92,7 @@ export function DraftCheckPane(p: {
   const firm = useFirmRows([c.bank])[0];
   const [hint, setHint] = useState(() => !hintSeen());
   const [why, setWhy] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const notSent = !c.sentAt && (c.status === "new" || c.status === "drafted");
   const inGmail = !!c.draft?.gmailDraftId;
   const referrers = s.contacts.filter((o) => o.referral && o.id !== c.id && canonBank(o.bank) === canonBank(c.bank));
@@ -226,6 +228,7 @@ export function DraftCheckPane(p: {
             </button>
           </div>
           {c.comment && <p className="mt-1 line-clamp-2 text-[12px] text-muted" title={c.comment}>Your notes: {c.comment}</p>}
+          {c.draft && c.draftMeta?.tailor && <AsksAbout key={c.draftMeta.tailor.id} c={c} locked={inGmail ? "gmail" : dirty ? "dirty" : undefined} />}
           {hookChanged && c.draft && <p className="mt-1 text-[12px] text-amber">This draft was written with another hook. Write it again to use {hook.name}.</p>}
           {why && (
             <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -259,7 +262,8 @@ export function DraftCheckPane(p: {
       )}
 
       {c.draft ? (
-        <Composer c={c} />
+        // Written again or its question swapped = a new text: the composer starts from it.
+        <Composer key={`${c.draft.createdAt}|${c.draftMeta?.tailor?.text ?? ""}`} c={c} onDirty={setDirty} />
       ) : !notSent ? (
         <div className="rounded-lg border border-dashed border-line-2 px-4 py-6 text-center text-[12.5px] text-muted">
           You&apos;ve emailed {c.name.split(" ")[0]} already. Follow-ups are on{" "}
@@ -281,6 +285,74 @@ export function DraftCheckPane(p: {
             <FirmSummary r={firm} highlight={new Set([c.id])} compact />
           </div>
         </details>
+      )}
+    </div>
+  );
+}
+
+const quoted = (q: string) => `“${q.replace(/\n/g, " · ")}”`;
+
+/** What on their LinkedIn the email asks about and the words it's from; "Use another" rewrites only that question. */
+function AsksAbout({ c, locked }: { c: Contact; locked?: "gmail" | "dirty" }) {
+  const settings = useStore((s) => s.settings);
+  const t = c.draftMeta!.tailor!;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const others = tailorCandidates(c, settings).filter((f) => f.id !== t.id);
+  const edited = !c.draft!.body.includes(t.text);
+  const use = async (id: string) => {
+    setBusy(id);
+    try {
+      const { askAbout } = await import("@/lib/tailorRun");
+      const r = await askAbout(c.id, id);
+      toast.ok(r.refused ? `Now asks about: ${r.fact}. In plain words: the AI's version said something their profile doesn't.` : `Now asks about: ${r.fact}.`);
+    } catch (e) {
+      toast.err((e as Error).message);
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="mt-2 border-t border-line pt-2 text-[12.5px]">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <span className="text-muted">Asks about</span>
+        <span className="min-w-0 font-medium text-ink">{t.fact}</span>
+        {others.length > 0 && !edited && locked !== "gmail" && (
+          <button
+            type="button"
+            className="ml-auto font-medium text-brass-ink hover:underline disabled:text-muted disabled:no-underline"
+            aria-expanded={open}
+            disabled={locked === "dirty" || !!busy}
+            title={locked === "dirty" ? "Save your changes to the email first" : undefined}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? "Keep this one" : "Use another"}
+          </button>
+        )}
+      </div>
+      <p className="mt-0.5 text-ink-2">
+        {quoted(t.quote)} <span className="text-muted">{t.source}</span>
+      </p>
+      {edited ? (
+        <p className="mt-0.5 text-muted">You changed the question in the email.</p>
+      ) : (
+        t.refused && <p className="mt-0.5 text-amber">Asked in plain words: the AI&apos;s version was refused ({t.refused}).</p>
+      )}
+      {open && !edited && !locked && (
+        <ul className="mt-2 divide-y divide-line rounded border border-line bg-panel" aria-label="Other things on their LinkedIn">
+          {others.map((f) => (
+            <li key={f.id} className="flex items-start gap-3 px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-ink">{f.fact}</span>
+                <span className="block text-[12px] text-ink-2">
+                  {quoted(f.quote)} <span className="text-muted">{f.source}</span>
+                </span>
+              </span>
+              <Button size="sm" loading={busy === f.id} disabled={!!busy} aria-label={`Ask about ${f.fact}`} onClick={() => void use(f.id)}>
+                Ask this
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -348,7 +420,7 @@ function ReviewBar({ c, busy, onWrite, onNext }: { c: Contact; busy: boolean; on
 }
 
 /** The email as a composer: To, Subject, then the body; Save / Update Gmail draft at the foot. */
-function Composer({ c }: { c: Contact }) {
+function Composer({ c, onDirty }: { c: Contact; onDirty: (dirty: boolean) => void }) {
   const update = useStore((s) => s.updateContact);
   const setStatus = useStore((s) => s.setStatus);
   const settings = useStore((s) => s.settings);
@@ -357,6 +429,10 @@ function Composer({ c }: { c: Contact }) {
   const [body, setBody] = useState(c.draft!.body);
   const [gmailBusy, setGmailBusy] = useState(false);
   const dirty = subject !== c.draft!.subject || body !== c.draft!.body;
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
   const signOff = useMemo(() => signOffIssues(body, settings.profile), [body, settings.profile]);
   const mailto = useMemo(() => `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyToPlain(body))}`, [c.email, subject, body]);
   const save = () => update(c.id, { draft: { ...c.draft!, subject, body } });

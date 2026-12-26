@@ -69,7 +69,7 @@ export function DeskDashboard({ v }: { v: BankView }) {
     run("new", async () => {
       const { draftFirstEmails, draftNotes, gmailDrafts, gmailNotes } = await import("@/lib/outreachRun");
       const ids = list.map((c) => c.id);
-      const d = await draftFirstEmails(ids);
+      const d = await draftFirstEmails(ids, { readProfiles: false });
       if (d.needs.length) {
         toast.info("A template needs a fact first (like their school). Opening Drafts to ask.");
         router.push(`/drafts?ids=${ids.join(",")}`);
@@ -127,7 +127,7 @@ export function DeskDashboard({ v }: { v: BankView }) {
         </Button>
       </header>
       {t.desks.length || unplaced ? (
-        <div className="grid gap-px border-t border-line bg-line sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-px border-t border-line bg-line sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
           {t.desks.map((d) => (
             <DeskColumn key={deskId(d.desk)} d={d} bank={v.r.name} actionOf={actionOf} busy={busy} sel={sel} setSel={setSel} onNew={emailNew} onFollowUp={followUp} onSchedule={(l) => setBatch(l)} onEmails={findEmails} />
           ))}

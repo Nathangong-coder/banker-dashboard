@@ -54,6 +54,7 @@ npm run check:meetings                        # calendar events: coffee chat, in
 npm run check:mcp                             # ChatGPT / Claude connector: OAuth rules, every tool on demo data, directory rules, skills name real tools
 npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
 npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
+npm run check:tailor                          # first emails that ask about their LinkedIn: facts quoted from the profile, never invented, 2 hooks max, VP+ out
 npm run check:quickemail                      # /thank-you + /session-email: session names cleaned to the bank, the info-session template word for word
 npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
@@ -2805,3 +2806,32 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `mobile/src/lib/work.ts` (simplified copies of followups / coldSections / outreachBoard). Thank-you = the website's
   QuickEmail steps with the step bar. Sizes / corners follow the website (`theme.ts#type`, `radius`); light / dark =
   `theme.ts#useScheme` (Appearance.setColorScheme only on phones). Checked in the Expo web export at 390 px.
+
+## First emails that ask about something on their LinkedIn (owner, 2026-12-26; `check:tailor`)
+
+- **What:** with `contact.profile` captured, the hook paragraph ends in ONE question about one thing on it. It takes the place
+  of the "your path from X to Y" clause, so it is still max 2 hooks (tech + one affinity). Nothing specific on the profile =
+  the career-path clause as before; no profile = template wording. Volunteer / sports / hometown hooks get no question
+  (they had no career-path clause); senior wording gets one only with a real tie (`seniorException`; "Email them anyway" isn't one).
+- **Facts** (`lib/tailorFacts.ts`, pure, no AI): `tailorFacts(profile, …)` = deal > startup > career switch > school activity >
+  club > cause, your own club (Settings → Profile) first. Each carries the exact `quote` and its `source` section. Never read:
+  Activity posts, Recommendations, "People also viewed"; never picked: religious, political, ethnic, health or orientation groups,
+  confidential / pending deals, lines with markup or links. A cause is only ever a question; rule A3's "other volunteering" flag stays.
+- **Writing:** `questionSlot` = an `[[AI: …]]` blank holding only that quote. `draftSlots.ts#checkFills` / `refusalOf` refuse an
+  answer that names or counts something the profile doesn't have, leaves the picked fact, claims an experience of yours, or
+  isn't one question; the server checks too (`fullProfile`), and the next model in the chain isn't asked again. Refused / no AI key
+  = `plainQuestion` (code, from their own words). The prompt cuts the profile; the checks use the whole one.
+- **Kept on the draft:** `draftMeta.tailor {id, kind, fact, quote, source, text, plain?, refused?, picked?}`.
+- **E3 / E4:** the split and tags are unchanged (tailored 80/20, journey 70/30), but E3's tailored arm now mostly means "asks a
+  question", so don't pool it with career-path emails sent before 2026-12-26. With a question E4-A reads "I'd love to hear how your time at
+  UCLA shaped your journey." No AI + a career-path blank = template wording, tagged template (it used to leave a hole in the sentence).
+- **UI:** Drafts step 2 → "Why this email" → Asks about (fact, quote, source) with **Use another** (`lib/tailorRun.ts#askAbout`:
+  rewrites only the question's words; off while the composer has unsaved edits, gone once it's in Gmail or you edited the
+  question). "Write it again" keeps your pick. The connection chip says "· question" (gives way first in a narrow column).
+- **Missing profiles:** `outreachRun.ts#draftFirstEmails` reads up to 5 through the extension first (`peopleRun.ts#readProfilesNow`, about
+  20 s each, only with its LinkedIn people feature on). More than 5 = "Read N LinkedIn first". `readProfiles: false` on Draft &
+  schedule, the bank page's desks and redrafts: the click → scheduled path must not wait for LinkedIn. Never read by the server.
+- `bench:draft` has 3 question cases (deal, startup, switch). `isVpPlus` moved to `titles.ts` (import cycle); `seniority.ts` re-exports it.
+- Phone fix found on the way: the bank page's desk grid had no `minmax(0,1fr)` column, so a long chip made it 570 px wide at 390.
+- Click-tested 2026-12-26 on the 127.0.0.1 demo (Omar Haddad at Qatalyst has a made-up profile), 1440 + 390 px, console clean. **Not
+  run:** a real model writing the question (`bench:draft` needs keys), the extension reading a real profile, real LinkedIn text.

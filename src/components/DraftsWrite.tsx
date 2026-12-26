@@ -117,7 +117,7 @@ export function DraftsWrite(p: {
             <Info className="size-3.5 text-muted" aria-hidden="true" />
             <span role="tooltip" className="pointer-events-none absolute top-6 left-1/2 z-20 hidden w-72 -translate-x-1/2 rounded-md border border-line bg-panel p-2.5 text-[12px] leading-snug text-ink-2 shadow-[0_8px_16px_rgba(0,0,0,0.14)] group-hover:block">
               {mode === "auto"
-                ? "Coverage picks each person's subject, hook and connection from your outreach rules and what it knows about them. With their LinkedIn read, the AI also writes the “your path from X to Y” line."
+                ? "Coverage picks each person's subject, hook and connection from your outreach rules and what it knows about them. With their LinkedIn read, the email also asks one question about something on it (a deal, a startup, a career switch, a club)."
                 : "Pick each person's hook (and template, if you have several) in the list. The rest of the email is filled in the same way."}
             </span>
           </span>
@@ -136,7 +136,7 @@ export function DraftsWrite(p: {
           ) : (
             <>
               {mode === "auto" && p.linkedinOn && noProfile.length > 0 && (
-                <Button size="sm" icon={<UserSearch className="size-3.5" />} title="So the AI can write their 'your path from X to Y' line" onClick={() => p.onReadProfiles(noProfile.map((c) => c.id))}>
+                <Button size="sm" icon={<UserSearch className="size-3.5" />} title="So each email can ask about something on their profile" onClick={() => p.onReadProfiles(noProfile.map((c) => c.id))}>
                   Read {noProfile.length} LinkedIn first
                 </Button>
               )}
@@ -186,7 +186,7 @@ export function DraftsWrite(p: {
                         <li
                           key={c.id}
                           className={cn(
-                            "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2 md:grid-cols-[minmax(0,14rem)_minmax(0,12rem)_minmax(0,1fr)_auto]",
+                            "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-2 md:grid-cols-[minmax(0,14rem)_minmax(0,12rem)_minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,14rem)_minmax(0,24rem)_minmax(0,1fr)_auto]",
                             "border-t border-line/60 first:border-t-0 hover:bg-subtle",
                           )}
                         >

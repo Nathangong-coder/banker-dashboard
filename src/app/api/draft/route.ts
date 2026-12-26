@@ -17,7 +17,7 @@ const ContactFacts = z.object({
   headline: z.string().optional(),
   comment: z.string(),
   /** Their LinkedIn profile as the user captured it (Experience section = the source of truth for their path). */
-  profile: z.string().max(8000).optional(),
+  profile: z.string().max(12000).optional(),
 });
 
 const Body = z.discriminatedUnion("mode", [
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     if (input.mode === "slots") {
       const { profile, ...rest } = input.contact;
       const contact = { ...rest, profile: trimProfile(profile) };
-      const r = await withAi(req, (model, opts) => generateFills(model, opts, { contact, sender: input.sender, slots: input.slots, examples: input.examples }));
+      const r = await withAi(req, (model, opts) => generateFills(model, opts, { contact, sender: input.sender, slots: input.slots, examples: input.examples, fullProfile: profile }));
       return aiJson(req, { fills: r.fills, issues: r.issues, usage: aiUsageOf(req) });
     }
 

@@ -26,13 +26,11 @@
 7. **Interview rounds input** (step 5; the scan reads rounds and times since 2026-12-22, `lib/appStage.ts`): type first / second round dates directly (probably on Process), alongside the
    automatic Gmail scan; the coordinator re-prioritizes outreach from them.
 
-## Tailored first emails from their LinkedIn (owner, 2026-12-04: "a gpt feature where you can custom-tailor emails a bit more … looks at their linkedin, pulls out some interesting things, and asks them about it")
+## Tailored first emails from their LinkedIn: built 2026-12-26 (CLAUDE.md), left to do
 
-Today the AI writes only the career-path hook ("your path from X to Y"), and only when `contact.profile` holds their
-LinkedIn text (Find people with Verify on, or the extension capture); E3 keeps ~20% on template wording. Next: read the
-profile for 1-2 specific, checkable things (a deal, a career switch, a club, a startup, a cause) and write one question
-about them as an `[[AI: ...]]` slot, with the facts quoted back so nothing is invented (outreach rules: never invent
-experience); show what it picked on the draft so the owner can swap it. Fetch the profile when missing (extension).
+- Run `npm run bench:draft` with real keys: the three "ask" cases show which cheap models write a good question.
+- Try it on 5 real profiles (extension connected) and read the picks: LinkedIn's text layout is only known from made-up copies.
+- After ~30 sends per arm, compare E3 from 2026-12-26 on only (the tailored arm changed from career path to a question).
 
 ## UI polish, second pass (owner, 2026-12-02: "remind me to have us polish the UI again… second-pass")
 
