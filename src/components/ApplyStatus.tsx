@@ -1,14 +1,18 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, Search, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw, Search, Square, X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import type { JobApplication } from "@/lib/apply";
+import type { JobApplication, PortalState } from "@/lib/apply";
+import { useExtension } from "@/lib/applyBridge";
 import { canonBank } from "@/lib/banks";
 import { portalFor } from "@/lib/portals";
+import { portalTargets } from "@/lib/portalRead";
+import { checkPortals, showPortal, stopPortals, trackPortalRow, usePortalRun } from "@/lib/portalRun";
 import { targetSummer } from "@/lib/programs";
 import { STAGES, STAGE_LABEL, STAGE_TO_JOB, SOURCE_LABEL, buildRecords, isEnding, stageCounts, type AppRecord, type AppStage } from "@/lib/appRecords";
 import { Badge, Card, Empty, Input, Select, toast } from "@/components/ui";
+import { NeutralButton } from "@/components/crm";
 import { cn, uid } from "@/lib/util";
 
 /**
@@ -16,7 +20,8 @@ import { cn, uid } from "@/lib/util";
  * of the build order). One row per application (firm + program + summer) from lib/appRecords.ts: the status, where
  * it came from, the firm's candidate portal (lib/portals.ts), and a flag when sources disagree. Opening a row shows
  * every piece of evidence in date order, lets you set the status yourself (that wins until you clear it) and record
- * the date you saw in their portal (what "Check status" used to be).
+ * the date you saw in their portal (what "Check status" used to be). "Check portals" (step 2, 2026-12-26; the
+ * extension's test build) reads the Workday ones for you: lib/portalRun.ts.
  */
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
 const ymd = (iso?: string) => {
@@ -38,6 +43,44 @@ const DOT: Record<AppStage, string> = {
 };
 type View = "open" | "check" | "all";
 
+/** "2:10 PM" today, else "Dec 20". */
+const when = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : day(iso));
+const MISS: Record<Exclude<PortalState["state"], "read">, string> = {
+  signin: "Sign in needed",
+  access: "Allow the site",
+  unknown: "Couldn't read it",
+  error: "Didn't open",
+  stopped: "Stopped",
+};
+
+/** Under a firm's portal link: being read, when it was last read, or what it needs from you. */
+function PortalNote({ firm, state, reading, waiting, onShow }: { firm: string; state?: PortalState; reading: boolean; waiting: boolean; onShow: () => void }) {
+  if (reading)
+    return (
+      <span className="flex items-center gap-1 text-[11.5px] whitespace-nowrap text-muted">
+        <Loader2 className="size-3 animate-spin" /> Reading…
+      </span>
+    );
+  if (!state) return null;
+  return (
+    <span className="block text-[11.5px] text-muted">
+      {state.state !== "read" && (
+        <span className="block" title={state.note}>
+          {waiting ? (
+            <button type="button" onClick={onShow} className="font-medium text-amber underline underline-offset-2">
+              Sign in needed: open it<span className="sr-only"> for {firm}</span>
+            </button>
+          ) : (
+            <span className="font-medium text-amber">{MISS[state.state]}</span>
+          )}
+        </span>
+      )}
+      {state.at && <span className="block whitespace-nowrap">Checked {when(state.at)}</span>}
+      {state.note && <span className="block max-w-[220px]">{state.note}</span>}
+    </span>
+  );
+}
+
 export function ApplyStatus() {
   const jobs = useStore((s) => s.apply.jobs);
   const boards = useStore((s) => s.apply.finder.boards);
@@ -49,6 +92,9 @@ export function ApplyStatus() {
   const [view, setView] = useState<View>("open");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const portals = useStore((s) => s.apply.portals);
+  const canCheck = useExtension((s) => s.build === "test");
+  const run = usePortalRun();
 
   const records = useMemo(() => {
     const bankNames = Object.fromEntries(targets.map((t) => [canonBank(t.name), t.name]));
@@ -60,7 +106,11 @@ export function ApplyStatus() {
       targetSummer: targetSummer([gradDate, classYear]),
     });
   }, [jobs, targets, board, gradDate, classYear]);
+  /** Every portal to read, and which firm each row's belong to. */
+  const portalList = useMemo(() => portalTargets(records, jobs, boards), [records, jobs, boards]);
   const counts = stageCounts(records);
+  const checkedAt = Object.values(portals ?? {}).map((p) => p.at ?? "").sort().at(-1);
+  const others = Object.entries(portals ?? {}).flatMap(([key, p]) => (p.others ?? []).map((row, index) => ({ key, firm: p.firm, row, index })));
   const shown = records.filter((r) => (view === "all" ? true : view === "check" ? !!r.conflict : !isEnding(r.stage) || !!r.conflict) && (!q || `${r.firm} ${r.program}`.toLowerCase().includes(q.toLowerCase())));
 
   if (!records.length)
@@ -84,8 +134,24 @@ export function ApplyStatus() {
               · <span className="font-medium text-amber">{counts.check} to check</span>
             </>
           ) : null}
+          {checkedAt ? ` · portals checked ${when(checkedAt)}` : ""}
         </p>
         <div className="flex-1" />
+        {run.running ? (
+          <span className="inline-flex items-center gap-2 text-[12.5px] text-muted" role="status">
+            <Loader2 className="size-3.5 animate-spin" /> Reading portal {Math.max(run.pos, 1)} of {run.total}
+            <NeutralButton onClick={() => void stopPortals()}>
+              <Square className="size-3" /> Stop
+            </NeutralButton>
+          </span>
+        ) : (
+          canCheck &&
+          portalList.length > 0 && (
+            <NeutralButton onClick={() => void checkPortals()} title={`Reads My Applications on ${portalList.length} Workday portal${portalList.length === 1 ? "" : "s"} in a window behind this one. Read only: it can't withdraw, edit or submit.`}>
+              <RefreshCw className="size-3.5" /> Check portals
+            </NeutralButton>
+          )
+        )}
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted" />
           <Input className="h-8 w-44 pl-7 text-[12.5px]" placeholder="Search firms" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search applications" />
@@ -113,6 +179,8 @@ export function ApplyStatus() {
             <tbody>
               {shown.map((r) => {
                 const isOpenRow = open === r.key;
+                const mine = portalList.filter((t) => t.bankKey === r.bankKey);
+                const states = mine.length ? mine : Object.entries(portals ?? {}).flatMap(([key, p]) => (canonBank(p.firm) === r.bankKey ? [{ key }] : []));
                 const portal = portalFor(r.firm, jobs, boards, firms?.[r.bankKey]?.careersUrl);
                 return (
                   <Fragment key={r.key}>
@@ -153,6 +221,9 @@ export function ApplyStatus() {
                           {portal.kind === "search" ? "Find portal" : portal.kind === "workday" ? "Candidate Home" : "Open portal"} <ExternalLink className="size-3" />
                           <span className="sr-only"> for {r.firm} (opens in a new tab)</span>
                         </a>
+                        {states.map((t) => (
+                          <PortalNote key={t.key} firm={r.firm} state={portals?.[t.key]} reading={run.running && run.current === t.key} waiting={run.waiting.includes(t.key)} onShow={() => void showPortal(t.key)} />
+                        ))}
                       </td>
                     </tr>
                     {isOpenRow && (
@@ -167,6 +238,26 @@ export function ApplyStatus() {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="border-t border-line px-4 py-3">
+          <h3 className="text-[14px] font-semibold text-ink">In their portals, not on your list</h3>
+          <ul className="mt-1 divide-y divide-line">
+            {others.map((o) => (
+              <li key={`${o.key}:${o.index}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px]">
+                <span className="min-w-0 flex-1 basis-56">
+                  <span className="font-medium text-ink">{o.firm}</span> <span className="text-ink-2">{o.row.title}</span>
+                  <span className="block text-[12px] text-muted">
+                    {[o.row.statusText, o.row.submittedAt && `submitted ${day(o.row.submittedAt)}`, o.row.req].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <NeutralButton onClick={() => trackPortalRow(o.key, o.index)}>
+                  <Plus className="size-3.5" /> Track<span className="sr-only"> {o.firm} {o.row.title}</span>
+                </NeutralButton>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </Card>

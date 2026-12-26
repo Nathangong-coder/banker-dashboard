@@ -45,6 +45,7 @@ import { captureLinkedInJob, isLinkedInWall, linkedinJobsUrl, readLinkedInJobs, 
 import { runFill, runTask, gateOf, paced } from "./agent/agent.js";
 import { careful } from "./pace.js";
 import { scheduleDraftInPage } from "./sites/gmailSchedule.js";
+import { PORTAL_URL, openEmailSignIn, readWorkdayStatus } from "./sites/workdayStatus.js";
 import { captureHandshakeJob, clickApplyExternally, handshakeJobUrl, handshakePage, isHandshake, isHandshakeWall, readHandshakeJobs } from "./sites/handshake.js";
 // lab:end
 import { consentGiven, watchConsent } from "./consent.js";
@@ -1160,8 +1161,7 @@ const MAX_PAGES = 10;
  * showed the "done" notification, while the tab you were watching stayed at 0%. Every message carries the run id;
  * the tab refuses one that isn't its run. A closed / reloaded tab stops the run with a reason.
  */
-function homeOf(home, runId) {
-  const gone = "The Coverage tab that started this search was closed or reloaded, so nothing it found could be shown there. Start it again from Find people";
+function homeOf(home, runId, gone = "The Coverage tab that started this search was closed or reloaded, so nothing it found could be shown there. Start it again from Find people") {
   return async (type, payload) => {
     const tab = await chrome.tabs.get(home).catch(() => null);
     if (!tab) throw new Error(gone);
@@ -1665,6 +1665,248 @@ async function closeLeftoverGmailWindow() {
 // A new worker means no run is going on: close a Gmail window an interrupted run left behind.
 closeLeftoverGmailWindow().catch(() => {});
 
+/* ---------------- Application portals (test build; owner, 2026-12-26) ----------------
+ * Applications → Status → "Check portals": opens each firm's Workday Candidate Home in a window of Coverage's own, behind
+ * yours, reads the My Applications list (sites/workdayStatus.js: read only, it can't reach Withdraw) and hands the rows
+ * to the Coverage tab that asked. Signs in only with a login you saved (vault.js); without one the portal's tab stays
+ * open as "sign in needed" and is read by itself once you're in. Never creates an account, and no login ever goes to
+ * the dashboard. `quiet` (the once-a-day check) only reads portals that are still signed in: it types nothing and
+ * leaves no window behind. Needs Options → "Check my application portals". */
+const PORTALS_PER_RUN = 25;
+/** Sign-in tabs left open for you at once; the rest say "sign in needed" and are read on the next check. */
+const PORTAL_TABS = 6;
+const portalKey = (tabId) => `portal:${tabId}`;
+const PORTAL_GONE = "The Coverage tab that started this check was closed. Start it again from Applications → Status";
+let portalRun = null;
+let portalStop = false;
+const portalBusy = new Set();
+
+async function portalsOn() {
+  return (await chrome.storage.local.get("portalCheck")).portalCheck === true;
+}
+
+function cleanPortals(raw) {
+  return (Array.isArray(raw) ? raw : []).slice(0, PORTALS_PER_RUN).flatMap((p) => {
+    const url = String(p?.url ?? "");
+    return PORTAL_URL.test(url) ? [{ key: String(p.key ?? "").slice(0, 200), firm: String(p.firm ?? "").slice(0, 120), url }] : [];
+  });
+}
+
+/** Points a tab at an address and waits until that page has loaded (at most `ms`; the reader then waits for its content). */
+function goTo(tabId, url, ms = 30_000) {
+  return new Promise((resolve, reject) => {
+    const done = (ok) => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(on);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), ms);
+    const on = (id, info) => id === tabId && info.status === "complete" && done(true);
+    chrome.tabs.onUpdated.addListener(on);
+    chrome.tabs.update(tabId, { url }).catch((e) => {
+      done(false);
+      reject(e);
+    });
+  });
+}
+
+/** Reads one portal from wherever its tab is. `hands` = you're signing in yourself: nothing is typed or pressed for you. */
+async function readPortal(tabId, p, { quiet = false, hands = false } = {}) {
+  let typed = false;
+  let switched = 0;
+  let homes = 0;
+  const signin = (note) => ({ state: "signin", note });
+  for (let step = 0; step < 20; step++) {
+    if (portalStop && !hands) return { state: "stopped", note: "You pressed Stop." };
+    if (!(await loadedWithin(tabId, 30_000))) return { state: "error", note: "Their portal didn't load in 30 seconds." };
+    const { url, pendingUrl } = await chrome.tabs.get(tabId);
+    if (pendingUrl || url === "about:blank") {
+      await sleep(150); // a new window's empty page, before the portal itself starts loading
+      continue;
+    }
+    if (!url || new URL(url).origin !== new URL(p.url).origin) return signin("It signs in through another site: sign in in that tab.");
+    // Null = the page moved on while it was being read (a redirect, or you just signed in): read the next one.
+    const r = await inTab(tabId, readWorkdayStatus).catch(() => null);
+    if (!r) {
+      await sleep(200);
+      continue;
+    }
+    if (r.state === "read") return r;
+    if (r.state === "unknown") return { state: "unknown", note: r.why };
+    if (r.state === "elsewhere") {
+      // While you sign in, other pages are yours (forgot password, verify your email) until the header says you're in.
+      if (hands && !r.signedIn) return { state: "waiting" };
+      if (homes++ >= 2) return { state: "error", note: "Their portal keeps opening another page instead of My Applications." };
+      await goTo(tabId, p.url);
+      continue;
+    }
+    if (hands) return { state: "waiting" };
+    if (quiet) return signin("Signed out.");
+    const cred = await loginFor(url);
+    if (!cred.username) {
+      return signin(
+        {
+          locked: "Unlock your saved logins (extension Options) and check again, or sign in in its tab.",
+          none: "Sign in in its tab. Save this login in the extension's Options to skip this next time.",
+          several: "You saved more than one login for this site: sign in in its tab.",
+        }[cred.why] ?? "Sign in in its tab.",
+      );
+    }
+    // One try with your saved login: a wrong password twice in a row can lock the account.
+    if (typed) return signin("Your saved login didn't get in. Sign in in its tab.");
+    // Create Account first, or a choice of ways to sign in: go to the email form. Never the other way round.
+    const form = await inTab(tabId, openEmailSignIn).catch(() => null);
+    const ls = await inTab(tabId, loginState).catch(() => null);
+    if (ls?.kind === "verify") return signin("Verify your email (check your inbox), then sign in in its tab.");
+    if (ls?.kind === "signup" && switched++ < 1) {
+      await inTab(tabId, switchToSignIn);
+      await settled(tabId, { max: 4000 });
+      continue;
+    }
+    if (!form?.form || ls?.kind !== "signin") return signin("Sign in in its tab.");
+    const s = await inTab(tabId, signIn, [cred.username, cred.password, new URL(url).origin]);
+    typed = true;
+    if (!s?.clicked) return signin("Press Sign in in its tab.");
+    await pastLogin(tabId, "signin");
+  }
+  return { state: "error", note: "Their portal kept changing pages. Open it yourself this time." };
+}
+
+/** Reports what a portal said to the tab that asked. */
+const portalResult = (tell, p, r, open = false) =>
+  r.state === "read" ? tell("portalRows", { key: p.key, rows: r.rows, expected: r.expected, lang: r.lang }) : tell("portalStatus", { key: p.key, state: r.state, note: r.note, open });
+
+/** The portal tabs waiting for you to sign in: [tabId, portal]. */
+async function waitingPortals() {
+  const all = await chrome.storage.session.get(null);
+  return Object.entries(all).flatMap(([k, v]) => (k.startsWith("portal:") ? [[Number(k.slice(7)), v]] : []));
+}
+async function closePortalTab(tabId) {
+  await chrome.storage.session.remove(portalKey(tabId));
+  await detachDebugger(tabId);
+  await chrome.tabs.remove(tabId).catch(() => {});
+}
+
+async function checkPortals({ portals, quiet, home, runId }) {
+  if (!(await portalsOn())) throw new Error("Turn on “Check my application portals” in the extension's Options first (test build only).");
+  if (portalRun) {
+    if (quiet) return { started: false };
+    throw new Error("Your portals are being checked already.");
+  }
+  if (!portals.length) throw new Error("No Workday portal to check.");
+  portalRun = runId;
+  portalStop = false;
+  const waiting = await waitingPortals();
+  // A new check starts over: sign-in tabs an earlier one left open are closed (the daily one leaves them to you).
+  if (!quiet) for (const [id] of waiting) await closePortalTab(id);
+  const list = quiet ? portals.filter((p) => !waiting.some(([, w]) => w.key === p.key)) : portals;
+  const tell = homeOf(home, runId, PORTAL_GONE);
+  (async () => {
+    let win = null;
+    let free = null; // the tab to use for the next portal
+    let left = 0;
+    let read = 0;
+    let why = "";
+    try {
+      for (const [i, p] of list.entries()) {
+        if (portalStop) {
+          why = "Stopped.";
+          break;
+        }
+        await tell("portalStatus", { key: p.key, state: "reading", pos: i + 1, total: list.length });
+        if (!(await hasAccess(p.url))) {
+          await tell("portalStatus", { key: p.key, state: "access", note: `Allow ${new URL(p.url).hostname} in the extension's Options.` });
+          continue;
+        }
+        let r;
+        try {
+          if (free === null) {
+            if (win === null || !(await chrome.windows.get(win).catch(() => null))) {
+              const w = await chrome.windows.create({ url: p.url, focused: false, state: "normal", width: 1280, height: 900 });
+              win = w.id;
+              free = w.tabs[0].id;
+              await chrome.storage.session.set({ portalWin: win });
+            } else free = (await chrome.tabs.create({ windowId: win, url: p.url })).id;
+          } else await goTo(free, p.url);
+          r = await readPortal(free, p, { quiet });
+        } catch {
+          // Its tab or window was closed under it: that's you saying enough.
+          why = "You closed the window it was reading in.";
+          await tell("portalStatus", { key: p.key, state: "stopped", note: why });
+          free = null;
+          break;
+        }
+        await detachDebugger(free);
+        if (r.state === "read") read++;
+        const keep = r.state === "signin" && !quiet && left < PORTAL_TABS;
+        if (keep) {
+          left++;
+          await chrome.storage.session.set({ [portalKey(free)]: { ...p, home, runId } });
+          free = null;
+        }
+        await portalResult(tell, p, r, keep);
+      }
+      await tell("portalStatus", { done: true, read, waiting: left, note: why });
+    } catch (e) {
+      // The Coverage tab is gone: nobody to show the rest to, or to sign in for.
+      if (win !== null) await chrome.windows.remove(win).catch(() => {});
+      for (const [id] of await waitingPortals()) await chrome.storage.session.remove(portalKey(id));
+      console.warn("Portal check stopped:", e instanceof Error ? e.message : String(e));
+    } finally {
+      if (free !== null) await chrome.tabs.remove(free).catch(() => {});
+      if (!left) await chrome.storage.session.remove("portalWin").catch(() => {});
+      portalRun = null;
+    }
+  })();
+  return { started: true, total: list.length };
+}
+
+// A portal waiting for you to sign in is read as soon as its page says you're in, then closed.
+chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+  if ((info.status !== "complete" && !info.url) || portalBusy.has(tabId)) return;
+  portalBusy.add(tabId);
+  try {
+    const k = portalKey(tabId);
+    const p = (await chrome.storage.session.get(k))[k];
+    if (!p || !(await portalsOn())) return;
+    const r = await readPortal(tabId, p, { hands: true });
+    if (r.state === "waiting" || r.state === "signin") return;
+    await portalResult(homeOf(p.home, p.runId, PORTAL_GONE), p, r);
+    await closePortalTab(tabId);
+  } catch (e) {
+    console.warn("Portal not read:", e instanceof Error ? e.message : String(e));
+  } finally {
+    portalBusy.delete(tabId);
+  }
+});
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const k = portalKey(tabId);
+  const p = (await chrome.storage.session.get(k))[k];
+  if (!p) return;
+  await chrome.storage.session.remove(k);
+  await homeOf(p.home, p.runId, PORTAL_GONE)("portalStatus", { key: p.key, state: "signin", note: "Its sign-in tab was closed.", open: false }).catch(() => {});
+});
+
+/** "Sign in" on the Status tab: brings that portal's waiting tab to the front. */
+async function showPortal(key) {
+  const hit = (await waitingPortals()).find(([, p]) => p.key === key);
+  const tab = hit && (await chrome.tabs.get(hit[0]).catch(() => null));
+  if (!tab) return { found: false };
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+  return { found: true };
+}
+
+// A new worker means no check is running: close what an interrupted one left behind, except tabs waiting for you.
+(async () => {
+  const { portalWin } = await chrome.storage.session.get("portalWin").catch(() => ({}));
+  if (typeof portalWin !== "number" || portalRun) return;
+  const waiting = new Set((await waitingPortals()).map(([id]) => id));
+  const tabs = await chrome.tabs.query({ windowId: portalWin }).catch(() => []);
+  for (const t of tabs) if (!waiting.has(t.id) && /^https:\/\/[^/]+\.(myworkdayjobs|myworkdaysite)\.com\//.test(t.url ?? "")) await chrome.tabs.remove(t.id).catch(() => {});
+  if (!waiting.size) await chrome.storage.session.remove("portalWin").catch(() => {});
+})();
+
 /* ---------------- The general AI agent (owner, 2026-12-02: "an actual Claude in Chrome harness") ----------------
  * Your Coverage tab (Agent page) sends a task; the agent works in a window of its own, step by step (agent/task.js),
  * reporting every step (what it saw, thought and did) back to that tab, and asking you there before any click that
@@ -1825,6 +2067,12 @@ async function fromDashboard(msg, sender) {
     });
     return readProfiles(people, p.watch === true, sender.tab.id, runId);
   }
+  if (msg.type === "checkPortals") return checkPortals({ portals: cleanPortals(p.portals), quiet: p.quiet === true, home: sender.tab.id, runId });
+  if (msg.type === "stopPortals") {
+    portalStop = true;
+    return { stopping: !!portalRun };
+  }
+  if (msg.type === "showPortal") return showPortal(String(p.key ?? ""));
   if (msg.type === "stopPeople") {
     peopleStop = true;
     return { stopping: peopleRunning };

@@ -99,7 +99,7 @@ function cut(text, rel) {
 }
 
 /** Whole files only the test build (or Gmail tracking) uses. */
-const LAB_FILES = new Set(["agent", "pace.js", "sites/gmailSchedule.js", "sites/handshake.js", "sites/stopwatch.js"]);
+const LAB_FILES = new Set(["agent", "pace.js", "sites/gmailSchedule.js", "sites/handshake.js", "sites/stopwatch.js", "sites/workdayStatus.js"]);
 const GMAIL_FILES = new Set(["tracking.js", "pixel.js", "sites/gmail.js"]);
 const zip = new JSZip();
 const add = (dir) => {
@@ -119,7 +119,7 @@ add(src);
 const files = Object.fromEntries(await Promise.all(Object.keys(zip.files).filter((f) => /\.(js|html|json)$/.test(f)).map(async (f) => [f, await zip.file(f).async("string")])));
 const bad = [];
 const FORBIDDEN = [
-  ["test-only code", /\b(chrome\.debugger|chrome\.sidePanel|linkedinAgent|linkedinPeople|handshakeAgent|joinhandshake|gmailSchedule|autoMode|autoAccounts|newPassword|makeAccount|createAccount|accountInfo|verifyLink|runFill|runTask|agentBrief|agentTask|aiKeys|vaultKeyDevice|readLinkedInJobs|readLinkedInPeople|readLinkedInProfile|findPeople|stopwatch)\b/],
+  ["test-only code", /\b(chrome\.debugger|chrome\.sidePanel|linkedinAgent|linkedinPeople|handshakeAgent|joinhandshake|gmailSchedule|autoMode|autoAccounts|newPassword|makeAccount|createAccount|accountInfo|verifyLink|runFill|runTask|agentBrief|agentTask|aiKeys|vaultKeyDevice|readLinkedInJobs|readLinkedInPeople|readLinkedInProfile|findPeople|stopwatch|portalCheck|checkPortals|readPortal|readWorkdayStatus|workdayStatus|portalRows|openEmailSignIn)\b|application portals/],
   ["a leftover mention of the test build", /test build|test bench|store build/i],
   ["remote or built-up code", /\beval\(|new Function\(|<script[^>]+src="https?:/],
   ...(withGmail ? [] : [["Gmail tracking", /mail\.google\.com|pixelMint|gmailTrack/]]),

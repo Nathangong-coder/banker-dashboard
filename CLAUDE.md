@@ -37,6 +37,7 @@ npm run check:contrast                        # WCAG AA contrast of the palette 
 npm run check:scheduling                      # availability → their time zone, calendar busy, phones, invite text
 npm run check:selectors                       # no zustand selector returns a fresh object/array (React #185 "This page couldn't load")
 npm run check:conversations                   # Conversation table: rows link to people (no duplicates), "• " lines only, idempotent writes
+npm run check:portals                         # application portals: the extension's Workday reader on 3 made-up layouts, status words, which job a row is, conflicts
 npm run check:apply                           # application autofill planning: profile rules, AI-only questions, never-filled fields
 npm run check:jobs                            # job finder: career boards from links, internship / banking / US filters, dedupe; recruiters
 npm run check:sync                            # account sync docs: round trip, one edit = one doc, tombstones, two tabs adding, push batches
@@ -2805,3 +2806,29 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `mobile/src/lib/work.ts` (simplified copies of followups / coldSections / outreachBoard). Thank-you = the website's
   QuickEmail steps with the step bar. Sizes / corners follow the website (`theme.ts#type`, `radius`); light / dark =
   `theme.ts#useScheme` (Appearance.setColorScheme only on phones). Checked in the Expo web export at 390 px.
+
+## Application portals: Workday statuses read by the extension (owner, 2026-12-26; `check:portals`; extension 1.27.0, test build)
+
+- **What:** step 2 of "Applications tracker". Applications → Status → **Check portals**: the extension opens the Workday Candidate Home of every firm
+  you applied to (`portalRead.ts#portalTargets`: the tracked jobs' own sites → Find jobs' boards → `WORKDAY_SITES`; not started / rejected / withdrawn are
+  skipped), reads My Applications and files each row on its application as `job.portalRead {at, stage, statusText, submittedAt, title, req}`.
+- **Reader** (`extension/sites/workdayStatus.js`, read only; the page's ids are listed at its top, taken from Workday's public candidate-home script, not
+  from a signed-in page): 4 rows a page, rejections under the **Inactive** tab, so it turns pages and reads both tabs. `press` is the only thing that clicks and
+  refuses anything in a row (Withdraw is in each row's action menu, which is never opened).
+- **Worker** (`background.js#checkPortals`, lab-marked): one unfocused window, one portal after another, reports to the tab that asked (`homeOf` + runId,
+  kept in sessionStorage so a reload of that tab still gets a late sign-in). Saved login: one try, never a second. Else "Sign in needed": its tab stays open and is
+  read when the page says you're in; while you sign in, your page is never navigated. Workday draws its sign-in form after load: wait for it (`openEmailSignIn`).
+- **Evidence** (`appRecords.ts`, source `portal_read`): `at` = the day Coverage first saw those words (`seen`), never shown as a submitted date. Portals lag, so
+  one can move a record forward or end it, never back, and a stale "In Review" doesn't undo a rejection email (flagged). Your status wins; any
+  contradiction is a conflict whichever is newer (being behind isn't one). Unknown words = "submitted" at most; unknown words under Inactive = flagged.
+  Two postings in one record: one closing doesn't end the other.
+- **Matching** (`rowFit`): req id in the job's link, else same program kind (an insight program never meets a Summer Analyst one), no different summer, titles that
+  agree. No match beats a wrong one: the rest is listed under "In their portals, not on your list" (Track).
+- Only `portalRead` + `apply.portals` (last check per site) change: not `job.status`, the sheet, the Process board or any text (that's step 4).
+- **Daily** (Shell `useDailyPortals`): once a day, only portals read before, nothing typed, no window left. Workday sessions are short, so it often finds
+  you signed out; the button is the real path.
+- `happy-dom` (dev only) gives `check:portals` a DOM. npm 10 drops the lockfile's `libc` fields: restore them after an install.
+- Tested 2026-12-26 with a scratch harness (headless Chromium, the unpacked extension, a made-up Workday served locally at myworkdayjobs.com names): signed out →
+  sign in by hand → read, saved login, wrong login typed once, both tabs + pages, manual conflict, two Coverage tabs, dashboard reloaded mid-wait, daily check, window closed, Stop, 390 px,
+  Withdraw never pressed, no password in any message. **Not run on a real Workday tenant:** everything above, i.e. the signed-in page's real markup, real sign-in pages (SSO, captcha,
+  one-time codes), whether each firm's status words map right, the Options permission prompt, and a visible Chrome window.

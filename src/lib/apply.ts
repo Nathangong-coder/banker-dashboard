@@ -80,6 +80,40 @@ export interface JobApplication {
   coverLetter?: { text: string; at: string; tailored: boolean };
   /** A status you set on Applications → Status (lib/appRecords.ts): beats every other source until you clear it. */
   manual?: { stage: import("./appRecords").AppStage; at: string };
+  /** What the firm's Workday portal says about it, read by the extension (lib/portalRead.ts). */
+  portalRead?: PortalRead;
+}
+
+/** One application as its portal shows it. */
+export interface PortalRead {
+  /** When Coverage first saw it say this (a later read that says the same keeps the date). */
+  at: string;
+  stage: import("./appRecords").AppStage;
+  /** Their words ("No Longer Under Consideration"). */
+  statusText: string;
+  /** The date submitted their portal gives. */
+  submittedAt?: string;
+  /** Their name for the job and its req id, to recognize the row next time. */
+  title: string;
+  req?: string;
+  /** Listed under Inactive, in words Coverage can't place: the record asks you to look. */
+  inactive?: boolean;
+}
+
+/** One firm's portal and how reading it went (Applications → Status). */
+export interface PortalState {
+  firm: string;
+  /** Last read. */
+  at?: string;
+  /** How the last try went, when it wasn't read. */
+  state: "read" | "signin" | "access" | "unknown" | "error" | "stopped";
+  /** When that last try was. */
+  triedAt: string;
+  note?: string;
+  /** Applications found there. */
+  count?: number;
+  /** In their portal, not on your list. */
+  others?: { title: string; req?: string; statusText: string; stage: import("./appRecords").AppStage; submittedAt?: string; url?: string; inactive?: boolean }[];
 }
 
 /**
@@ -239,6 +273,9 @@ export interface ApplyState {
   prices?: Record<string, { in: number; out: number }>;
   /** The last "Fill selected" run: when every job in it has finished, one WhatsApp text says what's ready (mass apply). */
   batch?: { ids: string[]; at: string; texted?: boolean };
+  /** Workday portals the extension reads (lib/portalRead.ts), by "host/site"; and the day of the last daily check. */
+  portals?: Record<string, PortalState>;
+  portalsDay?: string;
   /** The extension's saved logins, still encrypted with your PIN (synced through your account; nobody else can read them). */
   vault?: { blob: { v: 1; salt: string; iv: string; data: string } | null; at: string };
 }

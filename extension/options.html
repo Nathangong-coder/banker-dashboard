@@ -181,6 +181,24 @@
 
     <!-- lab:start (left out of the store build) -->
     <section>
+      <h2>Check my application portals <span class="tag">test build</span></h2>
+      <p class="muted">
+        Applications → Status → “Check portals”: opens the Workday Candidate Home of the firms you applied to in a small window behind yours, reads My
+        Applications (job title, req number, status, date submitted) and shows it on your Status tab. It only reads: it never opens an application&rsquo;s
+        menu, so it can&rsquo;t withdraw, edit or submit anything, and it never creates an account.
+      </p>
+      <p class="muted">
+        Signed out? It uses your saved login for that site when saved logins are on and unlocked (above); otherwise the sign-in page stays open for you and
+        it reads the rest once you&rsquo;re in. Your logins never go to the dashboard. Once a day, while your Coverage tab is open, it also re-reads portals
+        it has read before if you&rsquo;re still signed in there.
+      </p>
+      <label class="switch"><input id="pcOn" type="checkbox" /> Let Coverage read my application statuses</label>
+      <p id="pcStatus" class="muted" role="status"></p>
+    </section>
+    <!-- lab:end -->
+
+    <!-- lab:start (left out of the store build) -->
+    <section>
       <h2>Auto mode <span class="tag">test build</span></h2>
       <p class="muted">
         Coverage stops asking. On each application it presses the job page's Apply (or the AI agent finds the way in), creates an account when the site

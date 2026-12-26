@@ -4,6 +4,7 @@ import { consentGiven, withdrawConsent } from "./consent.js";
 import { createVault, deleteLogin, deleteVault, listLogins, lockVault, saveLogin, setVaultOn, unlockVault, vaultStatus } from "./vault.js";
 // lab:start
 import { keepUnlocked } from "./vault.js";
+import { PORTAL_ORIGINS } from "./sites/workdayStatus.js";
 // lab:end
 
 const $ = (id) => document.getElementById(id);
@@ -180,6 +181,31 @@ siteToggle($("gmOn"), $("gmStatus"), "https://mail.google.com/*", "gmailTrack", 
 // gmail-track:end
 
 // lab:start
+/*
+ * Check my application portals (background.js#checkPortals): access to Workday's sites, the same access "Application
+ * sites" above asks for. Turning it off only stops the checks; the access itself is taken back up there, since filling
+ * applications uses it too.
+ */
+const portalBox = $("pcOn");
+if (portalBox) {
+  const showPortals = async () => {
+    const { portalCheck } = await chrome.storage.local.get("portalCheck");
+    portalBox.checked = portalCheck === true && (await chrome.permissions.contains({ origins: PORTAL_ORIGINS }).catch(() => false));
+  };
+  portalBox.addEventListener("change", () => {
+    if (portalBox.checked) {
+      // Asked straight from the click (permission requests need the gesture).
+      chrome.permissions.request({ origins: PORTAL_ORIGINS }).then(async (ok) => {
+        await chrome.storage.local.set({ portalCheck: ok });
+        $("pcStatus").textContent = ok ? "On. Reload your Coverage tab, then use “Check portals” on Applications → Status." : "Not allowed.";
+        showPortals();
+        showSites();
+      });
+    } else chrome.storage.local.set({ portalCheck: false }).then(() => ($("pcStatus").textContent = "Off. Access to Workday stays while “Application sites” uses it: remove it there."));
+  });
+  showPortals();
+}
+
 /* Benchmark mode + vision helper (test build): prefs.benchmark, prefs.vision { provider, model }. */
 const benchBox = $("benchOn");
 if (benchBox) {

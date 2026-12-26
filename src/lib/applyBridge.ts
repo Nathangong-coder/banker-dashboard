@@ -2,6 +2,7 @@
 
 import { PEOPLE_HANDLERS } from "./peopleRun";
 import { AGENT_HANDLERS } from "./agentRun";
+import { PORTAL_HANDLERS } from "./portalRun";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { blobs, useStore } from "./store";
@@ -55,6 +56,8 @@ export interface ExtensionFeatures {
   linkedinPeople?: boolean;
   /** "Let Coverage schedule my drafts in Gmail" (test build): Gmail's own Schedule send. */
   gmailSchedule?: boolean;
+  /** "Check my application portals" (test build): reads My Applications on Workday (lib/portalRun.ts). */
+  portalCheck?: boolean;
 }
 
 export const useExtension = create<{
@@ -78,7 +81,7 @@ export const useFinderStatus = create<{ text?: string; running: boolean; set: (t
 
 let cmdSeq = 0;
 /** Ask the extension to do something (only these commands exist; see extension/content/dashboard.js). */
-export function sendCommand<T = unknown>(type: "fillJobs" | "focusJob" | "linkedinJobs" | "handshakeJobs" | "scheduleInGmail" | "warmGmail" | "findPeople" | "readProfiles" | "stopPeople" | "agentTask" | "agentStop", payload: unknown, timeoutMs = 15_000): Promise<T> {
+export function sendCommand<T = unknown>(type: "fillJobs" | "focusJob" | "linkedinJobs" | "handshakeJobs" | "scheduleInGmail" | "warmGmail" | "findPeople" | "readProfiles" | "stopPeople" | "agentTask" | "agentStop" | "checkPortals" | "stopPortals" | "showPortal", payload: unknown, timeoutMs = 15_000): Promise<T> {
   const id = `cmd${Date.now()}_${cmdSeq++}`;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -996,10 +999,10 @@ export function useExtensionBridge(ready: boolean) {
       if (!m || m.channel !== CHANNEL) return;
       if (m.kind === "stale") useExtension.setState({ stale: true });
       if (m.kind === "hello" && typeof m.version === "string")
-        useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true, gmailSchedule: m.features?.gmailSchedule === true }, m.build === "store" || m.build === "test" ? m.build : undefined);
+        useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true, gmailSchedule: m.features?.gmailSchedule === true, portalCheck: m.features?.portalCheck === true }, m.build === "store" || m.build === "test" ? m.build : undefined);
       if (m.kind !== "request" || typeof m.id !== "string" || typeof m.type !== "string") return;
       // peopleRun.ts imports this module too: its handlers are looked up now, not spread in at load (an import cycle).
-      const handler = HANDLERS[m.type] ?? PEOPLE_HANDLERS[m.type] ?? AGENT_HANDLERS[m.type];
+      const handler = HANDLERS[m.type] ?? PEOPLE_HANDLERS[m.type] ?? AGENT_HANDLERS[m.type] ?? PORTAL_HANDLERS[m.type];
       if (!handler) return reply(m.id, { ok: false, error: "Unknown request." });
       try {
         reply(m.id, { ok: true, result: await handler(m.payload) });

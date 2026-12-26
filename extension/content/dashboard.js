@@ -18,8 +18,8 @@
   // gmail-track:end
   // lab:start
   build = "test";
-  for (const t of ["foundJob", "finderStatus", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "peopleFound", "peopleStatus", "profileRead", "agentStep", "agentAsk", "agentDone", "timing"]) ALLOWED.add(t);
-  for (const t of ["linkedinJobs", "handshakeJobs", "scheduleInGmail", "warmGmail", "findPeople", "readProfiles", "stopPeople", "agentTask", "agentStop"]) COMMANDS.add(t);
+  for (const t of ["foundJob", "finderStatus", "agentBrief", "pickOption", "accountInfo", "accountCreated", "verifyLink", "learnAnswer", "agentRun", "aiKeys", "peopleFound", "peopleStatus", "profileRead", "agentStep", "agentAsk", "agentDone", "timing", "portalRows", "portalStatus"]) ALLOWED.add(t);
+  for (const t of ["linkedinJobs", "handshakeJobs", "scheduleInGmail", "warmGmail", "findPeople", "readProfiles", "stopPeople", "agentTask", "agentStop", "checkPortals", "stopPortals", "showPortal"]) COMMANDS.add(t);
   // lab:end
   const pending = new Map();
   // After the extension is reloaded or updated, this copy (already in the open tab) can't reach it any more: every
@@ -36,8 +36,8 @@
     if (!alive()) return stale();
     // lab:start
     // What this copy can do, from the switches in Options (test build).
-    const on = await chrome.storage.local.get(["linkedinAgent", "handshakeAgent", "linkedinPeople", "gmailSchedule"]).catch(() => ({}));
-    Object.assign(features, { linkedinJobs: on.linkedinAgent === true, handshakeJobs: on.handshakeAgent === true, linkedinPeople: on.linkedinPeople === true, gmailSchedule: on.gmailSchedule === true });
+    const on = await chrome.storage.local.get(["linkedinAgent", "handshakeAgent", "linkedinPeople", "gmailSchedule", "portalCheck"]).catch(() => ({}));
+    Object.assign(features, { linkedinJobs: on.linkedinAgent === true, handshakeJobs: on.handshakeAgent === true, linkedinPeople: on.linkedinPeople === true, gmailSchedule: on.gmailSchedule === true, portalCheck: on.portalCheck === true });
     // lab:end
     window.postMessage(
       {

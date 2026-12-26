@@ -2,7 +2,7 @@
 
 - [ ] Set `COVERAGE_REVIEW_EMAIL`, `COVERAGE_REVIEW_PASSWORD` in Vercel, redeploy, reconnect Claude / ChatGPT and try it.
 - [ ] Decide on a custom domain (needed for Google's verification; changes the extension and plugin addresses too).
-- [ ] Chrome + Edge: upload 1.26.0 with the new privacy answers. Then ChatGPT and Claude directories (videos, identity check).
+- [ ] Chrome + Edge: upload 1.27.0 (same store build as 1.26.0) with the new privacy answers. Then ChatGPT and Claude directories (videos, identity check).
 - [ ] Google OAuth: decide whether Docs / Drive access is worth a second restricted scope, then branding → scopes → CASA.
 
 ## Speed: what's left (2026-12-22; docs/benchmarks.md)
@@ -46,7 +46,8 @@ covers Settings checkboxes. Ask the owner which pages bother them most before st
 
 Design agreed 2026-12-01 (one record per firm + program + summer; status from email, portal, extension, sheet, you):
 1. **Unified record + table from what Coverage already has**: started 2026-12-02 (see CLAUDE.md).
-2. Workday portal reader in the extension (read-only "My Applications") + a daily check.
+2. ~~Workday portal reader in the extension (read-only "My Applications") + a daily check~~: built 2026-12-26, test build only (CLAUDE.md
+   "Application portals"). Not yet run on a real Workday portal: try "Check portals" on one firm first and compare it with the page.
 3. Other systems: JPM's Oracle site, Oleeo, Goldman's site, iCIMS; AI reader for unknown portals.
 4. Alerts (text on interview / offer / rejection), Process board and To-do wiring.
 5. Gmail scan on the server so statuses update with no tab open.

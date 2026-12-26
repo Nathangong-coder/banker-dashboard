@@ -284,6 +284,26 @@ function useApplications(ready: boolean) {
   }, [ready]);
 }
 
+/**
+ * Application portals, once a day (owner, 2026-12-26): the extension re-reads the Workday portals it has read before,
+ * in a window behind yours, and only the ones you're still signed in to. A look 2 minutes after load, then every half hour.
+ */
+function useDailyPortals(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      void import("@/lib/portalRun").then((m) => m.dailyPortalCheck()).catch(() => undefined);
+    };
+    const t = setTimeout(check, 2 * 60_000);
+    const i = setInterval(check, 30 * 60_000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(i);
+    };
+  }, [ready]);
+}
+
 function useServerSync(ready: boolean) {
   const connected = useStore((s) => !!s.settings.server?.email);
   // Open tracking reads its pixel hits through the same sync, with or without automatic sending.
@@ -353,6 +373,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useContactUpkeep(ready);
   useSentScan(ready && mode !== "demo");
   useApplications(ready && mode !== "demo");
+  useDailyPortals(ready && mode !== "demo");
   // The demo's made-up data never goes to the extension (it would fill real forms with it).
   useExtensionBridge(ready && mode !== "demo");
   useAccountLink(mode === "account");

@@ -36,7 +36,8 @@ Later, app pages will show as "Excluded by 'noindex' tag". That's intended. Inde
 
 ## 2. Extension: Chrome Web Store and Edge
 
-Upload `dist/coverage-extension-1.26.0.zip` (never the `-agent` or `-gmail` one).
+Upload `dist/coverage-extension-1.27.0.zip` (never the `-agent` or `-gmail` one). It is the 1.26.0 store build with a new version number: 1.27.0
+only adds the portal check to the test build, so every answer below still holds.
 
 ### Chrome, step by step
 

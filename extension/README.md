@@ -109,6 +109,19 @@ When what the extension reads or sends changes, change all four together, becaus
 
 ## Version notes
 
+### 1.27.0: application portals (2026-12-26; test build only)
+
+- Options → "Check my application portals" (`portalCheck`, asks for `*.myworkdayjobs.com` + `*.myworkdaysite.com`, the same access as
+  "Application sites"; turning it off doesn't take that access away). The dashboard's Applications → Status → "Check portals" sends
+  `checkPortals`; `background.js#checkPortals` opens each Candidate Home (`PORTAL_URL` only) in an unfocused window of its own, one after another,
+  and reports `portalRows` / `portalStatus` to the tab that asked (`homeOf` + `runId`), then closes it.
+- `sites/workdayStatus.js#readWorkdayStatus` is read only: rows by `data-automation-id` (columns by their headings), both the Active and Inactive
+  tabs, every page (Workday shows four at a time). Its `press` can only click the section's fold, its tabs and its pager: never anything in a row, so
+  the action menu that holds Withdraw is never opened.
+- Signed out: one try with your saved login (`vault.js`) when it's on and unlocked, else the tab stays open ("Sign in needed", ≤ 6 at once) and
+  `tabs.onUpdated` reads it once you're in. Never creates an account; no login goes to the dashboard. `quiet` (once a day) types nothing and leaves nothing open.
+- The store build has none of it (`LAB_FILES` + `FORBIDDEN` in `scripts/pack-extension.mjs`) and otherwise equals 1.26.0.
+
 ### 1.26.0: ready for review (2026-12-24)
 
 - Asks for agreement before it reads anything (`consent.js`, `welcome.html`; shown on install and in the popup, withdrawn in Options).

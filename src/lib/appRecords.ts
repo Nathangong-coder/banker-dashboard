@@ -7,6 +7,7 @@
  *   you        a status you set on Applications → Status (job.manual)            always wins
  *   email      the firm's emails Gmail scan filed on the job (confirmation, HireVue, interview, offer, rejection)
  *   portal     you checked the firm's portal and recorded the date (Check status)
+ *   portal_read  the extension read it in the firm's Workday portal (lib/portalRead.ts, job.portalRead)
  *   extension  the extension filled it ("Ready to review") or you pressed "I submitted it"
  *   sheet      the workbook's applications tab (Status / Submitted Date)
  *   board      where you dragged the bank on the Process board (bank level, this cycle's Summer Analyst only)
@@ -15,7 +16,8 @@
  * Without a status you set, the furthest step any source shows is the status; an ending (rejected / withdrawn /
  * offer) wins when nothing dated after it says otherwise. When a source YOU control (sheet, board) disagrees with an
  * ending an email reported, or an offer and a rejection both appear, the record is flagged "check this" instead of
- * quietly picking one. Pure: no store, covered by `npm run check:apprecords`.
+ * quietly picking one. A portal is the firm's own word but it lags (it says "In Review" through a whole interview
+ * process): it can move a record forward or end it, never back, and it never brings back one an email ended. Pure: no store, covered by `npm run check:apprecords`.
  */
 import { canonBank } from "./banks";
 import { programKind, summerOf, type ProgramKind } from "./programs";
@@ -24,7 +26,7 @@ import type { JobApplication, JobStatus } from "./apply";
 import { dateFormat } from "./util";
 
 export type AppStage = "to_apply" | "in_progress" | "submitted" | "confirmed" | "assessment" | "interview" | "superday" | "offer" | "rejected" | "withdrawn";
-export type AppSource = "you" | "email" | "portal" | "extension" | "sheet" | "board" | "tracker";
+export type AppSource = "you" | "email" | "portal" | "portal_read" | "extension" | "sheet" | "board" | "tracker";
 
 export const STAGES: { id: AppStage; label: string }[] = [
   { id: "to_apply", label: "To apply" },
@@ -43,6 +45,7 @@ export const SOURCE_LABEL: Record<AppSource, string> = {
   you: "You",
   email: "Email",
   portal: "Portal (checked by you)",
+  portal_read: "Portal",
   extension: "Extension",
   sheet: "Spreadsheet",
   board: "Process board",
@@ -60,6 +63,12 @@ export interface AppEvidence {
   at?: string;
   /** "Interview invite: Superday at Evercore", "Status: IN PROCESS (row 14)". */
   label: string;
+  /** `at` is the day Coverage first saw it (a portal's status), not the day it happened. */
+  seen?: boolean;
+  /** Portal: listed under Inactive in words Coverage can't place. */
+  inactive?: boolean;
+  /** Portal: this posting is over, but another one in the same record isn't (two offices): it doesn't end the record. */
+  partial?: boolean;
 }
 
 export interface AppRecord {
@@ -155,6 +164,13 @@ export function jobEvidence(j: JobApplication): AppEvidence[] {
   }
   if (j.submittedAt && j.checkedAt) out.push({ source: "portal", stage: "submitted", at: j.submittedAt, label: `Submitted ${day(j.submittedAt)} (you checked ${day(j.checkedAt)})` });
   else if (j.submittedAt) out.push({ source: "extension", stage: "submitted", at: j.submittedAt, label: `Marked submitted ${day(j.submittedAt)}` });
+  const pr = j.portalRead;
+  if (pr) {
+    const says = pr.statusText ? `“${pr.statusText}”` : "no status";
+    if (pr.submittedAt && RANK[pr.stage] >= RANK.submitted) out.push({ source: "portal_read", stage: "submitted", at: pr.submittedAt, label: `Submitted ${day(pr.submittedAt)}, in their portal: ${pr.title}` });
+    if (pr.stage !== "submitted" || !pr.submittedAt || pr.inactive)
+      out.push({ source: "portal_read", stage: pr.stage, at: pr.at, seen: true, label: `Their portal says ${says}${pr.inactive ? " under Inactive" : ""}: ${pr.title}`, ...(pr.inactive ? { inactive: true } : {}) });
+  }
   if (j.fill?.status === "ready") out.push({ source: "extension", stage: "in_progress", at: j.fill.at, label: "Filled up to the review page" });
   // The job's own status only adds something when nothing above explains it (an older status set by hand on My list).
   // With a status you set, the job's status is just that choice written back (STAGE_TO_JOB), so it's left out.
@@ -167,15 +183,30 @@ export function jobEvidence(j: JobApplication): AppEvidence[] {
 
 const ms = (e: AppEvidence) => (e.at ? Date.parse(e.at) : NaN);
 
+const portalWord = (e: AppEvidence) => e.label.charAt(0).toLowerCase() + e.label.slice(1);
+/** Does what the portal says contradict `stage`? Behind it is not a contradiction: portals lag. */
+function portalDisagrees(e: AppEvidence, stage: AppStage): boolean {
+  if (e.stage === stage) return false;
+  const over = (s: AppStage) => s === "rejected" || s === "withdrawn";
+  if (over(e.stage)) return !over(stage);
+  if (over(stage)) return RANK[e.stage] >= RANK.submitted && !e.inactive;
+  // A draft there is one you never sent.
+  if (e.stage === "in_progress") return RANK[stage] >= RANK.submitted;
+  // "Submitted" and "In Review" are the same news.
+  return RANK[e.stage] > RANK[stage] && !(RANK[stage] >= RANK.submitted && RANK[e.stage] <= RANK.confirmed);
+}
+
 export function decide(evidence: AppEvidence[]): { stage: AppStage; from?: AppEvidence; conflict?: string } {
   if (!evidence.length) return { stage: "to_apply" };
   const mine = evidence.filter((e) => e.source === "you").sort((a, b) => ms(b) - ms(a))[0];
   const auto = evidence.filter((e) => e.source !== "you");
-  const endings = auto.filter((e) => isEnding(e.stage));
+  // The portal's latest word: its status, else the submitted date.
+  const portal = auto.filter((e) => e.source === "portal_read" && !e.partial).sort((a, b) => Number(!!b.seen) - Number(!!a.seen) || RANK[b.stage] - RANK[a.stage])[0];
+  const endings = auto.filter((e) => isEnding(e.stage) && !e.partial);
   const furthest = [...auto].filter((e) => !isEnding(e.stage)).sort((a, b) => RANK[b.stage] - RANK[a.stage] || ms(b) - ms(a))[0];
   // An ending counts unless something dated after it shows the process going on.
   const ending = endings.sort((a, b) => (ms(b) || 0) - (ms(a) || 0))[0];
-  const laterActive = ending && auto.some((e) => !isEnding(e.stage) && e.at && ending.at && ms(e) > ms(ending) && RANK[e.stage] >= 3);
+  const laterActive = ending && auto.some((e) => !isEnding(e.stage) && e.at && ending.at && ms(e) > ms(ending) && RANK[e.stage] >= (e.seen ? RANK.interview : RANK.confirmed));
   let pick = ending && !laterActive ? ending : (furthest ?? ending);
 
   let conflict: string | undefined;
@@ -189,10 +220,21 @@ export function decide(evidence: AppEvidence[]): { stage: AppStage; from?: AppEv
     const yourEnd = auto.find((e) => (e.source === "sheet" || e.source === "board") && isEnding(e.stage) && e.stage !== ending.stage);
     if (!conflict && yourEnd) conflict = `${SOURCE_LABEL[yourEnd.source]} shows ${STAGE_LABEL[yourEnd.stage]}, ${SOURCE_LABEL[ending.source]} shows ${STAGE_LABEL[ending.stage]}.`;
   }
+  if (!conflict && portal && ending && !laterActive && ending.source === "email" && portalDisagrees(portal, ending.stage)) conflict = `An email ${day(ending.at)} says ${STAGE_LABEL[ending.stage].toLowerCase()}, but ${portalWord(portal)}.`;
+  // Your sheet or board has you interviewing while their portal closed it. (A sheet still on "applied" is just behind.)
+  if (!conflict && ending?.source === "portal_read" && !laterActive) {
+    const further = auto.find((e) => (e.source === "sheet" || e.source === "board") && !isEnding(e.stage) && RANK[e.stage] >= RANK.interview);
+    if (further) conflict = `${SOURCE_LABEL[further.source]} shows ${STAGE_LABEL[further.stage]}, but ${portalWord(ending)}.`;
+  }
+  // Their portal has a draft of something you count as sent (no email from them says otherwise).
+  if (!conflict && portal?.stage === "in_progress" && !ending && furthest && RANK[furthest.stage] >= RANK.submitted && !auto.some((e) => e.source === "email")) conflict = `${SOURCE_LABEL[furthest.source]} shows ${STAGE_LABEL[furthest.stage]}, but ${portalWord(portal)}.`;
+  if (!conflict && portal?.inactive && !ending) conflict = `${portal.label}. Open it to see how it ended.`;
   if (mine) {
     // You set it: that's the status. Newer news that disagrees is pointed out, not applied.
-    const newer = auto.filter((e) => e.at && ms(e) > ms(mine) && e.stage !== mine.stage && (isEnding(e.stage) || RANK[e.stage] > RANK[mine.stage]));
+    const newer = auto.filter((e) => e.source !== "portal_read" && e.at && ms(e) > ms(mine) && e.stage !== mine.stage && (isEnding(e.stage) || RANK[e.stage] > RANK[mine.stage]));
     const n = newer.sort((a, b) => ms(b) - ms(a))[0];
+    // The portal says what it says today, whenever you set yours: any contradiction is pointed out.
+    if (portal && portalDisagrees(portal, mine.stage)) return { stage: mine.stage, from: mine, conflict: `You set ${STAGE_LABEL[mine.stage]} on ${day(mine.at)}, but ${portalWord(portal)}.` };
     return { stage: mine.stage, from: mine, conflict: n ? `You set ${STAGE_LABEL[mine.stage]} on ${day(mine.at)}; since then ${SOURCE_LABEL[n.source].toLowerCase()} says ${STAGE_LABEL[n.stage].toLowerCase()} (${day(n.at)}).` : undefined };
   }
   if (!pick) pick = auto[0];
@@ -271,14 +313,21 @@ export function buildRecords(input: RecordInput): AppRecord[] {
     r.evidence.push({ source: "board", stage: st, label: `Process board: ${column}` });
   }
 
+  // Two postings in one record (the same program in two offices): one of them closing doesn't end the other.
+  for (const r of recs.values()) {
+    const reads = input.jobs.flatMap((j) => (r.jobIds.includes(j.id) && j.portalRead ? [j.portalRead] : []));
+    if (reads.some((p) => !isEnding(p.stage) && !p.inactive && RANK[p.stage] >= RANK.submitted))
+      r.evidence = r.evidence.map((e) => (e.source === "portal_read" && (e.stage === "rejected" || e.stage === "withdrawn" || e.inactive) ? { ...e, partial: true } : e));
+  }
   for (const r of recs.values()) {
     const d = decide(r.evidence);
     r.stage = d.stage;
     r.from = d.from;
     r.conflict = d.conflict;
-    const subs = r.evidence.filter((e) => e.at && RANK[e.stage] >= 2 && e.source !== "you").map((e) => e.at!);
+    const subs = r.evidence.filter((e) => e.at && RANK[e.stage] >= 2 && e.source !== "you" && !e.seen).map((e) => e.at!);
     r.submittedAt = subs.sort()[0];
-    r.next = nextStep(r.stage);
+    // Nothing to chase when their portal already says they have it, or that the test is done.
+    r.next = r.from?.source === "portal_read" && (r.stage === "submitted" || (r.stage === "assessment" && /complet|received|submitted/i.test(r.from.label))) ? undefined : nextStep(r.stage);
     r.evidence.sort((a, b) => (ms(a) || Infinity) - (ms(b) || Infinity));
   }
   // Conflicts first, then open applications by how far along, then endings.

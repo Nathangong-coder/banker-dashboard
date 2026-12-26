@@ -56,6 +56,11 @@ export default function ExtensionPrivacyPage() {
           </li>
         </ul>
         <p>It doesn&apos;t read your browsing history, other tabs, messages, or the passwords saved in your browser.</p>
+        <p>
+          It also doesn&apos;t check on applications you&apos;ve sent: it never opens an employer&apos;s candidate portal (such as Workday&apos;s Candidate Home) or reads
+          your application statuses. {SITE.name} is trying that in a private test copy with its own switch; none of that code is in the extension the stores publish. If
+          it ever is, this page changes first and the extension asks for your agreement again.
+        </p>
 
         <H2>3. What it puts into a form</H2>
         <p>
