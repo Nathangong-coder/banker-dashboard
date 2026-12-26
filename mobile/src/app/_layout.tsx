@@ -29,6 +29,7 @@ function Root() {
         <Stack.Screen name="pipeline" />
         <Stack.Screen name="outreach" />
         <Stack.Screen name="followups" />
+        <Stack.Screen name="smart-reply" />
         <Stack.Screen name="thank-you" />
         <Stack.Screen name="session-email" />
         <Stack.Screen name="invite" />

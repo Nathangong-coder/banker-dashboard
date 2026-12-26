@@ -30,22 +30,24 @@ export default function Invite() {
   const c = useColors();
   const { mode } = useAuth();
   const { contacts, profile } = useData();
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; at?: string }>();
+  // The time you just agreed to (Smart reply): filled in, you still press Send.
+  const [agreed] = useState(() => (params.at && Date.parse(params.at) > Date.now() ? new Date(params.at) : null));
   const [who, setWho] = useState<Contact | null>(() => contacts.find((x) => x.id === params.id) ?? null);
   const [email, setEmail] = useState(who?.email ?? "");
   const [phone, setPhone] = useState(typeof who?.phone === "string" ? who.phone : "");
   const [search, setSearch] = useState("");
   const [today] = useState(() => Date.now());
   const days = useMemo(() => {
-    const out: Date[] = [];
+    const out: Date[] = agreed ? [new Date(agreed.toDateString())] : [];
     for (let t = today + DAY; out.length < 7; t += DAY) {
       const d = new Date(t);
-      if (d.getDay() % 6) out.push(new Date(d.toDateString()));
+      if (d.getDay() % 6 && d.toDateString() !== agreed?.toDateString()) out.push(new Date(d.toDateString()));
     }
     return out;
-  }, [today]);
+  }, [today, agreed]);
   const [day, setDay] = useState(0);
-  const [time, setTime] = useState("2:30 PM");
+  const [time, setTime] = useState(() => agreed?.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\u202f/g, " ") ?? "2:30 PM");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);

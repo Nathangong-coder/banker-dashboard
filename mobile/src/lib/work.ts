@@ -64,7 +64,7 @@ export function owedItems(contacts: Contact[], sessions: InfoSession[], now = Da
   const thanks = owedThanks(contacts, now).map((c) => ({ key: `t:${c.id}`, c, what: "Send a thank-you", at: c.call!.at, href: { pathname: "/thank-you", params: { id: c.id } } }));
   const replies = contacts
     .filter((c) => t(c.lastHeardAt) > Math.max(t(c.lastEmailedAt) || 0, t(c.handledAt) || 0))
-    .map((c) => ({ key: `r:${c.id}`, c, what: "Reply to their email", at: c.lastHeardAt!, href: { pathname: "/person/[id]", params: { id: c.id } } }));
+    .map((c) => ({ key: `r:${c.id}`, c, what: "Reply to their email", at: c.lastHeardAt!, href: { pathname: "/smart-reply", params: { id: c.id } } }));
   const met = sessionFollowUps(sessions, contacts, now).map(({ s, p, i }) => ({ key: `m:${s.id}:${i}`, c: { id: `${s.id}:${i}`, name: p.name, bank: p.firm || s.firm } as Contact, what: "Info session email", at: s.start, href: { pathname: "/thank-you", params: { session: s.id, person: String(i) } } }));
   const all = [...thanks, ...replies, ...met].sort((a, b) => t(a.at) - t(b.at));
   const age = (at: string) => (now - t(at)) / DAY;

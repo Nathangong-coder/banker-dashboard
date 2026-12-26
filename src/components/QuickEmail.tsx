@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "@/components/Link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, ChevronRight, Loader2, Search } from "lucide-react";
 import { blobs, useStore } from "@/lib/store";
 import { connectGmail, upsertDraft } from "@/lib/gmail";
@@ -31,13 +32,22 @@ export type QuickMode = "chat" | "session" | "any";
 type Step = "session" | "who" | "what" | "note" | "email" | "done";
 
 export function QuickEmail({ mode }: { mode: QuickMode }) {
+  return (
+    <Suspense>
+      <QuickEmailFlow mode={mode} />
+    </Suspense>
+  );
+}
+
+function QuickEmailFlow({ mode }: { mode: QuickMode }) {
   const contacts = useStore((s) => s.contacts);
   const sessions = useStore((s) => s.infoSessions);
   const owedChats = useOwedThanks();
   const metFollowUps = useSessionFollowUps();
   // The Together view lists both: thank-yous owed after chats, then people met at a session and not emailed yet.
   const owed = mode === "any" ? [...owedChats, ...metFollowUps.filter((m) => !owedChats.some((o) => o.c.id === m.c.id)).map(({ c, s }) => ({ c, label: `Met at ${sessionName(s)}` }))] : owedChats;
-  const q = new URLSearchParams(window.location.search);
+  // Not window.location: a link inside the app draws this page before the address bar changes.
+  const q = useSearchParams();
   const [sessionId, setSessionId] = useState(() => q.get("session") ?? "");
   const [id, setId] = useState(() => q.get("id") ?? "");
   const [kind, setKind] = useState<"chat" | "session">(() => (mode === "session" || (mode === "any" && q.get("session")) ? "session" : "chat"));
@@ -155,7 +165,7 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
           {session && step !== "session" && step !== "done" && <p className="truncate text-[13px] text-muted">{sessionName(session)}</p>}
         </div>
       </div>
-      {step !== "done" && <Steps order={order} step={step} />}
+      {step !== "done" && <Steps labels={order.map((s) => STEP_LABEL[s])} at={order.indexOf(step)} />}
 
       {step === "session" && <SessionPicker sessions={sessions} contacts={contacts} onPick={pickSession} />}
 
@@ -246,14 +256,14 @@ export function QuickEmail({ mode }: { mode: QuickMode }) {
 }
 
 const STEP_LABEL: Record<Step, string> = { session: "Session", who: "Who", what: "What for", note: "What stood out", email: "Email", done: "Done" };
-function Steps({ order, step }: { order: Step[]; step: Step }) {
-  const at = order.indexOf(step);
+/** The bar under the title: how many screens, and where you are. */
+export function Steps({ labels, at }: { labels: string[]; at: number }) {
   return (
     <ol aria-label="Steps" className="flex gap-1.5">
-      {order.map((s, i) => (
-        <li key={s} aria-current={i === at ? "step" : undefined} className={cn("h-1.5 flex-1 rounded-full", i <= at ? "bg-brass-strong" : "bg-track")}>
+      {labels.map((label, i) => (
+        <li key={label} aria-current={i === at ? "step" : undefined} className={cn("h-1.5 flex-1 rounded-full", i <= at ? "bg-brass-strong" : "bg-track")}>
           <span className="sr-only">
-            Step {i + 1}: {STEP_LABEL[s]}
+            Step {i + 1}: {label}
           </span>
         </li>
       ))}
@@ -333,7 +343,7 @@ function WhatButton({ title, sub, onClick }: { title: string; sub: string; onCli
   );
 }
 
-function Who({ owed, contacts, onPick, heading = "Owed a thank-you" }: { owed: { c: Contact; label: string }[]; contacts: Contact[]; onPick: (c: Contact) => void; heading?: string }) {
+export function Who({ owed, contacts, onPick, heading = "Owed a thank-you", empty = "Nobody's waiting on one. Search above for anyone else." }: { owed: { c: Contact; label: string }[]; contacts: Contact[]; onPick: (c: Contact) => void; heading?: string; empty?: string }) {
   const [q, setQ] = useState("");
   const t = q.trim().toLowerCase();
   const hits = t ? contacts.filter((x) => `${x.name} ${x.bank}`.toLowerCase().includes(t)).slice(0, 12) : [];
@@ -350,14 +360,14 @@ function Who({ owed, contacts, onPick, heading = "Owed a thank-you" }: { owed: {
           <h2 id="owed-h" className="text-[13px] font-semibold text-muted">
             {heading}
           </h2>
-          <PeopleList people={owed} onPick={onPick} empty="Nobody's waiting on one. Search above for anyone else." />
+          <PeopleList people={owed} onPick={onPick} empty={empty} />
         </section>
       ) : null}
     </div>
   );
 }
 
-function PeopleList({ people, onPick, empty }: { people: { c: Contact; label: string }[]; onPick: (c: Contact) => void; empty: string }) {
+export function PeopleList({ people, onPick, empty }: { people: { c: Contact; label: string }[]; onPick: (c: Contact) => void; empty: string }) {
   if (!people.length) return empty ? <p className="rounded-xl border border-line bg-panel px-4 py-3 text-[14px] text-muted">{empty}</p> : null;
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel">
@@ -376,7 +386,7 @@ function PeopleList({ people, onPick, empty }: { people: { c: Contact; label: st
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="grid grid-cols-[minmax(0,1fr)] gap-1">
       <span className="text-[13px] font-semibold text-muted">{label}</span>
@@ -385,7 +395,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function BigButton({ onClick, busy, children }: { onClick: () => void; busy?: boolean; children: ReactNode }) {
+export function BigButton({ onClick, busy, children }: { onClick: () => void; busy?: boolean; children: ReactNode }) {
   return (
     <button type="button" onClick={onClick} disabled={busy} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brass-strong text-[16px] font-semibold text-white disabled:opacity-80">
       {busy && <Loader2 className="size-4 animate-spin" />}

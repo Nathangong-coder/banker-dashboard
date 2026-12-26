@@ -55,6 +55,7 @@ npm run check:mcp                             # ChatGPT / Claude connector: OAut
 npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
 npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
 npm run check:quickemail                      # /thank-you + /session-email: session names cleaned to the bank, the info-session template word for word
+npm run check:smartreply                      # Smart reply: made-up emails of each kind → the reply, never an invented time / name / firm [-- --show]
 npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
@@ -2805,3 +2806,31 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `mobile/src/lib/work.ts` (simplified copies of followups / coldSections / outreachBoard). Thank-you = the website's
   QuickEmail steps with the step bar. Sizes / corners follow the website (`theme.ts#type`, `radius`); light / dark =
   `theme.ts#useScheme` (Appearance.setColorScheme only on phones). Checked in the Expo web export at 390 px.
+
+## Smart reply (owner, 2026-12-26; `check:smartreply`)
+
+- **What:** a draft answer to a banker who wrote back, for you to check, then your Gmail drafts in the same thread. **It never sends,
+  schedules or drafts by itself** (no unapproved drafts): nothing is written until you press "Write a reply", nothing reaches Gmail until "Put
+  in Gmail drafts". `/smart-reply` (`components/SmartReplyFlow.tsx`, `?id=<contact>`; Step 3 · Replies, phone home, a "Reply" button on What you owe):
+  who (`useOwedReplies` = `todoRows` kind "reply") → their email → the draft → done (`handledAt`, a history note, "Put them back").
+- **Rules first** (`lib/smartReply.ts`, pure, also run on the server): `readReply` = kind + the sentence that decided it. confirm (an exact time:
+  yes only if it's free, else your free times and it says so) | offer (your Settings scheduling reply + `freeWindows`) | resume (attached) | answer
+  (their question becomes a blank, advice is thanked) | later (+ a `coverage.reminders` reminder) | decline (`lib/decline.ts`, moved out of
+  gmail.ts). The kind, time and zone can be changed on the draft; edits it replaces can be brought back.
+- **Never invented:** `composeReply` writes fixed wording with `[[AI: …]]` blanks; `finishReply` drops a fill with a time, number, name
+  or firm that isn't in their email, your profile or your templates (`ungrounded`) and uses the plain line. No AI key = `[Your answer: <their
+  question>]`, and `replyProblems` blocks Gmail until it's filled in. A time the AI read must be in their email too (`withParsed`).
+- **Your own wording:** a template named "Reply: confirm / times / resume / thanks / later / decline" (or id `tpl_reply_<kind>`) is used
+  instead. Those never count as first-email templates (`lib/replyTemplate.ts#firstEmailTemplates`): use that, not `kind === "initial"` alone.
+- **Before drafting** it looks for a newer email from them; a second reply to the same email writes over the first draft (`contact.replyDraft`).
+- **Phone app:** `mobile/src/app/smart-reply.tsx` + `POST /api/mobile/reply` (`lib/server/smartReply.ts`: their newest email with Gmail read, else the
+  saved text, else paste; calendar busy when connected) → `/api/mobile/draft` with `threadId`, `inReplyTo` (one `<id@host>`, checked), `draftId`. **No AI
+  on the phone**: your keys never go to the server's own code, so blanks come back as `[Your answer: …]`. Sample replies in `mobile/src/lib/reply.ts`
+  must equal what the lib writes (checked).
+- **`?id=` links:** read them with `useSearchParams`. `window.location` still holds the old page's address while a link inside the app draws the
+  next page (Reply on What you owe opened the "who" step). Fixed in /invite and the thank-you pages too (a name under "Owed a thank-you" opened "Who?").
+- Demo: Rosa (a time), Julian (wants times), Theo (resume + a question), Maya (January).
+- **Tested 2026-12-26:** the check (made-up emails of every kind); the 127.0.0.1 demo at 1400 / 390 px and the Expo web export at 390 px (no sideways scroll, console clean); the
+  phone's two server routes end to end against an in-memory store and a fake Google: the draft lands in the thread with In-Reply-To, a second one writes over it, nothing is ever
+  sent. New demo people push others down the connector's first 25 to-dos, and the store reviewers look for Maya there (`check:mcp`).
+- **Not run:** real Gmail (reading, a real threaded draft, the newer-email check), the AI blanks with a real key, a real calendar, a deployed server, a phone.

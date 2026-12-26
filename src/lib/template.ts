@@ -1,3 +1,4 @@
+import { firstEmailTemplates } from "./replyTemplate";
 import type { Contact, EmailBase, RequiredFact, Settings, Template } from "./types";
 import { ORIGINAL_BASE } from "./defaults";
 import { hookFor } from "./hooks";
@@ -143,7 +144,7 @@ const SENIOR = /\b(vp|vice president|director|md|managing director|partner|head|
 
 /** Non-AI fallback: keyword rules over the contact's notes/school/title, matched against template names. */
 export function ruleAssign(c: Contact, templates: Template[]): Template | undefined {
-  const initial = templates.filter((t) => t.kind === "initial");
+  const initial = firstEmailTemplates(templates);
   // The outreach-rules template picks its own subject and hook per person, so it covers everyone.
   const outreach = initial.find((t) => /\{\{\s*outreach_hook\s*\}\}/.test(t.body));
   if (outreach) return outreach;

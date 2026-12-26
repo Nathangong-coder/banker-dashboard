@@ -70,6 +70,7 @@
     "check:stages": "tsx scripts/check-stages.mts",
     "check:mobile": "tsx --conditions=react-server scripts/check-mobile.mts",
     "check:quickemail": "tsx scripts/check-quickemail.mts",
+    "check:smartreply": "tsx --conditions=react-server scripts/check-smartreply.mts",
     "check:openings": "tsx scripts/check-openings.mts"
   },
   "dependencies": {

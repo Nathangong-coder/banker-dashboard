@@ -1,5 +1,6 @@
 "use client";
 
+import { firstEmailTemplates } from "./replyTemplate";
 import { blobs, useStore } from "./store";
 import { aiFill } from "./draftFill";
 import { connectGmail, upsertDraft } from "./gmail";
@@ -71,7 +72,7 @@ export interface DraftResult {
 export async function draftFirstEmails(ids: string[], opts: { allowSenior?: boolean; skip?: Set<string>; onProgress?: (done: number, total: number) => void } = {}): Promise<DraftResult> {
   const s = useStore.getState();
   const { settings, templates } = s;
-  const initial = templates.filter((t) => t.kind === "initial");
+  const initial = firstEmailTemplates(templates);
   const chosen = s.contacts.filter((c) => ids.includes(c.id) && !opts.skip?.has(c.id) && (c.templateId || initial[0]));
   const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [], checks: [] };
   out.unverified = chosen.filter((c) => !emailUsable(c));

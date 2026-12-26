@@ -38,7 +38,9 @@ export default function PrivacyPage() {
         <b>The phone app.</b> The {SITE.name} app for iPhone and Android signs in with the same Google sign-in and uses the same account. It keeps its
         session token in the phone&apos;s secure keychain (iOS Keychain / Android Keystore) and a copy of your account&apos;s data on the phone so it
         opens offline; signing out removes both. Thank-you emails you write in the app go into your Gmail drafts through your Connect Google connection
-        (your resume attached for info-session thank-yous); nothing is sent from the app. You can delete your account from the app (You → Delete my
+        (your resume attached for info-session thank-yous); nothing is sent from the app. When you write a <b>Smart reply</b> in the app, our server
+        reads that person&apos;s newest email to you (with reply tracking on, else the copy in your account) and, if your calendar is connected, your
+        busy times, writes the draft by fixed rules (no AI) and sends it to your phone; it stores none of that. You can delete your account from the app (You → Delete my
         account), which deletes it everywhere.
       </p>
       <p className="mt-3">
@@ -172,6 +174,12 @@ export default function PrivacyPage() {
         for, and their phone number), and your Google Calendar (<code>calendar.events</code> and <code>calendar.freebusy</code>, granted with Connect
         Google or as a separate permission in your browser): your free/busy times, so offered times skip your events, and creating the call event
         with the banker as a guest. Calendar data is used only in your browser and isn&apos;t stored on our server. If an AI model is set up, the text of that one reply is sent to it to read the request.
+      </p>
+      <p>
+        If you use <b>Smart reply</b>, your browser reads the newest email from the person you picked and writes a draft answer for you to check.
+        If you check your calendar for it, it reads your free/busy times the same way. The email&apos;s text stays with that contact in your account. If an AI
+        model is set up, it may get that email&apos;s text when it seems to suggest a time, and, to fill in a sentence, the line it answers with your profile and pitch.
+        Nothing is written until you ask, and it only ever makes a Gmail draft: it never sends or schedules one.
       </p>
       <p>
         To protect you from emailing senior bankers by mistake, your browser lists your Gmail drafts and scheduled emails (recipients and subject

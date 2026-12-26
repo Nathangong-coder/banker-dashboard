@@ -1,6 +1,7 @@
 import { Linking, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useData } from "@/lib/data";
+import { owedReplies } from "@/lib/reply";
 import { Button, Card, Note, Row, Screen, Section, initialsOf, Title } from "@/components/ui";
 import { space, type, useColors } from "@/lib/theme";
 
@@ -25,7 +26,8 @@ export default function Person() {
         </Text>
         <Text style={[type.body, { color: c.muted, textAlign: "center" }]}>{[p.position, p.bank, [p.region, p.team].filter((x) => x && x !== "Other").join(" ")].filter(Boolean).join(" · ")}</Text>
       </View>
-      <Button label="Write a thank-you" icon="mail" onPress={() => router.push({ pathname: "/thank-you", params: { id: p.id } })} />
+      {owedReplies([p]).length ? <Button label="Write a reply" icon="sparkles-outline" onPress={() => router.push({ pathname: "/smart-reply", params: { id: p.id } })} /> : null}
+      <Button label="Write a thank-you" kind={owedReplies([p]).length ? "secondary" : "primary"} icon="mail" onPress={() => router.push({ pathname: "/thank-you", params: { id: p.id } })} />
       <View style={{ flexDirection: "row", gap: space.s }}>
         <Button label="Prep" kind="secondary" icon="chatbubbles-outline" onPress={() => router.push(`/chat-prep/${p.id}`)} style={{ flex: 1 }} />
         <Button label="LinkedIn" kind="secondary" icon="logo-linkedin" onPress={() => Linking.openURL(linkedin)} style={{ flex: 1 }} />

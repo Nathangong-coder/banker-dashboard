@@ -214,6 +214,8 @@ export interface Contact {
    * AI's read of it when a model is set up ("reach out in January" → `later`).
    */
   lastReply?: { at: string; messageId: string; threadId?: string; text: string; summary?: string; kind?: string; needsReply?: boolean; later?: string };
+  /** The Smart reply you put in Gmail for their email `to` (Gmail message id): writing it again updates that draft. */
+  replyDraft?: { gmailDraftId: string; to?: string; at: string };
   /** Their whole email conversation with you, both directions (lib/mailLedger.ts; api/server/conversation). */
   mail?: import("./mailLedger").MailLedger;
   /**

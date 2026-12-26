@@ -67,7 +67,7 @@ function Tile({ href, icon: Icon, title, line, count }: { href: string; icon: Co
 /**
  * Home on a phone (owner, 2026-12-24: "re-design the homepage of the mobile app so it's only the most important
  * things"): big tiles for the jobs done on the go (thank-you email, info session email, calendar invite, info session
- * notes, prep for a chat, interview prep), Smart reply (coming soon), then who's owed a thank-you, who you met at an
+ * notes, prep for a chat, interview prep), Smart reply (people waiting on an answer), then who's owed a thank-you, who you met at an
  * info session and haven't emailed, and what's coming up. The charts stay on the computer's home page.
  */
 export function PhoneHome({ title }: { title: string }) {

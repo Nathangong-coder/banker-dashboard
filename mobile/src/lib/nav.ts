@@ -26,6 +26,7 @@ export const STEPS: NavStep[] = [
     label: "Replies",
     job: "Answer, thank and book chats",
     pages: [
+      { href: "/smart-reply", label: "Smart reply", icon: "sparkles-outline" },
       { href: "/thank-you", label: "Write a thank-you", icon: "heart-outline" },
       { href: "/session-email", label: "Info session email", icon: "easel-outline", separateOnly: true },
       { href: "/invite", label: "Calendar invite", icon: "calendar-outline" },

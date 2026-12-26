@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "@/components/Link";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { ArrowLeft, ChevronRight, Search } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Contact } from "@/lib/types";
@@ -13,12 +14,32 @@ import { Input } from "@/components/ui";
  * the phone home and the computer). Pick who (people who replied and still need a call first), then the same invite
  * form as a person's page: their time zone, phone, date and time, and a preview of the event in your format
  * ("Nathan <> Rohan Coffee Chat" / "Nathan (425-…) to call Rohan (415-…) at 2:30 PM PT"; Settings → Email →
- * Scheduling). ?id=<contact> opens straight on the form.
+ * Scheduling). ?id=<contact> opens straight on the form; &at=<ISO>&tz=<zone> fills in the time (Smart reply).
  */
 export default function InvitePage() {
+  return (
+    <Suspense>
+      <Invite />
+    </Suspense>
+  );
+}
+
+function Invite() {
+  // useSearchParams, not window.location: a link inside the app draws the page before the address bar changes.
+  const params = useSearchParams();
   const contacts = useStore((s) => s.contacts);
-  const [id, setId] = useState(() => new URLSearchParams(window.location.search).get("id") ?? "");
+  const [id, setId] = useState(() => params.get("id") ?? "");
   const [done, setDone] = useState(false);
+  const [agreed] = useState(() => {
+    const at = params.get("at") ?? "";
+    const tz = params.get("tz") ?? "";
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: tz || "none" });
+    } catch {
+      return undefined;
+    }
+    return Number.isNaN(Date.parse(at)) ? undefined : { id: params.get("id"), at, tz };
+  });
   const c = contacts.find((x) => x.id === id);
   const waiting = useMemo(() => repliedToSchedule(contacts), [contacts]);
   const [q, setQ] = useState("");
@@ -45,7 +66,7 @@ export default function InvitePage() {
           </div>
         ) : (
           <div className="rounded-xl border border-line bg-panel p-4">
-            <CallInvite c={c} onClose={() => setDone(true)} />
+            <CallInvite c={c} initial={agreed?.id === c.id ? agreed : undefined} onClose={() => setDone(true)} />
           </div>
         )
       ) : (
