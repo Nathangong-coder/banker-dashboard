@@ -35,18 +35,18 @@ export const REPLY_EXAMPLES: ReplyExample[] = [
   {
     situation: "They introduced you to a colleague (copied on the email)",
     theirs: "Hi Alex! Sure thing, thanks for having us on campus. Jordan is copied here and would be a great next conversation!",
-    reply: "Thank you so much for connecting me with Jordan, I really appreciate it! I'll reach out to Jordan directly so I don't crowd your inbox.\n\nIt was great hearing how the team works through a sell-side process, and I hope our paths cross again soon.",
+    reply: "Thank you so much for connecting me with Jordan, I really appreciate it! I'll reach out to Jordan directly so I don't crowd your inbox.\n\nIt was great having you on campus, and I hope our paths cross again soon.",
   },
   {
     situation: "They asked why you're interested",
     theirs: "Thanks for reaching out. Before we find time, can you tell me a bit about why you're interested in tech banking specifically?",
-    you: "Worked on a software sell-side during a summer internship; economics major",
+    you: "Worked on a software sell-side during a summer internship; liked how much of the story came down to the product",
     reply: "Of course! I worked on a software sell-side during my internship last summer, and what stuck with me was how much of the story came down to the product and who was using it, not just the numbers. That's what got me looking at tech groups in particular.\n\nI'd love to hear what drew you to it whenever you have a few minutes.",
   },
   {
     situation: "They gave advice and wished you luck",
     theirs: "I'm slammed this month so can't do a call, but my advice: know your accounting cold and read a few merger proxies. Good luck!",
-    reply: "Thank you for the advice, especially with how busy you are! I've been working through accounting already, but I hadn't thought to read merger proxies, so I'll pull a couple this week.\n\nGood luck with everything on your plate this month, and I'd love to stay in touch.",
+    reply: "Thank you for the advice, especially with how busy you are! I'll make accounting the priority, and I'll pull a couple of merger proxies to read this week.\n\nGood luck with everything on your plate this month, and I'd love to stay in touch.",
   },
   {
     situation: "They said no, or pointed you to recruiting",
