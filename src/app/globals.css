@@ -548,20 +548,3 @@ thead th {
 [data-home="app"] [data-landing-wait] {
   display: flex;
 }
-
-/* Analytics: the pies fill up once from the middle (and again when you switch what is compared). */
-@keyframes pie-fill {
-  from {
-    transform: scale(0.35);
-    opacity: 0;
-  }
-}
-.pie-fill {
-  transform-origin: 0 0;
-  animation: pie-fill 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pie-fill {
-    animation: none;
-  }
-}

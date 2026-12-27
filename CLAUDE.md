@@ -2935,13 +2935,13 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 
 - **Why:** "the current UI is very dubious… % opened and % replied should look similar… separated by section but very similar… a way to expand and see what these mean".
   Before the tags, Analytics compared what the dashboard had *recorded* on the contact (`draftMeta`, `trial`, `followUpLog`), so mail written or changed in Gmail was missing or guessed.
-- **`lib/emailInsights.ts`** (pure): `sections(kind, ctx)` → lenses (`of(row)` = the ONE group an email is in, so the pies add up) → `groupsOf` → `Numbers` (sent, replied, opened, each
+- **`lib/emailInsights.ts`** (pure): `sections(kind, ctx)` → lenses (`of(row)` = the ONE group an email is in, so a stacked bar of them adds up) → `groupsOf` → `Numbers` (sent, replied, opened, each
   a rate with its likely range). First emails: Tailored or template, The hook, What you have in common, When you send, Their job. Follow-ups: Which follow-up, When you send, Who, Where
   (a follow-up takes its tie from the first email, `EmailRow.first`). To add a comparison, add a lens with a `help` sentence; nothing else.
 - **Rules:** opened = tracked emails only, per email (`emailOpens`), and one they answered was opened. Under 8 emails (`MIN_EMAILS`) = pale row and slice, never named as best. `takeaway` says "unlikely to be
   luck" only with 30+ on both sides and p < 0.05. Not counted: under 3 days old without an answer, bounced, met / introduced / known first, test contacts with a personal address.
-- **`components/EmailAnalytics.tsx`**: two rings (Opened, Replied), then one `SectionCard` per section: `charts.tsx#FillPie` (slice width = emails, filled AREA = rate, blue opened, green replied) beside the same
-  numbers as rows; click = its emails. Help = a side panel (`HELP` + each lens' help + `emailTags.ts#tagHelp` per tag); the "?" on a card opens it there. Keep both numbers drawn the same way.
+- **`components/EmailAnalytics.tsx`**: an overview (the two numbers, what came of it, emails per week), then one `SectionCard` per section, drawn as picked at the top (next section);
+  click = its emails. Help = a side panel (`HELP` + each lens' help + `emailTags.ts#tagHelp` per tag); the "?" on a card opens it there. Keep both numbers drawn the same way.
 - **Tagger 2** (tested on 82 of the owner's real sent emails, read only, nothing kept in the repo): new tags "tailored - by hand", "something else you share", older tech and opener lines, "says you applied", "other follow-up";
   "known" people (introduced, met before) aren't cold. A new personalised wording that reads as template = add it to `TAILORED`, raise `TAGGER`.
 - The Email opens tab is gone (numbers in the rings; every open is on /tracking).
@@ -2956,3 +2956,14 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - "Not emailed" = `waitingByTie`: people in the tracker with that tie (not held back for their title); a row's list has "Write to them" (`/drafts?ids=`) and about how many replies to expect.
 - **The hook** starts with "What it's about" (their career, a tie, both, neither). "Line about you" finds every hook in Settings by its own words (`emailTags.ts#hookLines`, tag `about-<hook id>`), any field.
 - Not built: an on-purpose test (some alumni get a plain email so there is a real comparison), and numbers from other Coverage users.
+
+## No split pies; the page fills itself in (owner, 2026-12-27; `check:tags`)
+
+- **Why:** "i don't know if i like split pie charts… you can try stacked bar charts like with deepseek usage", "generate 3 mockups for me to choose from", "make sure that this can auto-apply to my data".
+- **Three chart styles** (`components/EmailCharts.tsx`, icon switch at the top, `?chart=`, localStorage `coverage:analytics:chart`): `results` (default: one stacked bar per group, length = emails sent,
+  replied / opened / nothing seen; two cards a row), `weeks` (stacked columns per week, one color per group, plain groups gray, ordered ones one hue), `range` (two dots with their likely range).
+  They are there for the owner to choose from: once they pick, delete the other two and the switch. No split or filling pies, no progress rings on this page.
+- **Nothing to press:** opening Analytics (`TagNow`) or a background sync reads and tags everyone not read yet, until done (`emailTagsRun.ts#tagSentEmails` → `emailTags.ts#readInTurns`: 10 people a
+  call, waits when Gmail asks to slow down, stops after 3 tries in a row). Only "sync by hand" still shows a link to press. A raised `TAGGER` or a new wording re-reads by itself the same way.
+- Needs Connect Google with "View your email messages"; without it the page says so and links there. Opens only exist for emails sent with open tracking on.
+- Tested 2026-12-27: 34 made-up people in a browser with a stand-in for the server route (one "slow down", and one run without access). **Not run:** the owner's real Gmail (needs a deploy).

@@ -262,6 +262,37 @@ export function tagDue(c: Contact, key: string): boolean {
   return !!last && Date.parse(last) > Date.parse(e.at);
 }
 
+/**
+ * Go through everyone, a few per call, until all are done (owner, 2026-12-27: tags fill in by themselves). Whoever a call
+ * hands back goes to the end of the line; a call that brings nothing back is Gmail asking to slow down, so it waits, a
+ * little longer each time, and stops after `tries` of those in a row. `call` answers with who is done, or null to stop.
+ * Returns how many are left.
+ */
+export async function readInTurns<P extends { contactId: string }>(people: P[], call: (some: P[]) => Promise<string[] | null>, wait: (ms: number) => Promise<unknown>, size = 10, tries = 3): Promise<number> {
+  let line = [...people];
+  const back = new Map<string, number>();
+  let slow = 0;
+  let skipped = 0;
+  while (line.length) {
+    const some = line.slice(0, size);
+    const done = await call(some);
+    if (!done) break;
+    const ok = new Set(done);
+    line = line.slice(size);
+    if (some.some((p) => ok.has(p.contactId))) slow = 0;
+    else if (++slow >= tries) return skipped + some.length + line.length;
+    else await wait(slow * 15_000);
+    for (const p of some.filter((x) => !ok.has(x.contactId))) {
+      const n = (back.get(p.contactId) ?? 0) + 1;
+      back.set(p.contactId, n);
+      // Someone who fails every time isn't worth holding up the rest: the next sync tries again.
+      if (n < tries) line.push(p);
+      else skipped++;
+    }
+  }
+  return skipped + line.length;
+}
+
 export type RowKind = "first" | "followup";
 export interface EmailRow {
   contact: Contact;

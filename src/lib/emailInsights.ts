@@ -3,7 +3,7 @@
  * comparison, who you're sending it to, tailored v1 vs template"; "% opened and % replied should look similar").
  *
  * Every comparison has the same shape: a section asks one question, a lens splits the emails into groups (each email in
- * ONE group, so a pie of them is honest), and every group has the same two numbers, opened and replied. Pure; covered
+ * ONE group, so a stacked bar of them adds up), and every group has the same two numbers, opened and replied. Pure; covered
  * by `npm run check:tags`. The help texts live here too, next to the rules they explain.
  */
 import type { Settings, Template } from "./types";
@@ -102,6 +102,8 @@ export interface Lens {
   /** What is being compared, for the help. */
   help: string;
   of: (r: EmailRow) => Key | undefined;
+  /** Its groups have a natural order (hours, days, how long you waited): one hue, light to dark. */
+  ordered?: boolean;
   /** Compare each tie with similar people who got no tie, and count who is left to email. */
   ties?: boolean;
   /** Its own sentences instead of "most opens / most replies". */
@@ -184,6 +186,7 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
   const level: Lens = {
     id: "level",
     label: "Title",
+    ordered: true,
     help: "Their title in your tracker.",
     of: (r) => {
       const l = seniorityOf(r.contact.position ?? "");
@@ -197,7 +200,7 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
       {
         id: "tie",
         label: "Fellow …",
-        help: "Each tie on its own. You can only name a tie someone really has, so comparing them head to head isn't fair: they go to different people. The upright line on each bar fixes that. It is how similar people (same kind of bank, title and tailored or not) reacted when no tie was named. Past the line = naming the tie helped.",
+        help: "Each tie on its own. You can only name a tie someone really has, so comparing them head to head isn't fair: they go to different people. The number after “vs” (the upright line in the other two charts) fixes that. It is how similar people (same kind of bank, title and tailored or not) reacted when no tie was named. Above it = naming the tie helped.",
         of: pick(of("connection").map((t) => (t.id === "tie-none" ? { ...t, label: NO_TIE } : t)), undefined, tie),
         ties: true,
         notes: (g) => [tieNote(g, "opened"), tieNote(g, "replied")],
@@ -233,6 +236,7 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
   const hour: Lens = {
     id: "hour",
     label: "Time of day",
+    ordered: true,
     help: "When it landed, on their clock (New York emails in Eastern time). Emails whose time isn't known are left out.",
     of: (r) => {
       if (!r.at || noTime(r.at)) return undefined;
@@ -244,6 +248,7 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
   const day: Lens = {
     id: "day",
     label: "Day of the week",
+    ordered: true,
     help: "The day it landed, where they are.",
     of: (r) => {
       if (!r.at) return undefined;
@@ -271,6 +276,7 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
           {
             id: "gap",
             label: "Days waited",
+            ordered: true,
             help: "Days between this follow-up and the email before it.",
             of: (r) => {
               if (r.gap === undefined) return undefined;
@@ -361,38 +367,78 @@ export interface Week {
   /** Tracked and not opened, or not tracked: no sign of them yet. */
   silent: number;
 }
-/** The last `weeks` weeks (Monday), oldest first: what became of the emails sent in each. */
-export function weeksOf(rows: EmailRow[], opens: Map<string, boolean>, weeks = 12, now = Date.now()): Week[] {
-  const monday = (ms: number) => {
-    const d = new Date(ms);
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    return d;
-  };
-  const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const out = Array.from({ length: weeks }, (_, i): Week => {
+const monday = (ms: number) => {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+};
+const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** The Mondays of the last `weeks` weeks, oldest first; from your first email on if that was later (8 weeks at least). */
+function weekKeys(rows: EmailRow[], weeks: number, now: number) {
+  const first = Math.min(now, ...rows.filter((r) => r.at && r.outcome !== "upcoming").map((r) => Date.parse(r.at!)));
+  weeks = Math.min(weeks, Math.max(8, Math.round((monday(now).getTime() - monday(first).getTime()) / (7 * 86_400_000)) + 1));
+  return Array.from({ length: weeks }, (_, i) => {
     const d = monday(now);
     d.setDate(d.getDate() - 7 * (weeks - 1 - i));
-    return { week: key(d), replied: 0, opened: 0, silent: 0 };
+    return dayKey(d);
   });
-  const by = new Map(out.map((w) => [w.week, w]));
-  for (const r of rows) {
-    const w = r.at && r.outcome !== "upcoming" ? by.get(key(monday(Date.parse(r.at)))) : undefined;
-    if (w) w[answered(r) ? "replied" : opens.get(`${r.contact.id}:${r.step}`) ? "opened" : "silent"]++;
-  }
+}
+
+/** What has become of one sent email: every email is exactly one of these, tracked or not. */
+export type Fate = "replied" | "opened" | "silent";
+export const fateOf = (r: EmailRow, opens: Map<string, boolean>): Fate => (answered(r) ? "replied" : opens.get(`${r.contact.id}:${r.step}`) ? "opened" : "silent");
+export function fates(rows: EmailRow[], opens: Map<string, boolean>): Record<Fate, number> {
+  const out = { replied: 0, opened: 0, silent: 0 };
+  for (const r of rows) if (r.outcome !== "upcoming") out[fateOf(r, opens)]++;
   return out;
+}
+
+/** The last `weeks` weeks (Monday), oldest first: what became of the emails sent in each. */
+export function weeksOf(rows: EmailRow[], opens: Map<string, boolean>, weeks = 12, now = Date.now()): Week[] {
+  const by = new Map<string, EmailRow[]>(weekKeys(rows, weeks, now).map((w) => [w, []]));
+  for (const r of rows) if (r.at) by.get(dayKey(monday(Date.parse(r.at))))?.push(r);
+  return [...by].map(([week, list]) => ({ week, ...fates(list, opens) }));
+}
+
+export type Measure = "sent" | "opened" | "replied";
+/** Per group, how many emails of each week were sent / opened / answered (an answered email was opened). */
+export function weeklyGroups(groups: { key: string; rows: EmailRow[] }[], opens: Map<string, boolean>, what: Measure, weeks = 12, now = Date.now()): { weeks: string[]; values: Map<string, number[]> } {
+  const keys = weekKeys(groups.flatMap((g) => g.rows), weeks, now);
+  const at = new Map(keys.map((k, i) => [k, i]));
+  const values = new Map<string, number[]>();
+  for (const g of groups) {
+    const v = keys.map(() => 0);
+    for (const r of g.rows) {
+      const i = r.at && r.outcome !== "upcoming" ? at.get(dayKey(monday(Date.parse(r.at)))) : undefined;
+      if (i === undefined) continue;
+      const f = fateOf(r, opens);
+      if (what === "sent" || f === "replied" || (what === "opened" && f === "opened")) v[i]++;
+    }
+    values.set(g.key, v);
+  }
+  return { weeks: keys, values };
 }
 
 /* ---------------- help ---------------- */
 
 /** "How to read this page", in the order someone new would ask. */
 export const HELP: { id: string; q: string; a: string[] }[] = [
-  { id: "chart", q: "How do I read the pies?", a: ["Each slice is a group of emails, and a wider slice means you sent more of them.", "The slice fills up from the middle: blue is the share they opened, green is the share they answered. A slice filled to the edge is 100%.", "Point at a slice or a row to see its numbers. Press a row to see the emails behind it."] },
+  {
+    id: "chart",
+    q: "How do I read the charts?",
+    a: [
+      "Every row is a group of emails, with the share they opened and the share they answered on the right. Press a row to see the emails behind it. The three buttons at the top show the same emails three ways.",
+      "What came of them: one bar per group, longer when you sent more. Green is answered, blue is opened with no answer, gray is nothing seen yet (not opened, or not tracked).",
+      "Week by week: a column per week, one color per group. Pick whether it counts emails sent, opened or answered.",
+      "How sure it is: blue is opened, green is answered. The soft band around each dot is where the real number probably is, and it gets shorter as you send more.",
+    ],
+  },
   { id: "replied", q: "What counts as replied?", a: ["They wrote back at least once, or you had a call. Out-of-office messages and bounces don't count.", `“Then went quiet” is part of it: they answered, you wrote back, and nothing came for ${QUIET_AFTER_DAYS} days.`, "A reply counts for the first email and for the follow-up it came after."] },
   { id: "opened", q: "What counts as opened?", a: ["A person loaded the hidden image in the email, or answered it. Security scanners don't count.", "Only emails sent while open tracking was on are in this number, so it is usually out of fewer emails than replied.", "The real share is probably higher: Outlook often blocks images, and those opens can't be seen."] },
   { id: "which", q: "Which emails are counted?", a: ["Cold emails to bankers in your tracker: first emails, or follow-ups if you switch to them.", `An email sent less than ${TOO_NEW_DAYS} days ago with no answer waits: it isn't counted for or against you yet.`, "Left out: bounced emails, thank-yous, people you met or were introduced to first, and test contacts with a personal address."] },
-  { id: "line", q: "What is the upright line on the “Fellow …” bars?", a: ["A fair point to compare with. You can only name a tie someone really has, and people with that tie may work at easier or harder banks than everyone else.", "So Coverage looks at the emails where you named nothing you share, learns how each kind of bank, title and tailored or template email did there, and works out what these same people would have done. That is the line.", "It is an estimate. With few emails it sits close to your overall rate, and the sentence above says when the gap could still be luck."] },
-  { id: "few", q: "Why are some rows and slices pale?", a: [`They have fewer than ${MIN_EMAILS} emails. One reply more or less would change the percentage a lot, so don't read anything into it yet.`] },
+  { id: "line", q: "What is “vs” (or the upright line) in “Fellow …”?", a: ["A fair point to compare with. You can only name a tie someone really has, and people with that tie may work at easier or harder banks than everyone else.", "So Coverage looks at the emails where you named nothing you share, learns how each kind of bank, title and tailored or template email did there, and works out what these same people would have done. That is the number after “vs”.", "It is an estimate. With few emails it sits close to your overall rate, and the sentence above says when the gap could still be luck."] },
+  { id: "few", q: "Why are some numbers pale?", a: [`They have fewer than ${MIN_EMAILS} emails. One reply more or less would change the percentage a lot, so don't read anything into it yet.`] },
   { id: "luck", q: "What does “it could still be luck” mean?", a: [`With small numbers, one group can be ahead by chance. Coverage only says a gap is unlikely to be luck when both groups have ${SURE_EMAILS} emails and the difference would show up by chance less than 1 time in 20.`] },
   { id: "tags", q: "How does Coverage know what an email says?", a: ["It reads the words of each email, the ones you already sent in Gmail and the drafts here, and matches them to the wordings listed below. Only the result is kept, and nothing changes in Gmail.", "If you change your wording, give it a name under “Name a new wording” and old emails keep their old group."] },
 ];

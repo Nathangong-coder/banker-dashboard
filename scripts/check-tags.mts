@@ -4,13 +4,13 @@
  * are recognized, your own tags win, follow-ups and answers are counted on the right email, and the numbers add up.
  */
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, FOLLOW_UP_NEW, ORIGINAL_BASE, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "../src/lib/defaults";
-import { TAILORED, emailRows, tagDue, tagFirst, tagFollowUp, tagList, tagHelp, tagSent, taggerKey, validRule, withTag, type SentEmail } from "../src/lib/emailTags";
+import { TAILORED, emailRows, readInTurns, tagDue, tagFirst, tagFollowUp, tagList, tagHelp, tagSent, taggerKey, validRule, withTag, type SentEmail } from "../src/lib/emailTags";
 import { OUTREACH_EXPERIMENT_IDS as X, composeOutreach, tailorCandidates } from "../src/lib/outreach";
 import { putQuestion } from "../src/lib/draftSlots";
 import { plainQuestion } from "../src/lib/tailorFacts";
 import { withSignature } from "../src/lib/emailFormat";
 import { fillPlaceholders } from "../src/lib/template";
-import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeksOf } from "../src/lib/emailInsights";
+import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeklyGroups, weeksOf } from "../src/lib/emailInsights";
 import { learnPlain, tieNote, waitingByTie, withExpected } from "../src/lib/tieCompare";
 import type { TrackedMessage } from "../src/lib/opens";
 import type { Contact, Settings } from "../src/lib/types";
@@ -155,7 +155,7 @@ for (const kind of ["first", "followup"] as const)
       const sentN = list2.filter((r) => r.outcome !== "upcoming").length;
       if (groups.reduce((a, x) => a + x.sent, 0) + left !== sentN || !l.help || new Set(groups.map((x) => x.key)).size !== groups.length) odd++;
     }
-ok(!odd, "every comparison puts each email in one group (a pie of them adds up) and explains itself", odd);
+ok(!odd, "every comparison puts each email in one group (so a stacked bar of them adds up) and explains itself", odd);
 ok(groupsOf(lens("gap", "followup"), silent.filter((r) => r.kind === "followup"), opens).groups.map((x) => x.label).join() === "6 to 8 days", "days waited before a follow-up", silent.map((r) => r.gap));
 const fake = (label: string, n: number, of: number) => ({ ...v1, key: label, label, sent: of, replied: { n, of, rate: n / of, lo: 0, hi: 1 } });
 ok(/too few emails/.test(takeaway([fake("A", 1, 2), fake("B", 3, 20)], "replied")) && MIN_EMAILS === 8, "under 8 emails: no winner");
@@ -163,7 +163,35 @@ const sure = [fake("A", 40, 100), fake("B", 10, 100)];
 ok(/could still be luck/.test(takeaway([fake("A", 4, 20), fake("B", 2, 20)], "replied")) && takeaway(sure, "replied") === "Most replies: A, 40% against 10% for B. That gap is unlikely to be luck.", "a lead is only called real when it is", takeaway(sure, "replied"));
 ok(rows(read([sent(20, first.body), sent(13, fu(1))], {}))[1].first?.includes("tie-school"), "a follow-up keeps the tie its first email named");
 const weeks = weeksOf(all, opens, 12, NOW);
-ok(weeks.length === 12 && weeks.reduce((a, w) => a + w.replied + w.opened + w.silent, 0) === 5, "week by week adds up to the emails sent", weeks);
+ok(weeks.length === 8 && weeks.reduce((a, w) => a + w.replied + w.opened + w.silent, 0) === 5, "week by week adds up to the emails sent, and skips the empty weeks before you started", weeks);
+{
+  const g = groupsOf(lens("approach"), all, opens).groups;
+  const [a, b, c] = (["sent", "opened", "replied"] as const).map((m) => weeklyGroups(g, opens, m, 12, NOW));
+  const total = (w: typeof a) => [...w.values.values()].flat().reduce((x, y) => x + y, 0);
+  ok(a.weeks.join() === weeks.map((w) => w.week).join() && total(a) === 5 && total(b) === weeks.reduce((x, w) => x + w.replied + w.opened, 0) && total(c) === weeks.reduce((x, w) => x + w.replied, 0), "per group, week by week: the same weeks and the same totals", [total(a), total(b), total(c)]);
+}
+
+console.log("\n— reading sent mail by itself");
+{
+  const all = Array.from({ length: 43 }, (_, i) => ({ contactId: `p${i}` }));
+  const go = async (call: (some: typeof all, n: number) => string[] | null) => {
+    const waits: number[] = [];
+    const seen: string[] = [];
+    let n = 0;
+    const left = await readInTurns(all, async (some) => { const r = call(some, n++); seen.push(...(r ?? [])); return r; }, async (ms) => waits.push(ms));
+    return { left, seen: new Set(seen).size, twice: seen.length - new Set(seen).size, waits, calls: n };
+  };
+  const fine = await go((s) => s.map((p) => p.contactId));
+  ok(!fine.left && fine.seen === 43 && !fine.twice && !fine.waits.length && fine.calls === 5, "everyone is read in one go, once each", fine);
+  const busy = await go((s, n) => (n === 1 || n === 2 ? [] : s.map((p) => p.contactId)));
+  ok(!busy.left && busy.seen === 43 && !busy.twice && busy.waits.join() === "15000,30000", "Gmail asks to slow down: it waits, then finishes by itself", busy);
+  const part = await go((s) => s.filter((p) => p.contactId !== "p7").map((p) => p.contactId));
+  ok(part.left === 1 && part.seen === 42, "one person who keeps failing doesn't stop the others", part);
+  const down = await go(() => []);
+  ok(down.left === 43 && down.calls === 3, "Gmail stays down: it stops after 3 tries, the next sync goes on", down);
+  const none = await go(() => null);
+  ok(none.left === 43 && none.calls === 1, "no Gmail access: it stops right away", none);
+}
 const unexplained = T.filter((x) => x.category !== "opener" && !tagHelp(x.id, S));
 ok(!unexplained.length && HELP.every((h) => h.a.length), "the help explains every tag", unexplained.map((x) => x.id));
 ok(!rows(read([sent(20, first.body)], { email: "someone@gmail.com" })).length, "a test contact (personal address) isn't counted");
