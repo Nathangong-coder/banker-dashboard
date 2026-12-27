@@ -253,5 +253,16 @@ for (const [id, want] of Object.entries(DEMO_REPLIES)) {
 }
 
 if (process.argv.includes("--show")) for (const [, t] of KINDS) console.log(`\n=== ${t}\n--- ${write(t).d.kind}: ${write(t).d.why}\n${write(t).body}\n${write(t).d.notes.map((n) => `  * ${n}`).join("\n")}`);
+/* The gaps real threads showed (2026-12-27), in made-up words. */
+{
+  const at = read;
+  check("a chat that already happened today isn't scheduling", at("Great talking today. Here's the primer I mentioned.").kind === "answer" && at("Thanks for the call earlier today, good luck!").kind !== "offer");
+  check("…but a new day in the same email still is", at("Enjoyed speaking with you yesterday. Does tomorrow work for a follow-up?").kind !== "answer");
+  const prior = { text: "Hi Rosa,\n\nI'm free Thursday, Jan 7: 9 AM - 5 PM.\n\nBest,\nAlex", at: new Date("2027-01-04T16:00:00Z") };
+  const t = at("3pm ET works, thanks!", { prior }).times;
+  check("a time without a day belongs to the one day you offered", t.length === 1 && t[0].at.startsWith("2027-01-07T20:00"), t);
+  check("this afternoon is today", at("Are you free this afternoon at 4pm ET?").times[0]?.at.startsWith("2027-01-04T21:00"), at("Are you free this afternoon at 4pm ET?").times);
+}
+
 console.log(failed ? `\n${failed} failed` : "\nAll smart reply checks passed");
 process.exit(failed ? 1 : 0);

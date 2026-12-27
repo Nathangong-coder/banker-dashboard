@@ -539,6 +539,11 @@ export interface Settings {
      * "Test models on email drafting"). undefined = the main model. The main chain stays behind it as backup.
      */
     drafting?: { provider: AiProvider; model: string };
+    /**
+     * The strong model that suggests replies to bankers (lib/replySuggest.ts; owner, 2026-12-26: "calling a smart model").
+     * undefined = the strongest one your keys unlock (lib/keys.ts#strongestModel).
+     */
+    reply?: { provider: AiProvider; model: string };
   };
   /** Warm follow-up reminders: for everyone (undefined) or only the people you turn on (lib/thinkAbout.ts). */
   warmAlerts?: "everyone" | "picked";

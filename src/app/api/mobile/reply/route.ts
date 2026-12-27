@@ -3,6 +3,8 @@ import { errorResponse } from "@/lib/server/http";
 import { requireUser } from "@/lib/server/users";
 import { replyFromPhone } from "@/lib/server/smartReply";
 
+export const maxDuration = 60;
+
 const zone = z.string().max(64).refine((tz) => {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });

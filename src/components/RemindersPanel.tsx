@@ -262,6 +262,12 @@ export function Reminders() {
               )}
             </Channel>
 
+            <Channel icon={<Bell />} title="Reply alerts" sub="Your phone rings when a banker emails you, even on silent, with a reply ready to send.">
+              <Link href="/reply-alerts" className="text-[13px] font-medium text-brass-ink hover:underline">
+                Set up
+              </Link>
+            </Channel>
+
             <AppliedTexts />
 
             <NewsTexts />

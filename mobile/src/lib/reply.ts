@@ -7,7 +7,7 @@ import type { Contact } from "./types";
  */
 export interface ReplyDraft {
   theirs: { text: string; at?: string; subject: string; threadId?: string; inReplyTo?: string; id?: string };
-  draft: { kind: string; why: string; quote?: string; subject: string; body: string; resume: boolean; notes: string[]; at?: string; tz: string; theyInvite: boolean; phone?: string };
+  draft: { kind: string; why: string; quote?: string; subject: string; body: string; resume: boolean; notes: string[]; at?: string; tz: string; theyInvite: boolean; phone?: string; suggestedBy?: string };
   times: { at: string; label: string }[];
   kinds: { id: string; label: string }[];
   reminder?: { id: string; due: string; note: string; [k: string]: unknown };

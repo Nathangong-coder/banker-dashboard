@@ -108,12 +108,13 @@ export const STAGES: NavCategory[] = [
   {
     stage: 3,
     id: "replies",
-    also: ["/steps/replies"],
+    also: ["/steps/replies", "/reply"],
     label: "Replies",
     icon: MessagesSquare,
     job: "Answer everyone who's talking to you",
     pages: [
       { href: "/smart-reply", label: "Smart reply", icon: Sparkles, hint: "A draft answer to someone who wrote back, for you to check", phone: true },
+      { href: "/reply-alerts", label: "Reply alerts", icon: BellRing, hint: "A call or push the moment a banker emails you, with a reply ready to send", phone: true },
       { href: "/thank-you", label: "Write a thank-you", icon: HeartHandshake, hint: "After a coffee chat or call: what stood out, then a draft in Gmail", phone: true },
       { href: "/session-email", label: "Info session email", icon: Presentation, hint: "Email someone you met at an info session, from your template", phone: true },
       { href: "/invite", label: "Calendar invite", icon: CalendarPlus, hint: "Put a coffee chat on your calendar and invite them, in the IB format", phone: true },
@@ -265,6 +266,7 @@ export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = 
     words: "send window times days sending mode gmail schedule send follow-up days max follow-ups move on live per desk cap tracking opens follow-up timing draft warn notify alerts notifications day 5 day 6 day 7",
   },
   { label: "Call availability & invites", href: "/settings?tab=email&sub=scheduling", words: "availability calendar invite call length scheduling reply times" },
+  { label: "Reply alerts", href: "/reply-alerts", words: "banker emailed call me text me phone ring silent mode instant twilio pushover critical alerts auto send availability reply" },
   { label: "Experiments", href: "/settings?tab=email&sub=experiments", words: "experiments a/b test shared wording base generator" },
   { label: "Search hooks", href: "/settings?tab=email&sub=search", words: "search hooks find people linkedin tailored examples" },
   { label: "AI backup (browser agent)", href: "/settings?tab=data#agent", words: "agent ai backup browser agent model screenshots gmail scheduling fallback linkedin keywords reword" },

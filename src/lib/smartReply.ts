@@ -168,7 +168,7 @@ function itemsIn(sentence: string, said: Day): Item[] {
     const inNext = /next/i.test(m[1] ?? "") || (nextWeek && !/this/i.test(m[1] ?? ""));
     return dayItem(m, inNext ? addDays(nextMonday(said), (wd + 6) % 7) : addDays(said, (wd - wdOf(said) + 7) % 7 || 7));
   });
-  scan(/\b(today|tonight|tomorrow)\b/gi, (m) => dayItem(m, addDays(said, /tomorrow/i.test(m[1]) ? 1 : 0)));
+  scan(/\b(today|tonight|tomorrow|this (?:morning|afternoon|evening))\b/gi, (m) => dayItem(m, addDays(said, /tomorrow/i.test(m[1]) ? 1 : 0)));
 
   // Times, with the dates masked out ("Jan 5-7" is never 5 to 7 o'clock).
   const NOT = "(?!\\s*(?:min|mins|minutes?|hours?|hrs?|people|years?|weeks?|days?|months?|deals?|times|%|k\\b|x\\b))(?![\\d/-])";
@@ -223,7 +223,7 @@ const sentencesOf = (t: string) =>
 const NEG = /\b(can(?:'|’)?t|cannot|won(?:'|’)?t|not (?:free|available|able|around|going to work|work)|doesn(?:'|’)?t work|don(?:'|’)?t work|unavailable|busy|booked|tied up|slammed|swamped|unable|out of (?:the )?office|(?:i(?:'|’)?m|am|be) out)\b/i;
 /** A day / time in these sentences isn't about a call with you. */
 const OTHER_EVENT = /\b(info(?:rmation)? sessions?|webinar|deadline|applications? (?:open|opens|close|closes|are|is|due)|networking event|superday|interviews?|posting|posted|apply (?:by|before)|closes on)\b/i;
-const PAST = /\b(?:great|nice|good|enjoyed|lovely|pleasure) (?:to )?(?:speaking|talking|chatting|meeting|connecting|speak|talk|chat|meet)(?:ing)? (?:with |to )?(?:you )?(?:on |last |earlier|yesterday)/i;
+const PAST = /\b(?:great|nice|good|enjoyed|lovely|pleasure) (?:to )?(?:speaking|talking|chatting|meeting|connecting|speak|talk|chat|meet)(?:ing)? (?:with |to )?(?:you )?(?:on |last |earlier|yesterday|today|this (?:morning|afternoon))|\bthank(?:s| you)[^.?!]{0,30}\b(?:call|chat|time|conversation)\b[^.?!]{0,12}\b(?:earlier|yesterday|today|this (?:morning|afternoon))\b/i;
 
 const TALK = "(?:chat|talk|speak|connect|meet|hop on|jump on|get on|have a call|do a call|grab (?:a )?coffee|find (?:a |some )?time)";
 /** They want your times. */
@@ -274,6 +274,8 @@ export interface ReadInput {
   hint?: string;
   /** The zone you picked instead of the one read here. */
   tz?: string;
+  /** Your own email they're answering: "Let's plan for 5 PM" means the one day you offered in it. */
+  prior?: { text: string; at: Date };
 }
 
 /** What they wrote → the kind of reply, and the facts it needs. Rules only, no AI. */
@@ -291,6 +293,7 @@ export function readReply(o: ReadInput): ReplyRead {
   const askDays: string[] = [];
   const notDays: string[] = [];
   let undated: string | undefined;
+  let undatedMin: number | undefined;
   let askQuote: string | undefined;
   let carried: Day[] = [];
   const propose = (d: Day, min: number, quote: string) => {
@@ -341,7 +344,10 @@ export function readReply(o: ReadInput): ReplyRead {
             askDays.push(...on.map(key));
             askQuote ??= sentence;
           } else if (on.length) for (const d of on) propose(d, it.from, sentence);
-          else if (!hit) undated ??= sentence;
+          else if (!hit) {
+            undated ??= sentence;
+            undatedMin ??= it.from;
+          }
           hit = true;
         }
       } else if (usable.length) {
@@ -357,6 +363,9 @@ export function readReply(o: ReadInput): ReplyRead {
       ask.fromDate ??= key(mon);
       ask.toDate ??= key(addDays(mon, /\bearly next week\b/i.test(sentence) ? 1 : 4));
       askQuote ??= sentence;
+    } else if (/\b(?:next|coming|following) (?:two|2|couple(?: of)?|few) weeks\b/i.test(sentence) && !NEG.test(sentence)) {
+      ask.toDate ??= key(addDays(said, 14));
+      askQuote ??= sentence;
     } else if (/\b(?:later )?this week\b/i.test(sentence) && !NEG.test(sentence)) {
       ask.toDate ??= key(addDays(said, 7 - (wdOf(said) || 7)));
       askQuote ??= sentence;
@@ -364,6 +373,15 @@ export function readReply(o: ReadInput): ReplyRead {
     if (/\bmornings?\b/i.test(sentence) && !/\bgood morning\b/i.test(sentence) && (schedulish || itemsIn(sentence, said).length)) hours(undefined, 720);
     if (/\bafternoons?\b/i.test(sentence) && !/\bgood afternoon\b/i.test(sentence)) hours(720, 1020);
     if (/\bevenings?\b/i.test(sentence) && !/\bgood evening\b/i.test(sentence)) hours(1020);
+  }
+  // A time without a day, answering an email of yours that offered exactly one day: that day.
+  if (undatedMin !== undefined && !times.length && o.prior) {
+    const wrote = ofKey(ymdIn(o.prior.at, tz));
+    const offered = [...new Map(sentencesOf(o.prior.text).flatMap((s) => itemsIn(s, wrote).flatMap((x) => (x.t === "day" ? [[key(x.day), x.day] as const] : [])))).values()];
+    if (offered.length === 1) {
+      propose(offered[0], undatedMin, undated!);
+      undated = undefined;
+    }
   }
   times.sort((a, b) => a.ms - b.ms);
 
@@ -491,7 +509,7 @@ export function timeInText(text: string, date: string, time: string): boolean {
 }
 
 /** Rules win; the AI's times count only when `timeInText` finds them in the email. */
-export function withParsed(r: ReplyRead, p: ParsedSchedule, text: string): ReplyRead {
+export function withParsed(r: ReplyRead, p: Pick<ParsedSchedule, "proposed">, text: string): ReplyRead {
   if (r.times.length || !(r.kind === "offer" || r.kind === "answer" || r.kind === "confirm")) return r;
   const times = p.proposed
     .filter((x) => timeInText(text, x.date, x.time) && !r.notDays.includes(x.date))
@@ -582,7 +600,11 @@ function timesFor(o: ReplyInput): { lines: string[]; note?: string } {
   };
   const keep = (w: Window) => !r.notDays.includes(ymdIn(w.start, r.tz));
   const long = (w: Window) => w.end.getTime() - w.start.getTime() >= av.meetingMinutes * 60_000;
-  const lines = (from: Date, to: Date, a: AskedFor) => formatWindows(narrowTo(freeWindows(av, o.busy ?? [], from, to, now), a, r.tz).filter((w) => keep(w) && long(w)), r.tz, { maxDays: 4 });
+  // They asked about today or tomorrow by name: an hour's notice is enough, whatever your usual notice is.
+  const soon = !!ask.fromDate && !!ask.toDate && at(ask.fromDate, 0, 0).getTime() < now.getTime() + av.minNoticeHours * 3_600_000 && at(ask.toDate, 0, 0).getTime() < now.getTime() + 2 * 86_400_000;
+  // "The coming two weeks" gets more than four days.
+  const days = ask.toDate && at(ask.toDate, 0, 0).getTime() - now.getTime() > 8 * 86_400_000 && (!ask.fromDate || at(ask.toDate, 0, 0).getTime() - at(ask.fromDate, 0, 0).getTime() > 8 * 86_400_000) ? 8 : 4;
+  const lines = (from: Date, to: Date, a: AskedFor) => formatWindows(narrowTo(freeWindows(a === ask && soon ? { ...av, minNoticeHours: Math.min(1, av.minNoticeHours) } : av, o.busy ?? [], from, to, now), a, r.tz).filter((w) => keep(w) && long(w)), r.tz, { maxDays: days });
   const from = new Date(Math.max(now.getTime(), ask.fromDate ? at(ask.fromDate, 0, 0).getTime() : 0));
   const to = ask.toDate ? at(ask.toDate, 23, 59) : new Date(from.getTime() + av.horizonDays * 86_400_000);
   const narrowed = Object.values(ask).some((v) => (Array.isArray(v) ? v.length : v !== undefined));

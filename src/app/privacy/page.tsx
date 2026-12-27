@@ -112,8 +112,11 @@ export default function PrivacyPage() {
           capture link).
         </li>
         <li>
+          If you connect Pushover for reply alerts: your user key and application token (encrypted).
+        </li>
+        <li>
           If you connect a Twilio number: your Twilio Account SID and Auth Token (encrypted), the Twilio number, and your own phone number (only texts
-          from it are accepted). We set that number&apos;s incoming-message address to Coverage.
+          from it are accepted, and only it is called). We set that number&apos;s incoming-message address to Coverage.
         </li>
       </ul>
       <p id="ai-apps" className="scroll-mt-20">
@@ -178,8 +181,17 @@ export default function PrivacyPage() {
       <p>
         If you use <b>Smart reply</b>, your browser reads the newest email from the person you picked and writes a draft answer for you to check.
         If you check your calendar for it, it reads your free/busy times the same way. The email&apos;s text stays with that contact in your account. If an AI
-        model is set up, it may get that email&apos;s text when it seems to suggest a time, and, to fill in a sentence, the line it answers with your profile and pitch.
-        Nothing is written until you ask, and it only ever makes a Gmail draft: it never sends or schedules one.
+        model or a Jev key is set up, they get that email&apos;s text to tell whether it&apos;s about when you&apos;re free, and the AI model gets it with your
+        name, school, major and pitch to suggest an answer. In the phone app our server asks them with the keys saved in your account. Nothing is written until you
+        ask, and it only ever makes a Gmail draft: it never sends or schedules one.
+      </p>
+      <p>
+        If you turn on <b>Reply alerts</b> (off by default), our server looks at who each new email in your Gmail is from, and reads the ones from people in your tracker or at
+        a bank, with the thread they&apos;re in, even while {SITE.name} is closed. The text goes to Jev and your own AI model, with the keys saved in your account, to
+        decide what it&apos;s about and to write a reply; your Google Calendar free/busy times are read for the times it offers. The email, the reply and what
+        happened to it are kept encrypted for 14 days. You&apos;re told by the ways you set up: a push or text names the person and what it&apos;s about, never what they
+        wrote; a phone call reads the email and your reply aloud only after you press a key. A reply is sent through your Gmail when you press Send, when you press the key on that
+        call, or by itself after the minutes you chose (off unless you choose it, and only for replies about your availability).
       </p>
       <p>
         To protect you from emailing senior bankers by mistake, your browser lists your Gmail drafts and scheduled emails (recipients and subject
@@ -241,6 +253,10 @@ export default function PrivacyPage() {
           email, work authorization and self-identification answers are never sent to the AI.
         </li>
         <li>Telegram, ntfy, CallMeBot (WhatsApp), Twilio: the reminder text, to send it to you. Twilio also delivers the texts and photos you send to your own Twilio number.</li>
+        <li>
+          With reply alerts on: Twilio places the call and speaks the banker&apos;s name and bank and, after you press a key, their email and your reply; Pushover gets the name, bank and
+          what it&apos;s about; Jev (TypeSafe) and your AI provider get the email, your email before it, and your name, school, major and pitch.
+        </li>
       </ul>
       <p>Each of these services handles data under its own privacy policy.</p>
 

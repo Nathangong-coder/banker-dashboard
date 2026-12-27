@@ -229,7 +229,7 @@ export default function SmartReply() {
               <Text style={{ fontSize: 14.5, fontWeight: "600", color: c.ink }}>{`${reply.draft.why}.`}</Text>
               {reply.draft.quote ? <Text style={{ fontSize: 13, fontStyle: "italic", color: c.muted }}>{`“${reply.draft.quote.slice(0, 180)}”`}</Text> : null}
             </View>
-            {reply.kinds.length > 1 ? <Chips label="Kind of reply" value={reply.draft.kind} options={reply.kinds} disabled={busy} onPick={(kind) => write({ kind })} /> : null}
+            {reply.kinds.length > 1 ? <Chips label={reply.draft.suggestedBy ? "Written by AI: read it first. Or pick a kind" : "Kind of reply"} value={reply.draft.suggestedBy ? "" : reply.draft.kind} options={reply.kinds} disabled={busy} onPick={(kind) => write({ kind })} /> : null}
             {reply.draft.kind === "confirm" && reply.times.length > 1 ? <Chips label="Which time" value={reply.draft.at ?? ""} options={reply.times.map((x) => ({ id: x.at, label: x.label }))} disabled={busy} onPick={(at) => write({ kind: "confirm", at })} /> : null}
             {reply.draft.notes.map((n) => (
               <Text key={n} style={{ fontSize: 13, lineHeight: 18, color: c.amber }}>

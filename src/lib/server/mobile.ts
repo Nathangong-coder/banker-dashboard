@@ -132,6 +132,13 @@ async function draftDocs(uid: string) {
   return out;
 }
 
+/** The finished message, base64url, with your font and (when asked and saved) your resume. */
+export async function rawEmail(uid: string, d: { to: string; subject: string; body: string; resume: boolean; inReplyTo?: string }) {
+  const docs = await draftDocs(uid);
+  const attachment = d.resume && docs.resume ? await readResume(uid, docs.resume) : null;
+  return { raw: Buffer.from(mime({ ...d, font: docs.font, attachment: attachment ?? undefined })).toString("base64url"), attached: !!attachment };
+}
+
 /**
  * Put an email in the user's Gmail drafts through their "Connect Google" connection (gmail.compose), so the phone never
  * holds a Google token. Nothing is sent: they open Gmail to send or schedule it. With `threadId` + `inReplyTo` it's a
@@ -140,9 +147,7 @@ async function draftDocs(uid: string) {
 export async function draftFromPhone(u: User, d: { to: string; subject: string; body: string; resume: boolean; threadId?: string; inReplyTo?: string; draftId?: string }) {
   const a = u.accountId ? await loadAccount(u.accountId) : null;
   if (!a?.google) throw new HttpError(409, "Connect Google on the Coverage website first (Settings → Account), then try again.");
-  const docs = await draftDocs(u.id);
-  const attachment = d.resume && docs.resume ? await readResume(u.id, docs.resume) : null;
-  const raw = Buffer.from(mime({ ...d, font: docs.font, attachment: attachment ?? undefined })).toString("base64url");
+  const { raw, attached } = await rawEmail(u.id, d);
   const access = await accessToken(a);
   type Made = { id: string; message: { id: string; threadId?: string } };
   const body = JSON.stringify({ message: { raw, ...(d.threadId ? { threadId: d.threadId } : {}) } });
@@ -153,5 +158,5 @@ export async function draftFromPhone(u: User, d: { to: string; subject: string; 
       })
     : null;
   const r = over ?? (await gmail<Made>(access, "/drafts", { method: "POST", body }));
-  return { id: r.id, messageId: r.message.id, threadId: r.message.threadId, resume: !!attachment, url: d.threadId ? `https://mail.google.com/mail/#all/${r.message.threadId ?? d.threadId}` : `https://mail.google.com/mail/#drafts?compose=${r.message.id}` };
+  return { id: r.id, messageId: r.message.id, threadId: r.message.threadId, resume: attached, url: d.threadId ? `https://mail.google.com/mail/#all/${r.message.threadId ?? d.threadId}` : `https://mail.google.com/mail/#drafts?compose=${r.message.id}` };
 }

@@ -10,7 +10,8 @@ import { normalizeBody, withSignature } from "@/lib/emailFormat";
 import { busyTimes, calendarConnected } from "@/lib/gcal";
 import { connectGmail, gmailConnected, latestFrom, upsertDraft, type TheirMessage } from "@/lib/gmail";
 import { gmailThreadUrl } from "@/lib/gmailLinks";
-import { aiReady, googleClientId } from "@/lib/keys";
+import { aiReady, googleClientId, replySettings, usableKeys } from "@/lib/keys";
+import type { Decision } from "@/lib/replyAlert";
 import { schedulingOf } from "@/lib/scheduling";
 import { recipientTz } from "@/lib/sendWindow";
 import { askSignIn, isDemo } from "@/lib/session";
@@ -90,6 +91,8 @@ export function SmartReplyFlow({ start = "" }: { start?: string }) {
   const [email, setEmail] = useState<Email>({ to: "", subject: "", body: "", resume: false });
   const [written, setWritten] = useState("");
   const [aiNote, setAiNote] = useState("");
+  /** What the rules, Jev and your model said it's about, and whether the text is a suggestion of the model's. */
+  const [judged, setJudged] = useState<{ decision: Decision; suggested: boolean; model?: string } | null>(null);
   const [remind, setRemind] = useState<{ on: boolean; due: string } | null>(null);
   const [result, setResult] = useState<{ threadId?: string; undo: () => void; undone?: boolean; reminder?: string } | null>(null);
   // Only the newest "write" may land (switching the kind twice quickly, or picking someone else mid-write).
@@ -150,6 +153,18 @@ export function SmartReplyFlow({ start = "" }: { start?: string }) {
     let r = readReply({ text: from.text, signature: from.signature, said: from.at ? new Date(from.at) : now, c, myTz, myPhone: p.phone, later: stored?.later, hint: stored?.kind, tz: next.tz });
     const ai = !isDemo() && aiReady(s);
     let note = "";
+    const land = (o: { read: ReplyRead; draft: ReplyDraft; body: string; busy?: Window[]; note: string; judged: typeof judged }) => {
+      setRead(o.read);
+      setDraft(o.draft);
+      setChoices({ ...next, busy: o.busy });
+      setAiNote(o.note);
+      setJudged(o.judged);
+      setWritten(o.body);
+      setRemind(o.draft.reminder ? { on: true, due: o.draft.reminder.due } : null);
+      setEmail((e) => ({ to: e.to && step === "draft" ? e.to : c.email, subject: reSubject(from.subject), body: o.body, resume: o.draft.resume }));
+      setStep("draft");
+      if (before && step === "draft") toast.info("Written again. Your edits were replaced.", [{ label: "Bring my edits back", onClick: () => setEmail(before) }]);
+    };
     try {
       // The rules found no exact time but they're talking about one: ask the AI, and keep only what the email backs up.
       if (ai && !r.times.length && (r.kind === "offer" || r.undated) && /\d|noon/i.test(from.text)) {
@@ -171,6 +186,31 @@ export function SmartReplyFlow({ start = "" }: { start?: string }) {
       }
       let busy = next.busy;
       if (!busy && !isDemo() && calendarConnected(clientId)) busy = await busyTimes(clientId, now, new Date(now.getTime() + 30 * 86_400_000)).catch(() => undefined);
+      // No kind picked and there's a key to ask with: Jev / your model decide what it's about and answer it.
+      if (!next.kind && !isDemo() && (ai || usableKeys(s, "jev").length)) {
+        const smart = await callApi<{ decision: Decision; read: ReplyRead; reply: { kind: string; body: string; resume: boolean; notes: string[]; model?: string } }>(
+          "/api/replies/suggest",
+          {
+            contact: { id: c.id, name: c.name, firstName: first(c), bank: c.bank, region: c.region, location: c.location ?? "", position: c.position ?? "", phone: c.phone },
+            text: from.text.slice(0, 6000),
+            signature: from.signature?.slice(0, 4000),
+            at: (from.at ? new Date(from.at) : now).toISOString(),
+            tz: next.tz,
+            profile: p,
+            scheduling: s.scheduling,
+            templates: st.templates,
+            busy,
+          },
+          replySettings(s),
+          { task: "draft.suggest" },
+        ).catch((e: Error) => void (note = `The AI didn't answer (${e.message.slice(0, 120)}), so this is the plain wording.`));
+        if (run.current !== mine) return;
+        if (smart) {
+          const suggested = smart.reply.kind === "suggested";
+          const d = composeReply({ c, text: from.text, read: smart.read, kind: suggested ? undefined : (smart.reply.kind as ReplyKind), settings: s, templates: st.templates, busy, now });
+          return land({ read: smart.read, draft: { ...d, notes: smart.reply.notes, resume: smart.reply.resume }, body: smart.reply.body, busy, note: "", judged: { decision: smart.decision, suggested, model: smart.reply.model } });
+        }
+      }
       const d = composeReply({ c, text: from.text, read: r, kind: next.kind, at: next.at, settings: s, templates: st.templates, busy, now });
       const facts = factsFor({ c, text: from.text, settings: s });
       let fills: Record<string, string> | undefined;
@@ -190,16 +230,7 @@ export function SmartReplyFlow({ start = "" }: { start?: string }) {
       const done = finishReply(d, fills, facts);
       if (run.current !== mine) return;
       if (done.refused.length) note = "The AI brought in something that isn't in their email or your profile, so its line was left out.";
-      const body = withSignature(done.body, p);
-      setRead(r);
-      setDraft(d);
-      setChoices({ ...next, busy });
-      setAiNote(note);
-      setWritten(body);
-      setRemind(d.reminder ? { on: true, due: d.reminder.due } : null);
-      setEmail((e) => ({ to: e.to && step === "draft" ? e.to : c.email, subject: reSubject(from.subject), body, resume: d.resume }));
-      setStep("draft");
-      if (before && step === "draft") toast.info("Written again. Your edits were replaced.", [{ label: "Bring my edits back", onClick: () => setEmail(before) }]);
+      land({ read: r, draft: d, body: withSignature(done.body, p), busy, note, judged: null });
     } catch (e) {
       if (run.current === mine) toast.err((e as Error).message);
     } finally {
@@ -358,11 +389,12 @@ export function SmartReplyFlow({ start = "" }: { start?: string }) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <section aria-label="Why this reply" className="grid grid-cols-[minmax(0,1fr)] gap-2.5 rounded-xl border border-line bg-panel p-4">
             <div className="text-[14px] text-ink">
-              <span className="font-semibold">{draft.why}.</span>
+              <span className="font-semibold">{judged ? `${judged.decision.why}` : draft.why}.</span>
               {read.quote && <span className="mt-0.5 block text-[13px] text-muted italic">&ldquo;{read.quote.length > 180 ? `${read.quote.slice(0, 180)}…` : read.quote}&rdquo;</span>}
             </div>
             <Field label="Kind of reply">
-              <Select className="h-11 w-full text-[16px] md:h-9 md:text-[14px]" value={draft.kind} disabled={writing} onChange={(e) => void write({ ...choices, kind: e.target.value as ReplyKind, at: undefined })}>
+              <Select className="h-11 w-full text-[16px] md:h-9 md:text-[14px]" value={judged?.suggested ? "suggested" : draft.kind} disabled={writing} onChange={(e) => void write({ ...choices, kind: e.target.value === "suggested" ? undefined : (e.target.value as ReplyKind), at: undefined })}>
+                {!isDemo() && aiReady(settings) && <option value="suggested">{judged?.suggested ? `Suggested by ${judged.model ?? "AI"}` : "Let the AI decide"}</option>}
                 {REPLY_KINDS.map((k) => (
                   <option key={k.id} value={k.id} disabled={k.id === "confirm" && !read.times.length}>
                     {k.label}

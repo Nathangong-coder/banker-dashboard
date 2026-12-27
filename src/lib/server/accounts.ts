@@ -160,7 +160,7 @@ export async function deleteAccount(id: string) {
   const itemIds = ((await db().hkeys(INBOX(id))) ?? []) as string[];
   if (itemIds.length) await db().del(...itemIds.map((i) => CAPIMG(id, i)));
   if (a?.twilio && (await db().get<string>(TWNUM(a.twilio.number))) === id) await db().del(TWNUM(a.twilio.number));
-  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id), APPLIED(id));
+  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id), APPLIED(id), ...REPLY_KEYS(id));
   if (a?.applied?.banks.length) await db().del(...a.applied.banks.map((b) => appliedClaim(id, bookKey(b.key))));
   // Claude connector tokens (lib/server/oauth.ts keeps their keys in this set).
   const tokens = ((await db().smembers(`oauthtok:${id}`)) ?? []) as string[];
@@ -206,6 +206,8 @@ export async function mergeAccounts(keepId: string, dropId: string) {
   if (openings) await r.set(OPENINGS(keepId), openings, { nx: true });
   const applied = await r.get(APPLIED(dropId));
   if (applied) await r.set(APPLIED(keepId), applied, { nx: true });
+  const alerts = await r.get(REPLY_KEYS(dropId)[0]);
+  if (alerts) await r.set(REPLY_KEYS(keepId)[0], alerts, { nx: true });
   const inbox = (await r.hgetall<Record<string, unknown>>(INBOX(dropId))) ?? {};
   for (const [itemId, item] of Object.entries(inbox)) {
     const img = await r.get<string>(CAPIMG(dropId, itemId));
@@ -226,6 +228,8 @@ export const DIGEST_DAY = (id: string) => `digestday:${id}`;
 export const OPENINGS = (id: string) => `openings:${id}`;
 /** "You applied" texts: emails read, applications confirmed (lib/server/applied.ts). */
 export const APPLIED = (id: string) => `applied:${id}`;
+/** Reply alerts (lib/server/replyAlert.ts): your settings, the emails waiting on you, the Gmail cursor, the running test. */
+export const REPLY_KEYS = (id: string) => [`ra:${id}`, `rq:${id}`, `rah:${id}`, `rat:${id}`] as const;
 /** Who texted about a firm lately, "server" or "app" (7 days). `key` = openings.ts#bookKey. */
 export const appliedClaim = (id: string, key: string) => `appliedclaim:${id}:${key}`;
 /** Hash: contactId → TrackState (lib/server/gmailTrack.ts). */

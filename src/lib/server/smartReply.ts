@@ -3,6 +3,7 @@ import { HttpError } from "./http";
 import { loadAccount, type Account } from "./accounts";
 import { accessToken, gmail } from "./google";
 import { plainText, type RawMsg } from "./gmailTrack";
+import { brainsFrom, decideReply, settingsFrom, writeReply } from "./replyDecide";
 import { readDocs } from "./userData";
 import type { User } from "./users";
 import { DEFAULT_AVAILABILITY, type Window } from "../availability";
@@ -16,12 +17,12 @@ import type { Contact, Settings, Template } from "../types";
 /**
  * Smart reply for the phone app (mobile/src/app/smart-reply.tsx): the same reading and the same drafts as the website
  * (lib/smartReply.ts), written here so the phone holds no Google token. It answers with text only: nothing is saved and
- * nothing goes into Gmail until you press the button there (api/mobile/draft). Your AI keys aren't used on the server,
- * so what your profile can't answer comes back as a "[Your answer: …]" to fill in.
+ * nothing goes into Gmail until you press the button there (api/mobile/draft). The phone holds no keys either: Jev and your
+ * AI model are asked from here with the keys in your account (replyDecide.ts). Without any, the fixed rules write it.
  */
 export interface PhoneReply {
   theirs: { text: string; at?: string; subject: string; threadId?: string; inReplyTo?: string; id?: string };
-  draft: { kind: ReplyKind; why: string; quote?: string; subject: string; body: string; resume: boolean; notes: string[]; at?: string; tz: string; theyInvite: boolean; phone?: string };
+  draft: { kind: ReplyKind; why: string; quote?: string; subject: string; body: string; resume: boolean; notes: string[]; at?: string; tz: string; theyInvite: boolean; phone?: string; /** The model that wrote it, when it's a suggested reply. */ suggestedBy?: string };
   times: { at: string; label: string }[];
   kinds: { id: ReplyKind; label: string }[];
   reminder?: Reminder;
@@ -44,7 +45,7 @@ async function newestFrom(access: string, addresses: string[]): Promise<(TheirEm
 }
 
 /** Your busy times for the next month; undefined when the calendar isn't connected or can't be read. */
-async function busyFor(a: Account, access: string, now: Date): Promise<Window[] | undefined> {
+export async function busyFor(a: Account, access: string, now: Date): Promise<Window[] | undefined> {
   if (!a.google?.calendar && !a.google?.scopes?.some((s) => /calendar/.test(s))) return undefined;
   const res = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
     method: "POST",
@@ -77,16 +78,33 @@ export async function replyFromPhone(u: User, o: { id: string; text?: string; ki
   if (!theirs) throw new HttpError(409, `Coverage doesn't have ${c.firstName || c.name}'s latest email. Paste it below, or turn on reply tracking on the website (Follow-ups → Reminders).`);
 
   const stored = c.lastReply && c.lastReply.messageId === theirs.id ? c.lastReply : undefined;
-  const read = readReply({ text: theirs.text, signature: theirs.signature, said: theirs.at ? new Date(theirs.at) : now, c, myTz: schedulingOf(settings).availability.tz, myPhone: profile.phone, later: stored?.later, hint: stored?.kind, tz: o.tz });
+  let read = readReply({ text: theirs.text, signature: theirs.signature, said: theirs.at ? new Date(theirs.at) : now, c, myTz: schedulingOf(settings).availability.tz, myPhone: profile.phone, later: stored?.later, hint: stored?.kind, tz: o.tz });
   const busy = access && a ? await busyFor(a, access, now) : undefined;
   const templates = JSON.parse(docs["s:templates"] ?? "[]") as Template[];
   const input = { c, text: theirs.text, read, kind: o.kind, at: o.at, settings, templates, busy, now };
-  const d = composeReply(input);
-  const body = withSignature(finishReply(d, undefined, factsFor(input)).body, profile);
+  let d = composeReply(input);
+  let body = withSignature(finishReply(d, undefined, factsFor(input)).body, profile);
+  let suggestedBy: string | undefined;
+  const full = settingsFrom(docs["s:settings"], myTz);
+  const brains = brainsFrom(full);
+  if (!o.kind && (brains.ai || brains.jev.length)) {
+    const email = { text: theirs.text, signature: theirs.signature, at: theirs.at ? new Date(theirs.at) : now };
+    const smart = await decideReply({ c, email, settings: full, brains, tz: o.tz, later: stored?.later, hint: stored?.kind })
+      .then(async (r) => ({ ...r, w: await writeReply({ c, email, read: r.read, about: r.decision.about, settings: full, templates, busy, now, brains }) }))
+      .catch(() => null);
+    if (smart) {
+      read = smart.read;
+      const suggested = smart.w.kind === "suggested";
+      d = composeReply({ ...input, read, kind: suggested ? undefined : (smart.w.kind as ReplyKind) });
+      d = { ...d, why: smart.decision.why, notes: smart.w.notes, resume: smart.w.resume };
+      body = smart.w.body;
+      if (suggested) suggestedBy = smart.w.model ?? "AI";
+    }
+  }
   const mine = Object.fromEntries(Object.entries(docs).flatMap(([k, v]) => (k.startsWith("cm:reminders\u0000") ? [[k.slice("cm:reminders\u0000".length), JSON.parse(v) as Reminder]] : [])));
   return {
     theirs: { text: theirs.text, at: theirs.at, subject: theirs.subject ?? "", threadId: theirs.threadId, inReplyTo: theirs.inReplyTo, id: theirs.id },
-    draft: { kind: d.kind, why: d.why, quote: read.quote, subject: reSubject(theirs.subject), body, resume: d.resume, notes: d.notes, at: d.at, tz: d.tz, theyInvite: read.theyInvite, phone: d.phone },
+    draft: { kind: d.kind, why: d.why, quote: read.quote, subject: reSubject(theirs.subject), body, resume: d.resume, notes: d.notes, at: d.at, tz: d.tz, theyInvite: read.theyInvite, phone: d.phone, suggestedBy },
     times: read.times.map(({ at, label }) => ({ at, label })),
     kinds: REPLY_KINDS.filter((k) => k.id !== "confirm" || read.times.length).map(({ id, label }) => ({ id, label })),
     reminder: d.reminder ? reminderFor(c, d.reminder.due, d.reminder.note, mine, now) : undefined,
