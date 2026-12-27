@@ -51,7 +51,8 @@ export async function aiFill(
   return { ...spliceSlots(input.subject, input.body, fills), issues, usage: r.usage ?? [], fills, tailor };
 }
 
-/** What a draft keeps about its question; with no `question` from the AI, the plain one (`refused` = why). */
+/** What a draft keeps about the path or question it's built on; with no `question` from the AI, the plain one (`refused` = why). */
 export function tailorPickOf(f: TailorFact, question?: string, refused?: string): TailorPick {
+  if (f.kind === "path") return { id: f.id, kind: f.kind, fact: f.fact, quote: f.quote, source: f.source, text: `path from ${f.name}` };
   return { id: f.id, kind: f.kind, fact: f.fact, quote: f.quote, source: f.source, text: question ?? asSpliced(plainQuestion(f)), ...(question ? {} : { plain: true }), ...(refused ? { refused } : {}) };
 }

@@ -11,7 +11,7 @@ import { EMAIL_FONTS, type Contact, type RequiredFact, type Settings, type Templ
 import { pool } from "./util";
 import { pendingFollowUpDraft, pendingSend } from "./followups";
 import { assignTrial, pickBase, pickVariant, trialTally, usageTally } from "./experiments";
-import { assignOutreachArms, composeOutreach, emailUsable, OUTREACH_EXPERIMENT_IDS, PATH, rulesOf, settleOutreachArms } from "./outreach";
+import { assignOutreachArms, composeOutreach, emailUsable, OUTREACH_EXPERIMENT_IDS, rulesOf, settleOutreachArms } from "./outreach";
 import { vpPlusWarning } from "./seniority";
 import { hookFor } from "./hooks";
 import { normalizeBody, normalizeSubject, withSignature } from "./emailFormat";
@@ -140,13 +140,10 @@ export async function draftFirstEmails(
       if (/\{\{\s*outreach_/.test(t.subject + t.body + base.ask + base.close)) {
         const arms = assignOutreachArms(c, settings, outreachTally);
         cc = { ...c, trial: { ...(c.trial ?? { at: new Date().toISOString() }), arms } };
-        let plan = composeOutreach(cc, settings);
-        // "Your path from X to Y" needs the AI: without it the sentence would have a hole, so it's the template wording.
-        if (!aiReady(settings) && plan.hook.includes(PATH)) {
-          arms[OUTREACH_EXPERIMENT_IDS.tailored] = "template";
-          plan = composeOutreach(cc, settings);
-        }
-        about = plan.tailor;
+        const plan = composeOutreach(cc, settings);
+        // Their career path is written by code; only a question you turned on needs the AI.
+        if (plan.tailor?.kind === "path") tailor = tailorPickOf(plan.tailor);
+        else about = plan.tailor;
         cc = { ...cc, trial: { ...cc.trial!, arms: settleOutreachArms(arms, plan.arms, outreachTally) } };
       }
       let subject = fillPlaceholders(t.subject, cc, settings, {}, base);
@@ -159,7 +156,7 @@ export async function draftFirstEmails(
           const r = await aiFill({ contact: draftFacts(c), sender: senderFacts(settings), subject, body, examples: examplesFor(c, settings), about }, settings, { task: "draft.first" });
           subject = r.subject;
           body = r.body;
-          tailor = r.tailor;
+          tailor = r.tailor ?? tailor;
           if (tailor?.refused) out.refused.push(`${c.name}: ${tailor.refused}`);
           const names = r.issues.filter((i) => i.kind === "unknown_name").map((i) => i.text.replace(/ isn't.*/, ""));
           if (names.length) out.checks.push(`${c.name} (${[...new Set(names)].join(", ")})`);
@@ -251,7 +248,7 @@ export function draftNotes(r: DraftResult): { ok?: string; info: string[]; err: 
   if (r.senior.length) err.push(`Skipped ${r.senior.length} VP or above (${few(r.senior, (c) => `${c.name}, ${c.position}`)}). To email them anyway: tick "Include VP+" on Drafts, press "Email them anyway" on their page, or turn the VP+ rule off in Settings → Outreach rules.`);
   if (r.checks?.length) info.push(`Check ${r.checks.length} draft${r.checks.length > 1 ? "s" : ""} before sending: the AI used a name that isn't in their facts (${r.checks.slice(0, 3).join("; ")}${r.checks.length > 3 ? "…" : ""}).`);
   if (r.refused.length) info.push(`${r.refused.length} question${r.refused.length > 1 ? "s" : ""} about their LinkedIn put in plain words: the AI said something their profile doesn't (${r.refused.slice(0, 2).join("; ")}${r.refused.length > 2 ? "…" : ""}).`);
-  if (r.unread.length) info.push(`${r.unread.length} written without their LinkedIn (${few(r.unread)}): template wording, no question. To tailor them, press "Read N LinkedIn first" on Drafts before writing.`);
+  if (r.unread.length) info.push(`${r.unread.length} written without their LinkedIn (${few(r.unread)}): template wording, no career path. To tailor them, press "Read N LinkedIn first" on Drafts before writing.`);
   if (r.unverified.length) info.push(`${r.unverified.length} skipped: no verified email (${few(r.unverified, (c) => c.firstName || c.name)}). Find their emails first.`);
   if (r.failed.length) err.push(`Not drafted: ${r.failed.slice(0, 3).join("; ")}${r.failed.length > 3 ? ` (+${r.failed.length - 3} more)` : ""}`);
   return { ok: r.drafted.length ? `Drafted ${r.drafted.length} email${r.drafted.length > 1 ? "s" : ""}.` : undefined, info, err };

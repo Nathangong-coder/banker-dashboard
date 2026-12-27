@@ -3,43 +3,51 @@
 import { useStore } from "./store";
 import { aiFill, tailorPickOf } from "./draftFill";
 import { draftFacts, examplesFor, senderFacts } from "./outreachRun";
-import { emailBankName, tailorCandidates } from "./outreach";
+import { emailBankName, pathOf, tailorCandidates } from "./outreach";
 import { questionSlot, type TailorPick } from "./tailorFacts";
+import { fillPlaceholders } from "./template";
+import { asSpliced, putQuestion } from "./draftSlots";
+import type { Contact } from "./types";
 import { aiReady } from "./keys";
 
+/** The hook sentence(s) of this person's email as they stand in it, with `question` in its blank. */
+const hookText = (c: Contact, question = "") => putQuestion(fillPlaceholders("{{outreach_hook}}", c, useStore.getState().settings), question).trim();
+
 /**
- * "Use another" on a draft (Drafts step 2): ask about something else on their profile. Only that question is written
- * again and swapped in place; every other word of the email stays, your edits included.
+ * Change what a draft is built on (Drafts step 2): ask one question about something on their profile, about something
+ * else, or go back to their career path (`factId` "path"). Only the hook is swapped; every other word of the email
+ * stays, your edits included.
  */
-export async function askAbout(contactId: string, factId: string): Promise<TailorPick> {
+export async function askAbout(contactId: string, factId: string): Promise<TailorPick | undefined> {
   const get = () => useStore.getState().contacts.find((x) => x.id === contactId);
   const { settings } = useStore.getState();
   const c = get();
-  const old = c?.draftMeta?.tailor;
-  const fact = c && tailorCandidates(c, settings).find((f) => f.id === factId);
-  if (!c?.draft || !old || !fact) throw new Error("That isn't on their profile any more. Write the email again.");
-  const at = c.draft.body.indexOf(old.text);
-  if (at < 0) throw new Error("You changed the question in the email, so it can't be swapped. Write the email again to use this one.");
+  if (!c?.draft || !c.draftMeta) throw new Error("There's no draft to change. Write the email first.");
+  const old = hookText(c, c.draftMeta.tailor?.text);
+  if (!old || !c.draft.body.includes(old)) throw new Error("You changed that sentence in the email (or its rules changed since), so it can't be swapped. Write the email again first.");
 
-  let pick = tailorPickOf(fact);
-  if (aiReady(settings)) {
-    // Just its paragraph, with the question as the blank.
-    const from = c.draft.body.lastIndexOf("\n\n", at) + 1;
-    const end = c.draft.body.indexOf("\n\n", at + old.text.length);
-    const para = c.draft.body.slice(from, at) + questionSlot(fact, emailBankName(c)) + c.draft.body.slice(at + old.text.length, end < 0 ? undefined : end);
-    const r = await aiFill({ contact: draftFacts(c), sender: senderFacts(settings), subject: "", body: para, examples: examplesFor(c, settings), about: fact }, settings, { task: "draft.first" });
-    pick = r.tailor ?? pick;
+  let pick: TailorPick | undefined;
+  if (factId === "path") {
+    const path = pathOf(c, settings);
+    pick = path && tailorPickOf(path);
+  } else {
+    const fact = tailorCandidates(c, settings).find((f) => f.id === factId);
+    if (!fact) throw new Error("That isn't on their profile any more. Write the email again.");
+    pick = tailorPickOf(fact);
+    if (aiReady(settings)) {
+      const r = await aiFill({ contact: draftFacts(c), sender: senderFacts(settings), subject: "", body: questionSlot(fact, emailBankName(c)), examples: examplesFor(c, settings), about: fact }, settings, { task: "draft.first" });
+      pick = r.tailor ?? pick;
+    }
+    pick = { ...pick, text: asSpliced(pick.text), picked: true };
   }
-  pick = { ...pick, picked: true };
 
   // The answer took a moment: only swap if the email is still the one it was written for.
   const now = get();
-  const i = now?.draft?.body.indexOf(old.text) ?? -1;
-  if (!now?.draft || !now.draftMeta || now.draft.gmailDraftId || i < 0) throw new Error("The email changed meanwhile, so nothing was swapped. Try again.");
-  useStore.getState().updateContact(contactId, {
-    draft: { ...now.draft, body: now.draft.body.slice(0, i) + pick.text + now.draft.body.slice(i + old.text.length) },
-    draftMeta: { ...now.draftMeta, tailor: pick },
-    draftReview: undefined,
-  });
+  if (!now?.draft || !now.draftMeta || now.draft.gmailDraftId || !now.draft.body.includes(old)) throw new Error("The email changed meanwhile, so nothing was swapped. Try again.");
+  const { tailor: _old, ...meta } = now.draftMeta;
+  void _old;
+  const draftMeta = { ...meta, ...(pick ? { tailor: pick } : {}) };
+  const next = hookText({ ...now, draftMeta }, pick?.text);
+  useStore.getState().updateContact(contactId, { draft: { ...now.draft, body: now.draft.body.replace(old, () => next) }, draftMeta, draftReview: undefined });
   return pick;
 }

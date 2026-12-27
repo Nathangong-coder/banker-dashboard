@@ -108,7 +108,7 @@ Sincerely,
 export const THREE_PARAGRAPH_BASE: EmailBase = {
   id: "base_3p",
   name: "3 paragraphs (10/1)",
-  opener: "I hope this email finds you well!",
+  opener: "I hope your week is going well!",
   intro: "My name is {{my_name}}, I'm a {{my_major}} student at {{my_school}} interested in {{field}}. {{my_pitch}}",
   ask: "{{outreach_ask}}",
   close: `{{outreach_close}}

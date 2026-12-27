@@ -11,7 +11,7 @@ import { EMAIL_FONTS, STATUS_LABEL, type Contact, type Template } from "@/lib/ty
 import { cn } from "@/lib/util";
 import { teamOf } from "@/lib/locationTeam";
 import { assignTrial, trialTally } from "@/lib/experiments";
-import { emailUsable, emailVerified, emailWarning, leftFirm, tailorCandidates } from "@/lib/outreach";
+import { emailUsable, emailVerified, emailWarning, leftFirm, pathOf, tailorCandidates } from "@/lib/outreach";
 import { vpPlusWarning } from "@/lib/seniority";
 import { autoHook, hookFor, hooksOf } from "@/lib/hooks";
 import { bodyToPlain, normalizeBody, signOffIssues, withSignature } from "@/lib/emailFormat";
@@ -228,7 +228,7 @@ export function DraftCheckPane(p: {
             </button>
           </div>
           {c.comment && <p className="mt-1 line-clamp-2 text-[12px] text-muted" title={c.comment}>Your notes: {c.comment}</p>}
-          {c.draft && c.draftMeta?.tailor && <AsksAbout key={c.draftMeta.tailor.id} c={c} locked={inGmail ? "gmail" : dirty ? "dirty" : undefined} />}
+          {c.draft && c.draftMeta && <BuiltOn key={c.draftMeta.tailor?.id ?? "none"} c={c} locked={inGmail ? "gmail" : dirty ? "dirty" : undefined} />}
           {hookChanged && c.draft && <p className="mt-1 text-[12px] text-amber">This draft was written with another hook. Write it again to use {hook.name}.</p>}
           {why && (
             <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -262,7 +262,7 @@ export function DraftCheckPane(p: {
       )}
 
       {c.draft ? (
-        // Written again or its question swapped = a new text: the composer starts from it.
+        // Written again or its hook swapped = a new text: the composer starts from it.
         <Composer key={`${c.draft.createdAt}|${c.draftMeta?.tailor?.text ?? ""}`} c={c} onDirty={setDirty} />
       ) : !notSent ? (
         <div className="rounded-lg border border-dashed border-line-2 px-4 py-6 text-center text-[12.5px] text-muted">
@@ -292,53 +292,65 @@ export function DraftCheckPane(p: {
 
 const quoted = (q: string) => `“${q.replace(/\n/g, " · ")}”`;
 
-/** What on their LinkedIn the email asks about and the words it's from; "Use another" rewrites only that question. */
-function AsksAbout({ c, locked }: { c: Contact; locked?: "gmail" | "dirty" }) {
+/**
+ * What on their LinkedIn the email is built on, and the words it's from: their career path, or a question you turned on.
+ * Switching rewrites only that sentence.
+ */
+function BuiltOn({ c, locked }: { c: Contact; locked?: "gmail" | "dirty" }) {
   const settings = useStore((s) => s.settings);
-  const t = c.draftMeta!.tailor!;
+  const t = c.draftMeta!.tailor;
+  const asks = !!t && t.kind !== "path";
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const others = tailorCandidates(c, settings).filter((f) => f.id !== t.id);
-  const edited = !c.draft!.body.includes(t.text);
+  const others = tailorCandidates(c, settings).filter((f) => f.id !== t?.id);
+  const path = asks ? pathOf(c, settings) : undefined;
+  const edited = !!t && !c.draft!.body.includes(t.text);
+  if (!t && !others.length) return null;
   const use = async (id: string) => {
     setBusy(id);
     try {
       const { askAbout } = await import("@/lib/tailorRun");
       const r = await askAbout(c.id, id);
-      toast.ok(r.refused ? `Now asks about: ${r.fact}. In plain words: the AI's version said something their profile doesn't.` : `Now asks about: ${r.fact}.`);
+      toast.ok(id === "path" ? "Back to the usual hook, no question." : r?.refused ? `Now asks about: ${r.fact}. In plain words: the AI's version said something their profile doesn't.` : `Now asks about: ${r?.fact}.`);
     } catch (e) {
       toast.err((e as Error).message);
       setBusy(null);
     }
   };
+  const link = "font-medium text-brass-ink hover:underline disabled:text-muted disabled:no-underline";
+  const title = locked === "dirty" ? "Save your changes to the email first" : undefined;
   return (
     <div className="mt-2 border-t border-line pt-2 text-[12.5px]">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <span className="text-muted">Asks about</span>
-        <span className="min-w-0 font-medium text-ink">{t.fact}</span>
-        {others.length > 0 && !edited && locked !== "gmail" && (
-          <button
-            type="button"
-            className="ml-auto font-medium text-brass-ink hover:underline disabled:text-muted disabled:no-underline"
-            aria-expanded={open}
-            disabled={locked === "dirty" || !!busy}
-            title={locked === "dirty" ? "Save your changes to the email first" : undefined}
-            onClick={() => setOpen((v) => !v)}
-          >
-            {open ? "Keep this one" : "Use another"}
-          </button>
+        <span className="text-muted">{asks ? "Asks about" : "Career path"}</span>
+        <span className="min-w-0 font-medium text-ink">{t?.fact ?? "Not in this email"}</span>
+        {!edited && locked !== "gmail" && (
+          <span className="ml-auto flex gap-3">
+            {asks && (
+              <button type="button" className={link} disabled={locked === "dirty" || !!busy} title={title} onClick={() => void use("path")}>
+                {path ? "Use their career path" : "No question"}
+              </button>
+            )}
+            {others.length > 0 && (
+              <button type="button" className={link} aria-expanded={open} disabled={locked === "dirty" || !!busy} title={title} onClick={() => setOpen((v) => !v)}>
+                {open ? "Keep this one" : asks ? "Ask something else" : "Ask a question instead"}
+              </button>
+            )}
+          </span>
         )}
       </div>
-      <p className="mt-0.5 text-ink-2">
-        {quoted(t.quote)} <span className="text-muted">{t.source}</span>
-      </p>
+      {t && (
+        <p className="mt-0.5 text-ink-2">
+          {quoted(t.quote)} <span className="text-muted">{t.source}</span>
+        </p>
+      )}
       {edited ? (
-        <p className="mt-0.5 text-muted">You changed the question in the email.</p>
+        <p className="mt-0.5 text-muted">You changed this part of the email.</p>
       ) : (
-        t.refused && <p className="mt-0.5 text-amber">Asked in plain words: the AI&apos;s version was refused ({t.refused}).</p>
+        t?.refused && <p className="mt-0.5 text-amber">Asked in plain words: the AI&apos;s version was refused ({t.refused}).</p>
       )}
       {open && !edited && !locked && (
-        <ul className="mt-2 divide-y divide-line rounded border border-line bg-panel" aria-label="Other things on their LinkedIn">
+        <ul className="mt-2 divide-y divide-line rounded border border-line bg-panel" aria-label="Things on their LinkedIn to ask about">
           {others.map((f) => (
             <li key={f.id} className="flex items-start gap-3 px-3 py-2">
               <span className="min-w-0 flex-1">

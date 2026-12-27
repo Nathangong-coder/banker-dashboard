@@ -1,6 +1,10 @@
 /**
- * Something specific to ask about, read from their LinkedIn text (owner, 2026-12-04: "looks at their linkedin, pulls
- * out some interesting things, and asks them about it"). Pure and without AI: `tailorFacts` finds deals, a startup, a
+ * What a tailored first email is built on, read from their LinkedIn text. Pure and without AI.
+ *
+ * `pathFact` (owner, 2026-12-27: "this is my idea of a tailored first outreach email") = "your path from {what they did
+ * at the firm before} to {bank}", written by code from the Experience section. This is what a tailored email says.
+ *
+ * `tailorFacts` = things to ask a question about, only when you turn that on for someone: it finds deals, a startup, a
  * career switch, clubs and causes in the captured profile, each with the exact words it came from (`quote`), best first.
  * The AI only turns ONE of them into a question (`questionSlot`), draftSlots.ts#checkFills refuses an answer that says
  * anything the quote doesn't, and `plainQuestion` is the question written by code when that happens or there's no AI.
@@ -12,7 +16,7 @@
  */
 import { canonBank } from "./banks";
 
-export type FactKind = "deal" | "startup" | "switch" | "school_activity" | "club" | "cause";
+export type FactKind = "path" | "deal" | "startup" | "switch" | "school_activity" | "club" | "cause";
 
 export interface TailorFact {
   /** Stable for the same words on the same profile. */
@@ -33,7 +37,7 @@ export interface TailorFact {
 
 /** What a draft keeps about the fact it asks about (`contact.draftMeta.tailor`). */
 export interface TailorPick extends Pick<TailorFact, "id" | "kind" | "fact" | "quote" | "source"> {
-  /** The question as it stands in the email, so "Use another" can replace only that. */
+  /** The words as they stand in the email ("path from … to …", or the question). */
   text: string;
   /** Written by code, not the AI (no AI key, or its answer was refused: `refused` says why). */
   plain?: boolean;
@@ -174,7 +178,7 @@ function namesParty(line: string, own: string): boolean {
   });
 }
 
-const BASE: Record<FactKind, number> = { deal: 90, startup: 85, switch: 80, school_activity: 75, club: 60, cause: 50 };
+const BASE: Record<FactKind, number> = { path: 100, deal: 90, startup: 85, switch: 80, school_activity: 75, club: 60, cause: 50 };
 
 export interface FactOpts {
   /** Their firm: never "a company they dealt with", and the job there is the one they switched into. */
@@ -257,6 +261,74 @@ export function tailorFacts(profile: string | undefined, opts: FactOpts = {}): T
   const club = opts.myClub?.trim().toLowerCase() ?? "";
   for (const f of found) if (club.length > 3 && (f.kind === "club" || f.kind === "school_activity") && f.name.toLowerCase().includes(club)) f.score = 95;
   return found.map((f, i) => ({ f, i })).sort((a, b) => b.f.score - a.f.score || a.i - b.i).map((x) => x.f).slice(0, 8);
+}
+
+/* ---------------- the career path ---------------- */
+
+/** Lines of work that read right after "your path from": "real estate private equity at …". Anything else = the firm alone. */
+const FIELD_OF: [RegExp, string][] = [
+  [/^software (?:engineer(?:ing)?|developer|development)$/i, "software engineering"],
+  [/^(mechanical|electrical|civil|chemical|aerospace|industrial|data) engineer(?:ing)?$/i, "$1 engineering"],
+  [/^data (?:scientist|science)$/i, "data science"],
+  [/^product (?:manager|management)$/i, "product management"],
+  [/^(management |strategy )?consult(?:ant|ing)$/i, "$1consulting"],
+  [/^(?:audit|auditor|assurance|audit (?:&|and) assurance)$/i, "audit"],
+  [/^(?:accountant|accounting)$/i, "accounting"],
+  [/^tax$/i, "tax"],
+  [/^(?:paralegal|attorney|lawyer|law)$/i, "law"],
+];
+const SECTOR = "real estate|technology|tech|software|healthcare|consumer|industrials?|energy|infrastructure|renewables|media|TMT|FIG|financial institutions|growth|middle market|global|corporate|public|private|strategic";
+const FIELD =
+  "investment banking|private equity|growth equity|venture capital|private credit|equity research|credit research|asset management|wealth management|investment management|portfolio management|capital markets|equity capital markets|debt capital markets|leveraged finance|restructuring|M&A|mergers (?:&|and) acquisitions|sales (?:&|and) trading|corporate finance|corporate development|corporate strategy|business development|transaction advisory|transaction services|financial advisory|valuation|finance|financial planning (?:&|and) analysis|FP&A|risk management|credit|banking|commercial banking|corporate banking|real estate|private wealth management";
+const FIELD_RE = new RegExp(`^(?:(?:${SECTOR})(?: (?:&|and) (?:${SECTOR}))? )?(?:${FIELD})$`, "i");
+const RANK =
+  /\b(?:incoming|former|summer|fall|autumn|winter|spring|off-?cycle|sophomore|junior|senior|sr|jr|lead|(?:19|20)\d\d|intern(?:ship)?|co-?op|analyst|associate|vice president|assistant|vp|avp|svp|director|manager(?! ?ment)|fellow|trainee|program|full-?time|part-?time|i{1,3}|[123])\b\.?/gi;
+
+/** "Real Estate Private Equity Analyst" → "real estate private equity"; a bare "Summer Analyst" → "". */
+function fieldOf(title: string): string {
+  for (const part of title.split(/\s*[,|()–—:;/]\s*|\s+-\s+/)) {
+    const known = FIELD_OF.find(([re]) => re.test(part.replace(/\b(?:senior|junior|lead|staff|associate|summer|intern(?:ship)?)\b/gi, "").replace(/\s+/g, " ").trim()));
+    const bare = part.replace(/\b(?:senior|junior|lead|staff|associate|summer|intern(?:ship)?)\b/gi, "").replace(/\s+/g, " ").trim();
+    if (known) return bare.replace(known[0], known[1]).toLowerCase().trim();
+    const field = part.replace(RANK, " ").replace(/\s+/g, " ").trim();
+    if (FIELD_RE.test(field)) return lowerRole(field);
+  }
+  return "";
+}
+
+const INTERNISH = /\b(?:intern(?:ship)?|summer|off-?cycle|co-?op)\b/i;
+const firmName = (t: string) => t.replace(/,?\s+(?:inc|llc|ltd|l\.?p|llp|corp)\.?$/i, "").trim();
+
+/**
+ * "your path from real estate private equity at Alder Row to Northgate": their last job before this bank (a full-time
+ * one before an internship; never a club, a campus job or a second current job), or their school when this is their
+ * first. Undefined when the profile doesn't show them at the bank now, or shows nothing before it. `mySchool` = the
+ * email already says you went to the same school, so a path that starts there would say it twice.
+ */
+export function pathFact(profile: string | undefined, opts: FactOpts & { mySchool?: boolean } & { bank: string; to?: string }): (TailorFact & { school?: boolean }) | undefined {
+  if (!profile?.trim() || !opts.bank) return undefined;
+  const to = opts.to ?? opts.bank;
+  const sections = sectionsOf(profile);
+  const roles = rolesOf(sections.get("Experience") ?? []);
+  const here = (r: Role) => canonBank(r.company) === canonBank(opts.bank);
+  const at = roles.findIndex((r) => here(r) && r.current);
+  if (at < 0) return undefined;
+  const safe = (t: string) => !UNSAFE.test(t) && !SENSITIVE.test(t);
+  const make = (from: string, quote: string, section: string, name: string, school = false) => ({
+    id: "path", kind: "path" as const, fact: `${from[0].toUpperCase()}${from.slice(1)} to ${to}`, quote, source: `LinkedIn profile, ${section}`, score: BASE.path, name: `${from} to ${to}`, ...(school ? { school } : {}),
+  });
+
+  const before = roles.slice(at + 1).filter((r) => !here(r) && !r.current && (!CLUBBY.test(r.company) || /full-time/i.test(r.quote)) && !/\bstudent\b/i.test(r.title) && (FINANCE.test(`${r.title} ${r.company}`) || OTHER_WORK.test(r.title)) && safe(r.quote) && safe(r.company) && quoteInProfile(r.quote, profile) && quoteInProfile(r.company, profile));
+  const job = before.find((r) => !INTERNISH.test(r.quote)) ?? before[0];
+  if (job) {
+    const field = fieldOf(job.title);
+    const firm = firmName(job.company);
+    // A role inside a grouped company has no company next to it: the source says which one.
+    return make(field ? `${field} at ${firm}` : firm, job.quote, job.quote.includes(job.company) ? "Experience" : `Experience (${job.company})`, firm);
+  }
+  if (opts.mySchool) return undefined;
+  const school = (sections.get("Education") ?? []).find((l) => /\b(?:university|college|institute of technology)\b|^(?:UCLA|USC|NYU|MIT|UC [A-Z][a-z]+)\b/i.test(l) && l.length <= 70 && !/^activities|[.!?]$/i.test(l) && !DATES.test(l));
+  return school && safe(school) ? make(school, school, "Education", school, true) : undefined;
 }
 
 /* ---------------- the question ---------------- */

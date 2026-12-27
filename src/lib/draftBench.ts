@@ -8,7 +8,10 @@
 import { checkFills, cleanFill, extractSlots, factsTextOf, spliceSlots, unknownNames } from "./draftSlots";
 import { questionSlot, tailorFacts, tailorOf } from "./tailorFacts";
 import { priceOf } from "./aiUsage";
-import { PATH } from "./outreach";
+
+/** A career path as a blank: the app writes it in code now (tailorFacts.ts#pathFact); still a good test of reading a profile. */
+const PATH =
+  "[[AI: their career path as \"{previous firm + group} to {current firm + group}\", e.g. \"LionTree's software team to PJT's Software / AI group\". If their Experience shows only their current job, write \"{their school} to {current firm + group}\" instead, e.g. \"Boston College to Northgate's generalist pool\". Use ONLY their LinkedIn profile in the facts; never guess]]";
 
 export interface BenchCase {
   id: string;
