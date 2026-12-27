@@ -86,7 +86,7 @@ export default function OutreachHome() {
     step("draft", async () => {
       const r = await draftFirstEmails(
         list.map((c) => c.id),
-        { allowSenior, onReading: (n) => toast.info(`Reading ${n} LinkedIn profile${n > 1 ? "s" : ""} first, about ${n * 20} seconds.`) },
+        { allowSenior, onReading: (n) => toast.info(`Reading ${n} LinkedIn profile${n > 1 ? "s" : ""} first, up to ${n > 1 ? `${n} minutes` : "a minute"}.`) },
       );
       if (r.needs.length) {
         toast.info(`${r.needs.length} template${r.needs.length > 1 ? "s need" : " needs"} a fact first (like their school). Opening Drafts to ask.`);

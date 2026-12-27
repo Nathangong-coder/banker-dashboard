@@ -88,7 +88,7 @@ export interface DraftResult {
 
 /**
  * `readProfiles: false` = never stop to read LinkedIn (one-click Draft & schedule and redrafts, where every second counts).
- * `onReading` = N profiles are being read first (about 20 seconds each).
+ * `onReading` = N profiles are being read first (20 to 50 seconds each).
  */
 export async function draftFirstEmails(
   ids: string[],
@@ -460,7 +460,7 @@ export async function draftAndSchedule(
   }
   const toDraft = useStore.getState().contacts.filter((c) => ids.includes(c.id) && !c.draft && !c.sentAt).map((c) => c.id);
   if (toDraft.length) {
-    // One click straight to the schedule: no stop at LinkedIn here (~20 s a person); profiles already read are used.
+    // One click straight to the schedule: no stop at LinkedIn here (20-50 s a person); profiles already read are used.
     const d = await draftFirstEmails(toDraft, { ...opts, readProfiles: false });
     if (d.needs.length) return { ...out, needs: d.needs };
     const n = draftNotes(d);

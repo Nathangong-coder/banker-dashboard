@@ -202,5 +202,30 @@ for (const x of bench) {
   ok(!scoreCase(x, { s1: `${plainQuestion(f).replace(/\?$/, "")} at Goldman Sachs?` }, 1, t).ok, `${x.id}: an invented firm fails`);
 }
 
+console.log("\n— The extension's reading: what a background tab didn't show comes from its own page");
+type Ext = { hasSchools: (t: string) => boolean; withSections: (t: string, read: (s: string) => Promise<string>) => Promise<string> };
+const ext = (await import(new URL("../extension/sites/linkedin.js", import.meta.url).href)) as Ext;
+const top = "Imani Falk\nAnalyst at Northgate Capital\nActivity\nImani Falk reposted this\nWhy financial education matters";
+const jobsText = "Experience\nInvestment Banking Analyst\nNorthgate Capital · Full-time\nJul 2025 - Present";
+const eduText = "Education\nUniversity of California, Los Angeles\nBA Economics\n2021 - 2025\nActivities and societies: Westwood Investment Society (President)";
+const readFrom = async (text: string, pages: Record<string, string>) => {
+  const opened: string[] = [];
+  const out = await ext.withSections(text, async (s) => (opened.push(s), pages[s] ?? ""));
+  return { out, opened: opened.join() };
+};
+const pages = { experience: `Imani Falk\n${jobsText}`, education: `Imani Falk\n${eduText}\nPeople also viewed\nSomeone Else\nStanford University` };
+const both = await readFrom(top, pages);
+ok(both.opened === "experience,education" && both.out.includes(jobsText) && both.out.includes(eduText), "neither shown → both pages read", both);
+ok(!/Someone Else|Stanford/.test(both.out), "other people on that page are left out");
+ok((await readFrom(`${top}\n${jobsText}`, pages)).opened === "education", "only Education missing → one more page");
+ok((await readFrom(`${top}\n${jobsText}\n${eduText}`, pages)).opened === "", "everything shown → no extra page");
+ok(!ext.hasSchools("Education\nSkills\nExcel") && !ext.hasSchools("Education\nNothing to see for now") && ext.hasSchools("Education\nEducation\nUCLA"), "a heading with nothing under it isn't a school");
+const empty = await readFrom(`${top}\n${jobsText}`, { education: "Imani Falk\nEducation\nNothing to see for now" });
+ok(empty.out === `${top}\n${jobsText}`, "no Education on their profile → nothing added");
+const long = await readFrom(`${top}\n${"x".repeat(7000)}`, { ...pages, experience: `${jobsText}\n${"y".repeat(9000)}` });
+ok(long.out.length <= 12000 && long.out.includes(eduText), "a long job list never pushes Education out", long.out.length);
+const tie = (profile: string) => composeOutreach({ ...c, comment: "", school: "", headline: "", profile: { ...c.profile!, text: profile } }, S).subject;
+ok(/Bruin/.test(tie(both.out)) && !/Bruin/.test(tie(`${top}\n${jobsText}`)), "the school tie is found again, past a post that says 'education'", [tie(both.out), tie(`${top}\n${jobsText}`)]);
+
 console.log(failed ? `\n${failed} failed` : "\nAll tailored-email checks passed.");
 process.exit(failed ? 1 : 0);

@@ -2828,9 +2828,14 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **UI:** Drafts step 2 → "Why this email" → Asks about (fact, quote, source) with **Use another** (`lib/tailorRun.ts#askAbout`:
   rewrites only the question's words; off while the composer has unsaved edits, gone once it's in Gmail or you edited the
   question). "Write it again" keeps your pick. The connection chip says "· question" (gives way first in a narrow column).
-- **Missing profiles:** `outreachRun.ts#draftFirstEmails` reads up to 5 through the extension first (`peopleRun.ts#readProfilesNow`, about
-  20 s each, only with its LinkedIn people feature on). More than 5 = "Read N LinkedIn first". `readProfiles: false` on Draft &
+- **Missing profiles:** `outreachRun.ts#draftFirstEmails` reads up to 5 through the extension first (`peopleRun.ts#readProfilesNow`, 20 to
+  50 s each, only with its LinkedIn people feature on). More than 5 = "Read N LinkedIn first". `readProfiles: false` on Draft &
   schedule, the bank page's desks and redrafts: the click → scheduled path must not wait for LinkedIn. Never read by the server.
+- **Education read too (owner, 2026-12-27; extension 1.26.1):** an integration test with made-up profiles showed that a background
+  tab never loads a profile's lower half, whatever the scrolling: jobs came from `/details/experience/`, but schools and clubs were
+  lost ("Fellow Bruin" became the standard subject). `sites/linkedin.js#withSections` now opens `/details/education/` as well, only
+  when the profile didn't show it (at most 3 pages a person, about 45 s; the 40 a day limit still counts people). Profiles saved before
+  this aren't read again. `outreach.ts#profileEducation` starts at the Education heading, not at the first "education" in a post.
 - `bench:draft` has 3 question cases (deal, startup, switch). `isVpPlus` moved to `titles.ts` (import cycle); `seniority.ts` re-exports it.
 - Phone fix found on the way: the bank page's desk grid had no `minmax(0,1fr)` column, so a long chip made it 570 px wide at 390.
 - Click-tested 2026-12-26 on the 127.0.0.1 demo (Omar Haddad at Qatalyst has a made-up profile), 1440 + 390 px, console clean. **Not

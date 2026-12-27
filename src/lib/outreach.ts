@@ -153,9 +153,11 @@ function evidence(c: Pick<Contact, "school" | "comment" | "headline" | "profile"
   };
 }
 
-/** The captured profile's Education section (1,500 chars from the word "Education"), or "". */
+/** The captured profile's Education section (1,500 chars from its heading; without one, from the word "Education"), or "". */
 function profileEducation(profile: string) {
-  const edu = profile.search(/\beducation\b/i);
+  // The heading first: "education" in a post or a job line higher up used to hide a school listed further down.
+  const heading = profile.search(/^[ \t]*education[ \t]*$/im);
+  const edu = heading >= 0 ? heading : profile.search(/\beducation\b/i);
   return edu >= 0 ? profile.slice(edu, edu + 1500) : "";
 }
 

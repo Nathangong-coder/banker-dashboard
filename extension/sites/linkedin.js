@@ -241,9 +241,35 @@ export async function readLinkedInPeople(max) {
   return [...out.values()].slice(0, max);
 }
 
+/** Does a profile's text have its Experience list (a job with dates)? */
+export const hasJobs = (text) => /(^|\n)Experience\n[^]{0,400}?(Present|\b(19|20)\d\d\b)/.test(text);
+/** …and its Education list (the heading with something under it: not the next heading, not LinkedIn's empty page)? */
+export const hasSchools = (text) => /(^|\n)(?:Education\n)+(?!Education(\n|$)|(?:Licenses|Skills|Volunteer|Projects|Interests|Recommendations|Honors|Courses|Languages|Publications|People |More profiles|Nothing to see)[^\n]*(\n|$))\S/.test(text);
+
+/** Other people's names and schools LinkedIn puts next to a section's own page: never part of this profile. */
+const OTHERS = /\n(?:People also viewed|People you may know|More profiles for you|Who your viewers also viewed|Similar profiles|Explore [^\n]*profiles[^\n]*|You might like)(?:\n[^]*|$)/i;
+const PROFILE_MAX = 12000; // what the dashboard accepts (peopleRun.ts#profileRead)
+
 /**
- * Injected into a LinkedIn profile (/in/<slug>/): the page's main text, for tailored emails ("your path from X to Y"
- * comes only from Experience). Scrolls once so the lazy sections (Experience, Education) render. Self-contained.
+ * A profile's text with the sections its page didn't show, from their own pages: `read("experience" | "education")`
+ * opens one and returns its text ("" = couldn't). Nothing missing = nothing opened. Education always fits: a long job
+ * list is cut before it.
+ */
+export async function withSections(text, read) {
+  const own = async (section, heading, has) => {
+    const page = String((await read(section)) ?? "").replace(OTHERS, "");
+    return has(page) ? page.slice(page.search(new RegExp(`(^|\\n)${heading}\\n`))).trim() : "";
+  };
+  const jobs = hasJobs(text) ? "" : await own("experience", "Experience", hasJobs);
+  const schools = hasSchools(text) ? "" : (await own("education", "Education", hasSchools)).slice(0, 2500);
+  const main = [text, jobs].filter(Boolean).join("\n").slice(0, PROFILE_MAX - (schools ? schools.length + 1 : 0));
+  return schools ? `${main}\n${schools}` : main;
+}
+
+/**
+ * Injected into a LinkedIn profile (/in/<slug>/) or one of its section pages (/details/experience/, /details/education/):
+ * the page's main text, for tailored emails ("your path from X to Y" comes only from Experience). Scrolls so the lazy
+ * sections render, until the ones this page should have are there. Self-contained.
  */
 export async function readLinkedInProfile() {
   const sleep = (ms) =>
@@ -264,10 +290,14 @@ export async function readLinkedInProfile() {
     return [...inner, window];
   };
   const hasExperience = () => /\nExperience\n[^]*\n(19|20)\d\d|\nExperience\n[^]*Present/.test("\n" + (main.innerText || ""));
+  // Education comes after Experience: stopping at the jobs left the schools out (2026-12-27).
+  const hasEducation = () => /\nEducation\s*\n\s*\S/.test("\n" + (main.innerText || ""));
+  const page = (location.pathname.match(/\/details\/(experience|education)/) || [])[1];
+  const ready = () => (page === "education" || hasExperience()) && (page === "experience" || hasEducation());
   for (let i = 0; i < 10; i++) {
     for (const el of scrollers()) el.scrollBy({ top: 900, behavior: "smooth" });
     await sleep(700 + Math.random() * 600);
-    if (i >= 2 && hasExperience()) break;
+    if (i >= 2 && ready()) break;
   }
   const text = ((document.querySelector("main") || document.body).innerText || "")
     .split("\n")

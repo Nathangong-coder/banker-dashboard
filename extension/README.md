@@ -59,7 +59,8 @@ are what the browser runs. Built one part at a time (owner, 2026-10-21):
      search URLs only, `cleanSearches`) → one search per bank × office × search hook in a background tab, 5-12 s
      apart, ≤ 60 searches a day (`liPeopleDay`) → `sites/linkedin.js#readLinkedInPeople` (cards as {slug, lines}) →
      the dashboard's `peopleFound` (src/lib/peopleRun.ts), whose `enough` answer skips that office's remaining
-     searches. `readProfiles` reads `/in/<slug>/` pages (`readLinkedInProfile`, ≤ 40 a day) into `profileRead`.
+     searches. `readProfiles` reads `/in/<slug>/` pages (`readLinkedInProfile`, ≤ 40 people a day; `withSections` also opens
+     that person's Experience / Education page when the profile didn't show it) into `profileRead`.
      `stopPeople` stops either. Never clicks Connect / Message / Follow; stops at any sign-in or checkpoint.
 
 ## How an extension "controls" a website
@@ -108,6 +109,11 @@ When what the extension reads or sends changes, change all four together, becaus
 `DISCLOSURE`), `/extension/privacy`, the listing's privacy answers, and `manifest.json`.
 
 ## Version notes
+
+### 1.26.1
+
+- LinkedIn profile reading (test build): opens the person's Education page when the background tab didn't load it, so the
+  school tie and clubs aren't lost. The store build is the same as 1.26.0 apart from the number.
 
 ### 1.26.0: ready for review (2026-12-24)
 

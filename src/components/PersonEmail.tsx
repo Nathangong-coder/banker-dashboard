@@ -71,7 +71,7 @@ export function PersonEmail({ c }: { c: Contact }) {
   const write = () =>
     run("write", async () => {
       const { draftFirstEmails, draftNotes } = await import("@/lib/outreachRun");
-      const r = await draftFirstEmails([c.id], { onReading: () => toast.info("Reading their LinkedIn profile first, about 20 seconds.") });
+      const r = await draftFirstEmails([c.id], { onReading: () => toast.info("Reading their LinkedIn profile first, up to a minute.") });
       if (r.needs.length) {
         toast.info("The template needs a fact first (like their school). Opening Drafts.");
         router.push(`/drafts?ids=${encodeURIComponent(c.id)}`);

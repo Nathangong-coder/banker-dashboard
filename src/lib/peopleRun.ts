@@ -264,8 +264,8 @@ export async function readProfilesFor(ids: string[], watch = false, quiet = fals
   return r.total;
 }
 
-/** About 20 seconds each on LinkedIn; a profile that takes over a minute isn't waited for. */
-const PROFILE_WAIT_MS = 60_000;
+/** 20 to 50 seconds each on LinkedIn (up to three pages: the profile, then Experience and Education if it didn't show them); one that takes over 90 isn't waited for. */
+const PROFILE_WAIT_MS = 90_000;
 
 /**
  * Read a few profiles and wait for them, for the draft being written right now. Resolves when they're read, or with
