@@ -4,7 +4,7 @@
  * shown, and what one email would share holds nothing about who it was to.
  */
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
-import { FEW, MIN_CROWD, MIN_STUDENTS, bySchool, byTie, compare, headline, pts, sameBanker, saysWhy, schoolNote, standing, toShared, type SharedEmail, type What } from "../src/lib/compare";
+import { FEW, MIN_CROWD, MIN_STUDENTS, bySchool, byTie, compare, headline, pts, report, sameBanker, saysWhy, schoolNote, standing, toShared, type SharedEmail, type What } from "../src/lib/compare";
 import { exampleEmails } from "../src/lib/compareExample";
 import { emailRows } from "../src/lib/emailTags";
 import { outcomes } from "../src/lib/emailInsights";
@@ -83,6 +83,24 @@ console.log("— The same banker, two emails");
   ok(d.p < 0.05, "10 against 1 isn't luck", d.p);
   ok(sameBanker([], pool, "replied").find((x) => x.id === "hour")!.pairs === 0, "same time: nothing to compare");
   ok(sameBanker([], [e("a", "x", { tie: "same" }), e("a", "x", {})], "replied").every((x) => x.pairs === 0), "one student's two emails aren't a pair");
+}
+
+console.log("— What another student's browser gets");
+{
+  const { mine, pool } = exampleEmails();
+  const ids = [...new Set(pool.map((e) => e.student))];
+  const r = report(mine, pool)!;
+  ok(r.students === ids.length && r.gap.all.replied!.c.reasons.length > 3 && r.schools.replied.length > 2 && r.duels.replied.length > 0, "everything the page draws comes from one report");
+  const text = JSON.stringify(r);
+  ok(![...ids, ...pool.map((e) => e.banker!).filter(Boolean)].some((x) => text.includes(`"${x}"`)), "no student's or banker's code is in it");
+  ok(!report(mine, pool.filter((e) => ids.slice(0, MIN_STUDENTS - 1).includes(e.student))) && !report([], pool), "4 others, or nothing of yours: nothing at all");
+  const my = mine[0].school;
+  const mates = [...new Set(pool.filter((e) => e.school === my).map((e) => e.student))];
+  const one = report(mine, pool.filter((e) => e.school !== my || e.student === mates[0]))!;
+  ok(one.gap.all.replied && !one.gap.school.replied && !one.gap.others.replied, "one classmate: no split by school, or subtracting would show theirs");
+  const [big, small] = [r.schools.replied[0].key, r.schools.replied[1].key].map((k) => pool.filter((e) => e.school === k));
+  const few = report(mine.map((e) => ({ ...e, school: big[0].school })), [...big, ...small.filter((e) => e.student === small[0].student)]);
+  ok(!few?.schools.replied.length, "one student at another school: the school next to it isn't shown either", few?.schools.replied);
 }
 
 console.log("— What one email would share");

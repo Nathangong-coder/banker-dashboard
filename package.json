@@ -64,6 +64,7 @@
     "check:tailor": "tsx scripts/check-tailor.mts",
     "check:tags": "tsx scripts/check-tags.mts",
     "check:compare": "tsx scripts/check-compare.mts",
+    "check:compare:live": "node scripts/check-compare-live.mjs",
     "check:draftslots": "tsx scripts/check-draftslots.mts",
     "check:apprecords": "tsx scripts/check-apprecords.mts",
     "check:bulkcontacts": "tsx scripts/check-bulkcontacts.mts",

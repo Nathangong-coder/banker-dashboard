@@ -663,6 +663,8 @@ export interface Settings {
    * schedule (or manual if they press it)"). undefined = every 6 hours. lib/backgroundJobs.ts.
    */
   syncEvery?: "manual" | "2h" | "6h" | "24h";
+  /** You share your numbers on Comparison (lib/compareRun.ts). The server's own record decides; this says whether to ask it. */
+  shareCompare?: boolean;
   /** Your own 9 PM text (lib/textLayout.ts). Undefined = the Standard text. */
   textLayout?: import("./textLayout").TextLayout;
   /** Your checklists on Reminders (components/Checklists.tsx). undefined = never opened (the firm list is started then). */

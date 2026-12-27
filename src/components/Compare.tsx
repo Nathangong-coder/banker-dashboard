@@ -1,90 +1,190 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, CircleHelp } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, CircleHelp, Loader2 } from "lucide-react";
 import Link from "@/components/Link";
 import { StackedBars, Swatch } from "@/components/charts";
 import { Tabs } from "@/components/crm";
-import { Button, Card, Modal, Select } from "@/components/ui";
-import { DAY_ORDER, HOUR_ORDER, MIN_STUDENTS, FEW, MIN_CROWD, bySchool, byTie, compare, headline, pts, sameBanker, saysWhy, schoolNote, standing, toShared, type Comparison as Result, type Duel, type Lift, type Part, type Reason, type SharedEmail, type What } from "@/lib/compare";
+import { Button, Card, Modal, Select, toast } from "@/components/ui";
+import { DAY_ORDER, FEW, HOUR_ORDER, MIN_CROWD, MIN_STUDENTS, headline, pts, report, saysWhy, schoolNote, type Against, type Comparison as Result, type Duel, type Lift, type Part, type Reason, type Report, type SharedEmail, type What } from "@/lib/compare";
 import { exampleEmails } from "@/lib/compareExample";
-import { emailOpens, outcomes } from "@/lib/emailInsights";
-import { emailRows } from "@/lib/emailTags";
+import { readShared, refreshShared, startSharing, stopSharing, yourShared, type PoolState } from "@/lib/compareRun";
 import { schoolName } from "@/lib/schools";
-import { tierIndex } from "@/lib/segments";
+import { signInHref, useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 
 /**
- * Comparison (owner, 2026-12-27), PREVIEW: your rate next to other students', what explains the gap, "Fellow …" school by
- * school, and two different emails to the same banker. Everything drawn here is made up (lib/compareExample.ts), your side
- * too: real emails against invented students would say untrue things about you. Rules: lib/compare.ts.
+ * Comparison (owner, 2026-12-27): your rate next to other students', what explains the gap, "Fellow …" school by school,
+ * and two different emails to the same banker. Real once you share and at least MIN_STUDENTS others do (lib/server/pool.ts);
+ * until then everything drawn is the made-up example, your side too: real emails against invented students would say
+ * untrue things about you. Rules: lib/compare.ts.
  */
-const WITH = [
+const WITH: { id: Against; label: string }[] = [
   { id: "all", label: "Compared with every student" },
   { id: "school", label: "Compared with your school" },
   { id: "others", label: "Compared with other schools" },
-] as const;
+];
 const COLOR: Record<What, string> = { replied: "var(--chart-3)", opened: "var(--chart-1)" };
 const GRAY = "color-mix(in oklab, var(--muted) 38%, var(--panel))";
 const p100 = (v: number) => `${Math.round(v * 100)}%`;
 const word = (w: What) => (w === "replied" ? "Replied" : "Opened");
+const link = "font-medium text-brass-ink hover:underline max-sm:min-h-9";
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** Whether you share, and the numbers. Opening the page sends your latest emails if you do. */
+function usePool() {
+  const signedIn = useSession((s) => s.mode === "account");
+  const sharing = useStore((s) => !!s.settings.shareCompare);
+  const [state, setState] = useState<PoolState | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (what: () => Promise<PoolState | undefined>) => {
+    setBusy(true);
+    setError("");
+    try {
+      const s = await what();
+      if (s) setState(s);
+      return !!s;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!signedIn || asked) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one request per visit
+    setAsked(true);
+    void run(sharing ? refreshShared : readShared);
+  }, [signedIn, sharing, asked, run]);
+  return { signedIn, state, error, busy, run };
+}
 
 export function Comparison() {
   const [what, setWhat] = useState<What>("replied");
-  const [against, setAgainst] = useState<(typeof WITH)[number]["id"]>("all");
+  const [against, setAgainst] = useState<Against>("all");
   const [help, setHelp] = useState<"how" | "share" | null>(null);
-  const { mine, pool } = useMemo(() => exampleEmails(), []);
-  const some = useMemo(() => (against === "all" ? pool : pool.filter((e) => (e.school === mine[0].school) === (against === "school"))), [pool, mine, against]);
-  const c = useMemo(() => compare(mine, some, what), [mine, some, what]);
+  const pool = usePool();
+  const real = pool.state?.report;
+  const waiting = pool.signedIn && !pool.state && !pool.error;
+  const example = useMemo(() => {
+    if (real || waiting) return undefined;
+    const e = exampleEmails();
+    return report(e.mine, e.pool);
+  }, [real, waiting]);
+  const r: Report | undefined = real ?? example;
+  const g = r?.gap[against][what];
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-amber-soft px-4 py-2.5 text-[13px] text-ink" role="note">
-        <p className="min-w-0 flex-1 basis-[280px]">
-          <span className="font-semibold">Example numbers.</span> Every student, school and rate on this page is made up, yours too. Nothing is shared between accounts.
-        </p>
-        <button type="button" className="font-medium text-brass-ink hover:underline max-sm:min-h-9" onClick={() => setHelp("share")}>
-          What would be shared
-        </button>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="What to compare" className="inline-flex h-8 overflow-hidden rounded border border-line-2 bg-panel text-[13px] max-sm:h-11">
-          {(["replied", "opened"] as const).map((w) => (
-            <button key={w} type="button" aria-pressed={what === w} onClick={() => setWhat(w)} className={cn("border-l border-line-2 px-3 first:border-l-0", what === w ? "bg-brass-soft font-semibold text-brass-ink" : "text-ink-2 hover:bg-hover")}>
-              {word(w)}
-            </button>
-          ))}
-        </div>
-        <Select value={against} aria-label="Compared with" className="w-auto" onChange={(e) => setAgainst(e.target.value as typeof against)}>
-          {WITH.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.label}
-            </option>
-          ))}
-        </Select>
-        <Button className="sm:ml-auto" icon={<CircleHelp className="size-3.5" />} onClick={() => setHelp("how")}>
-          How is this worked out?
-        </Button>
-      </div>
-
-      {c ? (
-        <>
-          <Standing c={c} mine={mine} pool={some} what={what} />
-          <Why key={`${what}:${against}`} c={c} what={what} />
-        </>
-      ) : (
-        <Card className="p-6 text-[13px] text-ink-2">Fewer than {MIN_STUDENTS} students to compare with. Try “Compared with every student”.</Card>
+      <Sharing pool={pool} onShow={() => setHelp("share")} />
+      {waiting && (
+        <Card className="flex items-center gap-2 p-6 text-[13px] text-muted" role="status">
+          <Loader2 className="size-4 animate-spin" aria-hidden /> Loading the numbers…
+        </Card>
       )}
-      <Ties mine={mine} pool={pool} what={what} />
-      <SameBanker mine={mine} pool={pool} what={what} />
+      {r && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="What to compare" className="inline-flex h-8 overflow-hidden rounded border border-line-2 bg-panel text-[13px] max-sm:h-11">
+              {(["replied", "opened"] as const).map((w) => (
+                <button key={w} type="button" aria-pressed={what === w} onClick={() => setWhat(w)} className={cn("border-l border-line-2 px-3 first:border-l-0", what === w ? "bg-brass-soft font-semibold text-brass-ink" : "text-ink-2 hover:bg-hover")}>
+                  {word(w)}
+                </button>
+              ))}
+            </div>
+            <Select value={against} aria-label="Compared with" className="w-auto" onChange={(e) => setAgainst(e.target.value as Against)}>
+              {WITH.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.label}
+                </option>
+              ))}
+            </Select>
+            <Button className="sm:ml-auto" icon={<CircleHelp className="size-3.5" />} onClick={() => setHelp("how")}>
+              How is this worked out?
+            </Button>
+          </div>
+
+          {g ? (
+            <>
+              <Standing c={g.c} s={g.s} what={what} />
+              <Why key={`${what}:${against}`} c={g.c} what={what} />
+            </>
+          ) : (
+            <Card className="p-6 text-[13px] text-ink-2">
+              {against !== "all"
+                ? `Not enough students to split by school: it takes ${MIN_STUDENTS} others from yours and ${MIN_STUDENTS} from elsewhere, so nobody's own numbers can be worked out.`
+                : what === "opened"
+                  ? "None of your shared emails were tracked, or too few of the others' were. Opens need open tracking on when the email goes out."
+                  : "Too few emails to compare yet."}
+            </Card>
+          )}
+          <Ties schools={r.schools[what]} ties={r.ties[what]} what={what} />
+          <SameBanker list={r.duels[what]} what={what} />
+        </>
+      )}
 
       <Modal open={help === "how"} onClose={() => setHelp(null)} title="How is this worked out?" wide>
         <HowItWorks />
       </Modal>
-      <Modal open={help === "share"} onClose={() => setHelp(null)} title="What would be shared" wide>
-        {help === "share" && <WhatIsShared example={mine[0]} />}
+      <Modal open={help === "share"} onClose={() => setHelp(null)} title={pool.state?.on ? "What you share" : "What would be shared"} wide>
+        {help === "share" && <WhatIsShared pool={pool} onDone={() => setHelp(null)} />}
       </Modal>
     </>
+  );
+}
+
+/** The bar on top: whether the numbers are real, how many share, and the one thing to do about it. */
+function Sharing({ pool: { signedIn, state, error, busy, run }, onShow }: { pool: ReturnType<typeof usePool>; onShow: () => void }) {
+  const need = MIN_STUDENTS - (state?.others ?? 0);
+  const example = "Every student, school and rate on this page is made up, yours too.";
+  const stop = async () => {
+    if (await run(stopSharing)) toast.ok("Stopped. Your emails are out of everyone's numbers.");
+  };
+  const bar = (tone: string, text: ReactNode, actions: ReactNode) => (
+    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line px-4 py-2.5 text-[13px] text-ink", tone)} role="note">
+      <p className="min-w-0 flex-1 basis-[280px]">{text}</p>
+      {actions}
+    </div>
+  );
+  if (signedIn && !state && !error) return null;
+  if (state?.on)
+    return bar(
+      state.report ? "bg-panel" : "bg-amber-soft",
+      state.report ? (
+        <>
+          <span className="font-semibold">Real numbers from {count(state.others, "other student")}.</span> You share {count(state.emails, "email")}.
+        </>
+      ) : (
+        <>
+          <span className="font-semibold">Example numbers.</span> You share {count(state.emails, "email")}. {state.emails ? (need > 0 ? `${count(state.others, "other student")} ${state.others === 1 ? "does" : "do"} too; the real page starts at ${MIN_STUDENTS}.` : "") : "It starts once your first emails are old enough to count."} {example}
+        </>
+      ),
+      <>
+        <button type="button" className={link} onClick={onShow}>
+          What you share
+        </button>
+        <button type="button" className={link} disabled={busy} onClick={() => void stop()}>
+          Stop sharing
+        </button>
+      </>,
+    );
+  return bar(
+    "bg-amber-soft",
+    <>
+      <span className="font-semibold">Example numbers.</span> {example} {error ? <span className="text-red">{error}</span> : signedIn ? "Share yours to compare with real students." : "Sign in to compare with real students."}
+    </>,
+    signedIn ? (
+      <Button size="sm" onClick={onShow}>
+        Share my numbers…
+      </Button>
+    ) : (
+      <button type="button" className={link} onClick={onShow}>
+        What would be shared
+      </button>
+    ),
   );
 }
 
@@ -106,8 +206,7 @@ const Keys = ({ items }: { items: [string, string][] }) => (
 
 /* ---------------- where you stand ---------------- */
 
-function Standing({ c, mine, pool, what }: { c: Result; mine: SharedEmail[]; pool: SharedEmail[]; what: What }) {
-  const s = useMemo(() => standing(mine, pool, what), [mine, pool, what]);
+function Standing({ c, s, what }: { c: Result; s: NonNullable<Report["gap"]["all"]["replied"]>["s"]; what: What }) {
   const near = `color-mix(in oklab, ${COLOR[what]} 40%, var(--panel))`;
   const did = what === "replied" ? "answered" : "opened";
   return (
@@ -121,11 +220,13 @@ function Standing({ c, mine, pool, what }: { c: Result; mine: SharedEmail[]; poo
           <p className="mt-4 text-[13px] text-ink-2">{headline(c, what)}</p>
         </div>
         <div className="min-w-0 p-5">
-          <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1", s ? "mb-8" : "mb-2")}>
             <h3 className="text-[14px] font-semibold">{s ? `Ahead of ${s.ahead} of ${s.of} students` : "Where you stand"}</h3>
-            <span className="sm:ml-auto">
-              <Keys items={[["You", COLOR[what]], ["Students near you", near], ["Everyone else", GRAY]]} />
-            </span>
+            {s && (
+              <span className="sm:ml-auto">
+                <Keys items={[["You", COLOR[what]], ["Students near you", near], ["Everyone else", GRAY]]} />
+              </span>
+            )}
           </div>
           {s ? (
             <>
@@ -264,11 +365,10 @@ function Parts({ r, what }: { r: Reason; what: What }) {
 
 /* ---------------- "Fellow …", school by school ---------------- */
 
-function Ties({ mine, pool, what }: { mine: SharedEmail[]; pool: SharedEmail[]; what: What }) {
+function Ties({ schools, ties, what }: { schools: Lift[]; ties: Report["ties"]["replied"]; what: What }) {
   const [tab, setTab] = useState<"school" | "tie">("school");
-  const schools = useMemo(() => bySchool(mine, pool, what), [mine, pool, what]);
-  const ties = useMemo(() => byTie(mine, pool, what), [mine, pool, what]);
   const lifts = tab === "school" ? schools : ties.flatMap((t) => [t.you, t.others].filter((x): x is Lift => !!x));
+  const none = !lifts.length;
   const max = Math.max(0.01, ...lifts.filter((l) => l.got.of >= FEW).flatMap((l) => [l.got.rate, l.plain]));
   return (
     <Card>
@@ -278,8 +378,9 @@ function Ties({ mine, pool, what }: { mine: SharedEmail[]; pool: SharedEmail[]; 
       </div>
       <div className="p-5">
         <p className="mb-1 max-w-[88ch] text-[13px] text-ink-2">
-          {tab === "tie" ? "Your ties next to everyone else's. Every school's own name counts as “same uni”." : schoolNote(schools)}
+          {tab === "tie" ? "Your ties next to everyone else's. Every school's own name counts as “same uni”." : none ? `A school shows up here once ${MIN_STUDENTS} of its students share.` : schoolNote(schools)}
         </p>
+        <div className={none ? "hidden" : ""}>
         <div className="mb-4">
           <Keys items={[["A plain email to the same people", GRAY], ["Added by naming it", COLOR[what]]]} />
         </div>
@@ -306,6 +407,7 @@ function Ties({ mine, pool, what }: { mine: SharedEmail[]; pool: SharedEmail[]; 
             ? "To alumni = how many of that school's emails could name it. A school with fewer alumni in banking gets to use its name less. Pale = what it adds could still be luck."
             : "Used in = how many of the emails name it. Pale = could still be luck."}
         </p>
+        </div>
       </div>
     </Card>
   );
@@ -343,8 +445,7 @@ function LiftRow({ l, label, sub, max, what, bold }: { l: Lift; label: string; s
 
 /* ---------------- the same banker, two emails ---------------- */
 
-function SameBanker({ mine, pool, what }: { mine: SharedEmail[]; pool: SharedEmail[]; what: What }) {
-  const list = useMemo(() => sameBanker(mine, pool, what).filter((d) => d.pairs >= 10), [mine, pool, what]);
+function SameBanker({ list, what }: { list: Duel[]; what: What }) {
   const did = what === "replied" ? "answered" : "opened";
   return (
     <Card>
@@ -427,22 +528,21 @@ function HowItWorks() {
 
 const NEVER = ["Your name or email address", "The banker's name, address or LinkedIn", "The bank's name (only its type)", "The words of any email or reply", "Notes, chats, your resume or your grades"];
 
-/** The whole of what one email would share: your latest one if you have sent any, else the example. */
-function WhatIsShared({ example }: { example: SharedEmail }) {
-  const contacts = useStore((s) => s.contacts);
-  const settings = useStore((s) => s.settings);
-  const targets = useStore((s) => s.targets);
-  const added = useStore((s) => s.coverage.added);
-  const tracking = useStore((s) => s.tracking);
-  const yours = useMemo(() => {
-    const list = toShared(emailRows(contacts, settings), outcomes(emailOpens(tracking.messages, tracking.mx)), settings, tierIndex(targets, added ?? []));
-    return list[list.length - 1];
-  }, [contacts, settings, targets, added, tracking]);
-  const e = yours ?? example;
+/** The whole of what one email shares (your latest one if you have sent any), and the button that turns it on. */
+function WhatIsShared({ pool, onDone }: { pool: ReturnType<typeof usePool>; onDone: () => void }) {
+  const [yours] = useState(() => yourShared().map((x) => x.email));
+  const last = yours[yours.length - 1];
+  const e: SharedEmail = last ?? exampleEmails().mine[0];
+  const on = !!pool.state?.on;
+  const start = async () => {
+    if (!(await pool.run(startSharing))) return;
+    toast.ok("You're sharing. Thank you: every student makes the numbers better.");
+    onDone();
+  };
   const rows: [string, string][] = [
     ["Student", "A random code"],
     ["School", e.school === "other" ? "Other school" : schoolName(e.school)],
-    ["Banker", "A scrambled code, only to see that two students wrote to the same person"],
+    ["Banker", "A scrambled code made from their address, only to see that two students wrote to the same person"],
     ["Kind of bank", e.bank],
     ["Title", e.level],
     ["Office", e.office],
@@ -454,9 +554,12 @@ function WhatIsShared({ example }: { example: SharedEmail }) {
   ];
   return (
     <div className="space-y-5 text-[13px]">
-      <p className="max-w-[80ch] text-ink-2">Nothing is shared today. If this goes live, it would be off until you turn it on, and turning it off would remove your emails from everyone&apos;s numbers. A group with fewer than {MIN_STUDENTS} students is never shown, and nobody&apos;s rate is drawn by itself.</p>
+      <div className="max-w-[80ch] space-y-1.5 text-ink-2">
+        <p>{on ? `You share the kinds of your first emails, ${pool.state!.emails} so far, and new ones as you send them.` : `Your first emails, ${yours.length ? `${yours.length} so far, and new ones as you send them` : "as you send them"}: what kind each was and whether it was answered. Never what it said or who it was to.`}</p>
+        <p>Other students only ever see totals, worked out on our server. A group with fewer than {MIN_STUDENTS} students is never shown. Stop any time and your emails are out of everyone&apos;s numbers at once.</p>
+      </div>
       <section>
-        <h4 className="mb-1 text-[14px] font-semibold">{yours ? "One of your emails, as it would be shared" : "One email, as it would be shared"}</h4>
+        <h4 className="mb-1 text-[14px] font-semibold">{last ? `One of your emails, as it ${on ? "is" : "would be"} shared` : `One email, as it ${on ? "is" : "would be"} shared`}</h4>
         <dl className="divide-y divide-line border-y border-line">
           {rows.map(([k, v]) => (
             <div key={k} className="grid grid-cols-[110px_minmax(0,1fr)] gap-3 py-1.5 sm:grid-cols-[160px_minmax(0,1fr)]">
@@ -474,6 +577,20 @@ function WhatIsShared({ example }: { example: SharedEmail }) {
           ))}
         </ul>
       </section>
+      <div className="-mx-4 -mb-4 flex flex-wrap items-center justify-end gap-2 rounded-b-lg border-t border-line bg-subtle px-4 py-3">
+        {pool.error && <p className="mr-auto text-red">{pool.error}</p>}
+        <Button onClick={onDone}>{on ? "Close" : "Not now"}</Button>
+        {!on &&
+          (pool.signedIn ? (
+            <Button variant="primary" disabled={pool.busy} onClick={() => void start()}>
+              {pool.busy ? "Sharing…" : "Share my numbers"}
+            </Button>
+          ) : (
+            <a href={signInHref("/compare")} className="flex h-8 items-center rounded bg-brass-strong px-3 font-semibold text-white hover:bg-brass-hover">
+              Sign in to share
+            </a>
+          ))}
+      </div>
     </div>
   );
 }

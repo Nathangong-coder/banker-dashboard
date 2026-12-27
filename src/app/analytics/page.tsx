@@ -8,7 +8,6 @@ import { Card, Empty } from "@/components/ui";
 import { AiUsagePanel } from "@/components/AiUsagePanel";
 import { RepliesAndOpens } from "@/components/EmailAnalytics";
 import { wasSent } from "@/lib/experiments";
-import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 
 /**
@@ -20,19 +19,15 @@ type Tab = "emails" | "ai";
 export default function AnalyticsPage() {
   const [tab, setTab] = useState<Tab>("emails");
   const sent = useStore((s) => s.contacts.some(wasSent));
-  // Made-up numbers so far (lib/compare.ts): friends with an account shouldn't take them for real ones.
-  const preview = useSession((s) => s.mode === "demo" || !!s.user?.role);
   return (
     <div className="space-y-3">
       <ObjectHeader
         icon={<BarChart3 className="size-[18px]" />}
         title="Analytics"
         actions={
-          preview && (
-            <Link href="/compare" className="flex h-8 items-center rounded border border-line-2 bg-panel px-3 text-[13px] text-brass-ink hover:bg-hover">
-              Compare with others (preview)
-            </Link>
-          )
+          <Link href="/compare" className="flex h-8 items-center rounded border border-line-2 bg-panel px-3 text-[13px] text-brass-ink hover:bg-hover">
+            Compare with other students
+          </Link>
         }
       />
       <Tabs

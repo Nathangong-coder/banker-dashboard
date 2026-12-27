@@ -55,6 +55,7 @@ npm run check:mcp                             # ChatGPT / Claude connector: OAut
 npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
 npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
 npm run check:tailor                          # tailored first emails: the career path read by code, questions only when turned on, never invented, 2 hooks max
+npm run check:compare | check:compare:live     # Comparison: the reasons add up, small groups never shown | sharing on the built site, in and out
 npm run check:tags                            # email tags: every wording the app writes, older sent emails, your own tags, follow-ups, the numbers
 npm run check:quickemail                      # /thank-you + /session-email: session names cleaned to the bank, the info-session template word for word
 npm run check:smartreply                      # Smart reply: made-up emails of each kind → the reply, never an invented time / name / firm [-- --show]
@@ -2968,17 +2969,20 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Needs Connect Google with "View your email messages"; without it the page says so and links there. Opens only exist for emails sent with open tracking on.
 - Tested 2026-12-27: 34 made-up people in a browser with a stand-in for the server route (one "slow down", and one run without access). **Not run:** the owner's real Gmail (needs a deploy).
 
-## Comparison with other students: a preview (owner, 2026-12-27; `check:compare`)
+## Comparison with other students, opt-in (owner, 2026-12-27; `check:compare`, `check:compare:live`)
 
-- **Why:** "how do your response rates compare to others? what might be the reasons why?… same people, same subject but diff time, or you just go to different schools… fellow wolverine vs bruin… diff hook same person".
-  "please start to build that and mock up what it'd look like". So: the rules are real, the numbers are not.
-- **`/compare`** (`components/Compare.tsx`; linked from Analytics in the demo and for owner / admins only, not in the menus): **every number is made up** (`lib/compareExample.ts`), your side too. Never
-  put someone's real emails next to the invented students. The "Example numbers" bar stays until the data is real.
+- **Why:** "how do your response rates compare to others? what might be the reasons why?… same people, same subject but diff time, or you just go to different schools… fellow wolverine vs bruin… diff hook same
+  person", then "build the opt-in sharing".
+- **`/compare`** (`components/Compare.tsx`, linked from Analytics): made-up numbers (`lib/compareExample.ts`, your side too, with the amber "Example numbers" bar) until you share AND at least 5 others do; then
+  only real ones. Never put real and made-up numbers next to each other.
+- **Sharing is off until you press the button on that page** (`lib/compareRun.ts`, `/api/compare`; `settings.shareCompare` only says whether to ask, the server's record decides). `lib/server/pool.ts`: `pool` hash, random
+  student code → their emails, sealed; `poolid:<uid>` links the two and exists only while they share. The banker = `accounts.ts#bankerCode` (keyed hash of the address, which isn't kept). Refreshed on opening the
+  page and with the background jobs; an update never starts sharing. Stop sharing / delete account = gone at once. The review login can't share.
+- **Nobody ever gets another student's emails, not even without names:** the server answers with `compare.ts#report`. Its rules: groups under 5 students (`MIN_STUDENTS`) not shown, 20 for the chart of students
+  (`MIN_CROWD`), and nothing that could be subtracted to a small group (a split needs 5 on BOTH sides, `safeSchools`, whole percents only). Anything added to `report` must keep them. Only `ALLOWED` values are
+  accepted, so no typed text reaches others: a new bank type / level / school must be added there too.
 - **`lib/compare.ts`** (pure): `compare` = the gap split into reasons that add up exactly (a model learned from the OTHER students' emails × how much more of each thing you do; the rest = "Everything else").
   `bySchool` = what naming the school ADDS over a plain email to the same kind of people: never rank schools by raw rates; `schoolNote` only calls a school different when it clearly is. `sameBanker` = two
   students, one banker, one thing different, one pair per banker. `lib/logit.ts` is the shared model (also behind the "Fellow …" tab).
-- **Privacy rules already in the code:** `toShared` is all one email would share (kinds, never names, addresses, bank names or text; school from the fixed list in `lib/schools.ts`). Groups under 5 students
-  are never shown (`MIN_STUDENTS`); the chart of students needs 20 (`MIN_CROWD`).
-- **To go live (not built, the owner decides):** opt-in switch (off by default), a server store of `SharedEmail`s with the banker scrambled by a server secret, delete on opt-out / account delete, privacy page. It
-  needs at least 5 students, and 5 per school for the school rows; the sign-up cap is 80.
-- Checked 2026-12-27 on the 127.0.0.1 demo at 1440 / 390 px, light and dark.
+- What's shared changes = update "What would be shared", privacy §3 + §9 and `legalUpdated`.
+- Tested 2026-12-27 with the built site, an in-memory store and made-up students (1400 / 390 px, light and dark). **Not run:** Postgres, a deployed server, real students.

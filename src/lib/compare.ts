@@ -10,15 +10,16 @@
  *    compared. What naming the school ADDS over a plain email to those same people can.
  * 3. `sameBanker`: two students wrote to one banker and their emails differ in one thing. Who got the answer?
  *
- * PREVIEW: nothing is collected. The page runs on lib/compareExample.ts. `toShared` is the whole of what one email would
- * share: no names, addresses, banks or text. Groups under MIN_STUDENTS students are never shown. Pure; `npm run check:compare`.
+ * Sharing is opt-in (lib/server/pool.ts). `toShared` is the whole of what one email shares: no names, addresses, bank names
+ * or text. `report` runs on the server and is all another student's browser ever gets: totals, and never a group under
+ * MIN_STUDENTS students. Until enough share, the page shows lib/compareExample.ts. Pure; `npm run check:compare`.
  */
 import type { EmailRow } from "./emailTags";
 import { seniorityOf } from "./peopleSearch";
 import { DAYS, TIME_BUCKETS, localTime, segmentOf } from "./segments";
-import type { Contact, Settings } from "./types";
+import { REGIONS, type Contact, type Settings } from "./types";
 import { fitLogit, type Fit } from "./logit";
-import { fellowOf, schoolName, schoolOf } from "./schools";
+import { SCHOOLS, fellowOf, schoolName, schoolOf } from "./schools";
 
 /** Fewer students than this in a group and it isn't shown: it could be about one person. */
 export const MIN_STUDENTS = 5;
@@ -52,19 +53,37 @@ export type What = "replied" | "opened";
 const LEVELS: Record<string, string> = { intern: "Intern", analyst: "Analyst", associate: "Associate", vp: "VP", senior: "Director and above" };
 export const UNKNOWN = "Not known";
 
+const OTHER_FIRM = "Other firm";
+/** Every value a shared email may have. The server refuses anything else, so nothing someone typed can reach the others. */
+export const ALLOWED = {
+  school: [...SCHOOLS.map((x) => x.id), "other"],
+  bank: ["Bulge bracket", "Elite boutique", "Middle market", "Boutique / other bank", "Private equity", "Venture Capital", "Hedge Fund", "Asset Management", "Quant Trading", OTHER_FIRM],
+  level: [...Object.values(LEVELS), UNKNOWN],
+  office: REGIONS.map((r) => r.label),
+  tie: ["same", "other", "background", "none"],
+  wording: ["tailored", "template", "other"],
+  hour: [...TIME_BUCKETS.map((b) => b.label), UNKNOWN],
+  day: [...DAYS, UNKNOWN],
+};
+
+type Yes = Record<What, (r: EmailRow) => boolean | undefined>;
 /** Your first emails in the shared form. `yes` = lib/emailInsights.ts#outcomes; one too new to count isn't shared. */
-export function toShared(rows: EmailRow[], yes: Record<What, (r: EmailRow) => boolean | undefined>, s: Settings, tiers: Map<string, string>, student = "you"): SharedEmail[] {
+export const toShared = (rows: EmailRow[], yes: Yes, s: Settings, tiers: Map<string, string>, student = "you"): SharedEmail[] => withBanker(rows, yes, s, tiers, student).map((x) => x.email);
+
+/** The same, each with the address it went to: the server turns that into the scrambled code and drops it. */
+export function withBanker(rows: EmailRow[], yes: Yes, s: Settings, tiers: Map<string, string>, student = "you"): { to: string; email: SharedEmail }[] {
   const school = schoolOf(s.profile.school || "");
   const connection: [Tie, RegExp][] = [["same", /^tie-(?:school|grad)$/], ["other", /^tie-(?:city|system|state)$/], ["none", /^tie-none$/], ["background", /^tie-/]];
-  return rows.flatMap((r): SharedEmail[] => {
+  return rows.flatMap((r): { to: string; email: SharedEmail }[] => {
     const replied = yes.replied(r);
     if (r.kind !== "first" || replied === undefined || !r.tags.length) return [];
     const at = r.at && new Date(r.at).getHours() + new Date(r.at).getMinutes() > 0 ? localTime(r.at, r.contact.region) : undefined;
+    const bank = segmentOf(r.contact as Contact, "tier", tiers);
     return [
-      {
+      { to: r.contact.email.trim().toLowerCase(), email: {
         student,
         school,
-        bank: segmentOf(r.contact as Contact, "tier", tiers),
+        bank: ALLOWED.bank.includes(bank) ? bank : OTHER_FIRM,
         level: LEVELS[seniorityOf(r.contact.position ?? "") ?? ""] ?? UNKNOWN,
         office: segmentOf(r.contact as Contact, "region", tiers),
         tie: connection.find(([, re]) => r.tags.some((t) => re.test(t)))?.[0] ?? "none",
@@ -73,7 +92,7 @@ export function toShared(rows: EmailRow[], yes: Record<What, (r: EmailRow) => bo
         day: at ? at.day : UNKNOWN,
         replied,
         ...(yes.opened(r) === undefined ? {} : { opened: yes.opened(r) }),
-      },
+      } },
     ];
   });
 }
@@ -215,6 +234,12 @@ export function compare(mine: SharedEmail[], pool: SharedEmail[], what: What): C
         }
         return { dim: d.label, label: labelOf(d.id, v), yours: x.get(v) ?? 0, theirs: y.get(v) ?? 0, ...(many ? { rate: share(like, what).rate } : {}), points: slope * (w(v) - avg) * ((x.get(v) ?? 0) - (y.get(v) ?? 0)) };
       });
+      // What fewer than MIN_STUDENTS others do is pooled into one line without a result.
+      const few = list.filter((p) => p.theirs > 0 && p.rate === undefined);
+      if (few.length) {
+        const add = (k: "yours" | "theirs" | "points") => few.reduce((s, p) => s + p[k], 0);
+        list.splice(0, list.length, ...list.filter((p) => !few.includes(p)), { dim: d.label, label: `Done by fewer than ${MIN_STUDENTS} others`, yours: add("yours"), theirs: add("theirs"), points: add("points") });
+      }
       return list.sort((p, q) => q.yours + q.theirs - p.yours - p.theirs);
     });
     return { id: f.id, title: f.title, yours: f.yours, points: parts.reduce((s, p) => s + p.points, 0), parts };
@@ -339,6 +364,8 @@ export interface Duel {
   onlyB: number;
   both: number;
   neither: number;
+  /** Students behind the smaller side. */
+  students: number;
   /** Chance the difference is luck. */
   p: number;
 }
@@ -371,16 +398,75 @@ export function sameBanker(mine: SharedEmail[], pool: SharedEmail[], what: What)
   return tests.map((t) => {
     const d = { onlyA: 0, onlyB: 0, both: 0, neither: 0 };
     let pairs = 0;
+    const [sa, sb] = [new Set<string>(), new Set<string>()];
     for (const list of by.values()) {
       // One pair per banker, so a popular one doesn't count ten times.
       const hit = list.flatMap((a) => list.filter((b) => a.student !== b.student && t.is(a, b)).map((b) => [a, b] as const))[0];
       if (!hit) continue;
       pairs++;
+      sa.add(hit[0].student);
+      sb.add(hit[1].student);
       const [a, b] = [!!hit[0][what], !!hit[1][what]];
       d[a && b ? "both" : a ? "onlyA" : b ? "onlyB" : "neither"]++;
     }
-    return { id: t.id, title: t.title, a: t.a, b: t.b, wins: t.wins, pairs, ...d, p: luck(d.onlyA, d.onlyB) };
+    return { id: t.id, title: t.title, a: t.a, b: t.b, wins: t.wins, pairs, ...d, students: Math.min(sa.size, sb.size), p: luck(d.onlyA, d.onlyB) };
   });
+}
+
+/* ---------------- everything the page needs ---------------- */
+
+export type Against = "all" | "school" | "others";
+export interface Report {
+  /** Other students in it. */
+  students: number;
+  gap: Record<Against, Record<What, { c: Comparison; s?: ReturnType<typeof standing> } | undefined>>;
+  schools: Record<What, Lift[]>;
+  ties: Record<What, ReturnType<typeof byTie>>;
+  duels: Record<What, Duel[]>;
+}
+/** Bankers needed before a pair of emails is compared. */
+const MIN_PAIRS = 10;
+
+/** The students at schools not shown must number none or MIN_STUDENTS too: else the shown ones subtract to them. Drops the smallest. */
+function safeSchools(rows: Lift[], pool: SharedEmail[]): Lift[] {
+  for (const out = [...rows]; ; ) {
+    const left = students(pool.filter((e) => !out.some((r) => r.key === e.school)));
+    if (!out.length || !left || left >= MIN_STUDENTS) return out;
+    const small = out.reduce((a, b) => (b.students! < a.students! ? b : a));
+    out.splice(out.indexOf(small), 1);
+  }
+}
+
+/** Whole percents only: exact counts could be subtracted from each other until one small group is left. */
+const whole = (v: number) => Math.round(v * 100) / 100;
+const coarse = (p: Part): Part => ({ ...p, theirs: whole(p.theirs), ...(p.rate === undefined ? {} : { rate: whole(p.rate) }) });
+
+/** All of it, from your emails and the others'. Undefined with nothing of yours, or fewer than MIN_STUDENTS others. */
+export function report(mine: SharedEmail[], pool: SharedEmail[]): Report | undefined {
+  if (!mine.length || students(pool) < MIN_STUDENTS) return undefined;
+  const both = <T>(f: (w: What) => T): Record<What, T> => ({ replied: f("replied"), opened: f("opened") });
+  const my = mine[0].school;
+  // "Everyone" is shown, so splitting by school needs MIN_STUDENTS on BOTH sides: with one classmate, everyone minus
+  // the other schools would give that person's numbers away.
+  const split = (on: (e: SharedEmail) => boolean) => my !== "other" && [true, false].every((x) => students(pool.filter((e) => on(e) === x)) >= MIN_STUDENTS);
+  const byMine = split((e) => e.school === my);
+  const hidden = { replied: undefined, opened: undefined };
+  const gap = (some: SharedEmail[]) => both((w) => {
+    const c = compare(mine, some, w);
+    if (!c) return undefined;
+    const reasons = c.reasons.map((r) => {
+      const parts = r.parts.map(coarse);
+      return { ...r, parts, top: r.top && parts[r.parts.indexOf(r.top)] };
+    });
+    return { c: { ...c, others: { n: 0, of: 0, rate: whole(c.others.rate) }, reasons }, s: standing(mine, some, w) };
+  });
+  return {
+    students: students(pool),
+    gap: { all: gap(pool), school: byMine ? gap(pool.filter((e) => e.school === my)) : hidden, others: byMine ? gap(pool.filter((e) => e.school !== my)) : hidden },
+    schools: both((w) => safeSchools(bySchool(mine, pool, w), pool)),
+    ties: both((w) => byTie(mine, pool, w)),
+    duels: both((w) => sameBanker(mine, pool, w).filter((d) => d.pairs >= MIN_PAIRS && d.students >= MIN_STUDENTS)),
+  };
 }
 
 /* ---------------- words ---------------- */

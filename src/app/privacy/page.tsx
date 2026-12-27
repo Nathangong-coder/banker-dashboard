@@ -232,6 +232,9 @@ export default function PrivacyPage() {
         <li>We use Google data only for the features on this page that you can see and turn off in {SITE.name}.</li>
         <li>We don&apos;t sell it, use it for ads, or use it to decide on credit or lending.</li>
         <li>
+          We share numbers made from it with other students only if you turn that on (Comparison, off by default; section 9), and only as totals.
+        </li>
+        <li>
           We don&apos;t use it, and don&apos;t pass it on, to build or train general AI models. It goes to an AI service only to do what you asked: the AI provider
           whose key you added (drafting an email, reading a reply), or an AI app you connected (section 2).
         </li>
@@ -365,10 +368,18 @@ export default function PrivacyPage() {
 
       <H2>9. Your choices and rights</H2>
       <ul className="list-disc space-y-1 pl-6">
+        <li>
+          <b>Comparing with other students (off unless you turn it on).</b> On Comparison you can share the kinds of your first emails: your school (from a fixed
+          list, else &ldquo;other&rdquo;), the type of bank, the title level, the office, what you had in common, tailored or template, the hour and day, and whether it was
+          opened or answered. They&apos;re kept encrypted under a random code instead of your name. To see when two students wrote to the same banker, our server turns
+          the banker&apos;s email address into a code that can&apos;t be turned back, and doesn&apos;t keep the address there. No names, bank names or email text are shared. Other
+          students only see totals, never one person&apos;s emails and never the results of fewer than 5 students. Stop sharing on that page, or delete your account, and yours are
+          deleted.
+        </li>
         <li>Download everything: Settings → Account → Download everything (one file with all your data and files).</li>
         <li>
           Delete your account: Settings → Account → Delete my account deletes everything we store for you (your data and files, Google access, which is
-          revoked, the send queue, texts, captures and connector tokens) and signs you out everywhere.
+          revoked, the send queue, texts, captures, connector tokens and anything you shared on Comparison) and signs you out everywhere.
         </li>
         <li>Turn off Google access only: Follow-ups → Reminders → Turn off. You can also remove access at myaccount.google.com/permissions.</li>
         <li>Remove this browser&apos;s copy: sign out (or clear your browser storage).</li>
