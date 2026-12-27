@@ -26,11 +26,12 @@
 7. **Interview rounds input** (step 5; the scan reads rounds and times since 2026-12-22, `lib/appStage.ts`): type first / second round dates directly (probably on Process), alongside the
    automatic Gmail scan; the coordinator re-prioritizes outreach from them.
 
-## Tailored first emails from their LinkedIn: built 2026-12-26 (CLAUDE.md), left to do
+## Tailored first emails + email tags: built 2026-12-27 (CLAUDE.md), left to do
 
-- Run `npm run bench:draft` with real keys: the three "ask" cases show which cheap models write a good question.
-- Try it on 5 real profiles (extension connected) and read the picks: LinkedIn's text layout is only known from made-up copies.
-- After ~30 sends per arm, compare E3 from 2026-12-26 on only (the tailored arm changed from career path to a question).
+- After a deploy: Analytics → "Tag sent emails now" on the real account, then open "other wording" and see what the rules miss.
+- Try it on 5 real profiles (extension connected) and read the career paths: LinkedIn's text layout is only known from made-up copies.
+- The owner will rewrite the tailored email: add "tailored-v2" to `emailTags.ts#TAILORED`, keep v1.
+- `npm run bench:draft` with real keys: which cheap models write a good question (only used when you turn one on).
 
 ## UI polish, second pass (owner, 2026-12-02: "remind me to have us polish the UI again… second-pass")
 

@@ -54,7 +54,8 @@ npm run check:meetings                        # calendar events: coffee chat, in
 npm run check:mcp                             # ChatGPT / Claude connector: OAuth rules, every tool on demo data, directory rules, skills name real tools
 npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
 npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
-npm run check:tailor                          # first emails that ask about their LinkedIn: facts quoted from the profile, never invented, 2 hooks max, VP+ out
+npm run check:tailor                          # tailored first emails: the career path read by code, questions only when turned on, never invented, 2 hooks max
+npm run check:tags                            # email tags: every wording the app writes, older sent emails, your own tags, follow-ups, the numbers
 npm run check:quickemail                      # /thank-you + /session-email: session names cleaned to the bank, the info-session template word for word
 npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
@@ -2840,3 +2841,25 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - Phone fix found on the way: the bank page's desk grid had no `minmax(0,1fr)` column, so a long chip made it 570 px wide at 390.
 - Click-tested 2026-12-26 on the 127.0.0.1 demo (Omar Haddad at Qatalyst has a made-up profile), 1440 + 390 px, console clean. **Not
   run:** a real model writing the question (`bench:draft` needs keys), the extension reading a real profile, real LinkedIn text.
+
+## Tailored = their career path; email tags (owner, 2026-12-27; `check:tailor`, `check:tags`)
+
+- **"Tailored" now means the owner's own email:** "Your path from {what they did} at {the firm before} to {bank} stood out to me, and seeing how you also went to
+  UCLA, I wanted to reach out to learn more." This replaces "the question takes the path's place" in the section above. `tailorFacts.ts#pathFact` writes
+  it by code from Experience (no AI): last full-time job before this bank, else an internship; a field only when the title names one, else the firm alone;
+  their school when it's their first job (never when the school is the tie). Not shown at the bank now, or nothing before it = template wording, E3 untagged, flagged.
+- **A question is off by default:** Drafts step 2 → Career path → "Ask a question instead" / "Use their career path" (`tailorRun.ts#askAbout` swaps only the hook).
+- **Wording changed for all first emails:** opener "I hope your week is going well!" (store v13, only if you hadn't reworded it), ask "…I would greatly appreciate the chance to
+  connect over a quick call sometime and have attached my resume for reference." for both E1 arms (they differ only in the lead-in). `STORE_VERSION` was stuck at 11
+  while the store said 12; it's now the one number both use.
+- **Email tags** (`lib/emailTags.ts`, pure): tags come from the email's OWN text, so sent and upcoming emails use the same rules. Categories: Approach ("tailored - v1", "tailored -
+  question", "template", "other wording"), Connection in groups (Same uni: "fellow bruin"; Other uni; Background; No tie), Ask, Opener, extras, follow-up wording. Dashboard only, never Gmail labels.
+  - Sent: `api/server/sent-text` (server's Gmail read access, a year back, nothing stored) → `emailTagsRun.ts#tagSentEmails` keeps `contact.emailTags` (tags, id, date; no text). Background sync 50 people
+    a run (150 on Sync), "Tag sent emails now" on Analytics = everyone. Each person once, then again after a new email, a rule change (`taggerKey`) or a raised `TAGGER`.
+  - About to be sent: read live from the draft (Drafts step 2 shows them; Analytics' "Going out" column).
+- **When the owner changes the tailored email:** add "tailored-v2" at the top of `TAILORED` with words only the new text has, keep v1. `check:tags` fails while the app writes a tailored
+  email no version matches. They can also do it themselves: Analytics → Your own tags (`settings.emailTagRules`; "…" = anything in between).
+- **Analytics → Outreach** is built on tags (`components/EmailTagAnalytics.tsx`): numbers per tag and group with the likely range, a tag filter that also narrows "Engaged-reply rate by", click a tag = its
+  emails. Under 3 days old with no answer isn't counted. An answer counts for the first email and for the follow-up it came after. The Email lab can compare by Approach / Connection too.
+- Traps: v1 covers October's path emails too (older opener and ask), so compare the Opener / Ask tags as well. Privacy page §3 says sent emails are read for this.
+- Tested 2026-12-27: the 127.0.0.1 demo at 1440 / 390 px, the route + tagging against a fake Gmail (28 people, a rate limit, HTML-only mail). **Not run:** the owner's real Gmail (needs a deploy), real LinkedIn profiles.

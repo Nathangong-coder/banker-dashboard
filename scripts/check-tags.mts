@@ -1,0 +1,124 @@
+/**
+ * npm run check:tags — tags on sent and upcoming emails (lib/emailTags.ts), on made-up people: every email the app can
+ * write gets the right tags from its own text, a tailored email always has a version, emails sent before with older wording
+ * are recognized, your own tags win, follow-ups and answers are counted on the right email, and the numbers add up.
+ */
+import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, FOLLOW_UP_NEW, ORIGINAL_BASE, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "../src/lib/defaults";
+import { TAILORED, emailRows, groupStats, tagDue, tagFirst, tagFollowUp, tagList, tagSent, tagStats, taggerKey, validRule, withTag, type SentEmail } from "../src/lib/emailTags";
+import { OUTREACH_EXPERIMENT_IDS as X, composeOutreach, tailorCandidates } from "../src/lib/outreach";
+import { putQuestion } from "../src/lib/draftSlots";
+import { plainQuestion } from "../src/lib/tailorFacts";
+import { withSignature } from "../src/lib/emailFormat";
+import { fillPlaceholders } from "../src/lib/template";
+import type { Contact, Settings } from "../src/lib/types";
+
+let failed = 0;
+const ok = (cond: unknown, msg: string, got?: unknown) => {
+  if (!cond) failed++;
+  console.log(`${cond ? "✓" : "✗"} ${msg}${!cond && got !== undefined ? `\n    got ${JSON.stringify(got)}` : ""}`);
+};
+const S: Settings = { ...DEFAULT_SETTINGS, profile: { ...DEFAULT_SETTINGS.profile, name: "Alex Rivera", school: "UCLA", year: "2029", major: "Economics", schoolNickname: "Bruin", hometown: "Seattle, WA", email: "alex@example.edu" } };
+let n = 0;
+const person = (over: Partial<Contact> = {}): Contact => ({
+  id: `c${n++}`, name: "Jordan Pike", firstName: "Jordan", lastName: "Pike", bank: "Northgate Capital", region: "SF", location: "SF", team: "", position: "Analyst",
+  email: "jordan@example.com", linkedin: "", comment: "", status: "new", source: "sheet", followUps: 0, history: [], ...over,
+});
+const LI = (edu = "Boston College") => ({ source: "linkedin" as const, capturedAt: "", text: `Experience\nInvestment Banking Analyst\nNorthgate Capital · Full-time\nJul 2025 - Present\nReal Estate Private Equity Analyst\nAlder Row Investments · Full-time\nJul 2023 - Jun 2025\nCo-Founder\nLoopwell\nJan 2022 - May 2023\nEducation\n${edu}\nBA Economics` });
+const write = (c: Contact, t = OUTREACH_TEMPLATE, base = THREE_PARAGRAPH_BASE) => ({ subject: fillPlaceholders(t.subject, c, S, {}, base), body: withSignature(fillPlaceholders(t.body, c, S, {}, base), S.profile) });
+const tags = (c: Contact, t = OUTREACH_TEMPLATE, base = THREE_PARAGRAPH_BASE) => {
+  const e = write(c, t, base);
+  return tagFirst(e.subject, e.body, S);
+};
+const arms = (a: Record<string, string>) => ({ at: "", arms: a });
+const hasAll = (got: string[], want: string[]) => want.every((w) => got.includes(w));
+
+console.log("— What the app writes now");
+const UCLA = "University of California, Los Angeles";
+const owner = person({ profile: LI(UCLA), trial: arms({ [X.journey]: "B" }) });
+ok(tags(owner).join() === "tailored-v1,tie-school,ask-busy,opener-week", "the owner's example: tailored - v1 + fellow bruin", tags(owner));
+const label = (id: string) => tagList(S).find((t) => t.id === id);
+ok(label("tailored-v1")?.label === "tailored - v1" && label("tie-school")?.label === "fellow bruin" && label("tie-school")?.group === "Same uni", "…with the owner's names, fellow bruin under Same uni", [label("tailored-v1"), label("tie-school")]);
+const cases: [string, Contact, string[], string[]][] = [
+  ["E4-A wording, tech team", person({ profile: LI(UCLA), team: "Tech" }), ["tailored-v1", "tie-school", "journey", "tech-hook", "ask-short"], ["ask-busy"]],
+  ["no tie, tailored", person({ profile: LI() }), ["tailored-v1", "tie-none"], ["tie-school"]],
+  ["no tie, template", person(), ["template", "tie-none"], ["tailored-v1"]],
+  ["UCLA, template arm", person({ profile: LI(UCLA), trial: arms({ [X.tailored]: "template" }) }), ["template", "tie-school"], ["tailored-v1"]],
+  ["Anderson", person({ comment: "Anderson grad" }), ["tie-grad"], ["tie-school", "tie-none"]],
+  ["a UC", person({ school: "UC Davis", profile: LI("UC Davis") }), ["tailored-v1", "tie-system"], ["tie-school"]],
+  ["USC", person({ school: "USC" }), ["template", "tie-city"], ["tie-school"]],
+  ["Stanford", person({ school: "Stanford University" }), ["tie-state"], ["tie-school"]],
+  ["Washington", person({ school: "University of Washington" }), ["template", "tie-hometown"], ["tie-school"]],
+  ["heritage + same uni: both tags", person({ comment: "Chinese, UCLA", profile: LI(UCLA) }), ["tailored-v1", "tie-heritage", "tie-school"], []],
+  ["volunteer, UCLA", person({ profile: { ...LI(UCLA), text: `${LI(UCLA).text}\nVolunteer tutoring` } }), ["template", "tie-volunteer", "tie-school"], []],
+  ["VP with their path", person({ position: "Vice President", profile: LI(UCLA) }), ["tailored-v1", "tie-school"], ["ask-busy"]],
+];
+for (const [what, c, want, not] of cases) {
+  const got = tags(c);
+  ok(hasAll(got, want) && !not.some((x) => got.includes(x)), `${what}: ${want.join(", ")}`, got);
+}
+// A wording change without a new version would make Analytics mix two wordings, or lose the emails.
+const wordings = ["", "UCLA", "Chinese", "USC", "UC Davis", "Stanford"].flatMap((comment) => ["A", "B"].flatMap((j) => ["Analyst", "Director"].map((position) => person({ comment, position, profile: LI(), trial: arms({ [X.journey]: j, [X.ask]: j }) }))));
+const lost = wordings.filter((c) => composeOutreach(c, S).tailor?.kind === "path" && !TAILORED.some((v) => tags(c)[0] === v.id));
+ok(wordings.length === 24 && !lost.length, "every tailored email the app writes has a version (new wording = add one to TAILORED)", lost.map((c) => write(c).body));
+{
+  const c0 = person({ profile: LI(UCLA) });
+  const f = tailorCandidates(c0, S)[0];
+  const c1 = { ...c0, draftMeta: { templateId: "", baseId: "", createdAt: "", tailor: { ...f, text: "", picked: true } } } as Contact;
+  const e = write(c1);
+  ok(tagFirst(e.subject, putQuestion(e.body, plainQuestion(f)), S)[0] === "tailored-question", "a question you turned on is its own approach");
+}
+
+console.log("\n— Emails already sent, with older wording");
+const old = DEFAULT_TEMPLATES.filter((t) => t.kind === "initial").map((t) => [t.name, tags(person({ school: "Boston College" }), t, ORIGINAL_BASE)] as const);
+ok(old.every(([, t]) => t[0] === "template" && t.includes("opener-well")), `all ${old.length} starter templates with the original wording read as template`, old.filter(([, t]) => t[0] !== "template" || !t.includes("opener-well")));
+const v0 = "Hi Ana,\n\nI hope this email finds you well! My name is Alex Rivera.\n\nYour path from LionTree’s software team to PJT’s\nSoftware / AI group stood out to me, and seeing how you also went to a UC, I wanted to reach out to learn more. If you happen to be available, I would greatly appreciate the chance to connect over a quick call sometime.";
+ok(tagFirst("Fellow UC Student Seeking to Connect", v0, S).join() === "tailored-v1,tie-system,ask-short,opener-well", "a path sentence from October, curly quotes and a line break in it", tagFirst("Fellow UC Student Seeking to Connect", v0, S));
+ok(tagFirst("Quick question", "Hi Ana, are you free on Friday? Best, Alex\n\nAlex Rivera\nUCLA Class of 2029", S).join() === "other-wording,tie-none", "an email of your own wording, and a signature isn't a tie", tagFirst("Quick question", "Hi Ana, are you free on Friday? Best, Alex\n\nAlex Rivera\nUCLA Class of 2029", S));
+
+console.log("\n— Your own tags");
+const own: Settings = { ...S, emailTagRules: [{ id: "own-2", label: "tailored - v2", phrase: "Your move from … to … caught my eye", category: "approach" }, { id: "own-x", label: "mentions golf", phrase: "you golf", category: "yours" }] };
+const v2 = "Hi Ana, Your move from Alder Row to  Northgate caught my eye, and I saw you golf.";
+ok(tagFirst("Hi", v2, own)[0] === "own-2" && tagFirst("Hi", v2, own).includes("own-x"), "a wording you name replaces the approach; an extra tag is added", tagFirst("Hi", v2, own));
+ok(tagFirst("Hi", "I am on the move from home, and it caught my eye.", own)[0] === "other-wording", "…only when all its words are there");
+ok(taggerKey(own) !== taggerKey(S) && !validRule({ label: "x", phrase: "… a …" }), "adding one re-reads sent emails; a phrase that would match everything is refused");
+
+console.log("\n— One person's emails");
+const NOW = Date.parse("2026-12-20T12:00:00Z");
+const day = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
+const sent = (d: number, body: string, subject = "Fellow Bruin Seeking to Connect"): SentEmail => ({ id: `m${d}`, at: day(d), subject, text: body });
+const fu = (i: number, set = DEFAULT_TEMPLATES) => fillPlaceholders(set.find((t) => t.kind === "follow_up" && t.step === i)!.body, person(), S);
+const first = write(owner);
+const read = (list: SentEmail[], over: Partial<Contact>) => person({ status: "sent", sentAt: list[0]?.at, lastEmailedAt: list[list.length - 1]?.at, emailTags: { key: taggerKey(S), at: day(0), emails: list.map((m) => tagSent(m, S)) }, ...over });
+const rows = (c: Contact) => emailRows([c], S, NOW);
+const silent = rows(read([sent(20, first.body), sent(13, fu(1)), sent(5, fu(2))], {}));
+ok(silent.map((r) => `${r.kind}${r.step}:${r.outcome}`).join() === "first0:none,followup1:none,followup2:none" && silent[1].tags.join() === "followup-usual" && silent[2].tags.join() === "followup-usual", "no answer: a first email and two usual follow-ups", silent.map((r) => [r.step, r.outcome, r.tags]));
+const answered = rows(read([sent(20, first.body), sent(13, fu(1)), sent(9, "Hi Jordan, Thursday at 3 works for me!"), sent(4, "Thank you for taking the time to speak with me today!")], { status: "replied", repliedAt: day(11), lastHeardAt: day(1) }));
+ok(answered.map((r) => `${r.kind}${r.step}:${r.outcome}`).join() === "first0:engaged,followup1:engaged", "an answer counts for the person and the email they answered; later emails aren't cold ones", answered.map((r) => [r.step, r.outcome]));
+ok(FOLLOW_UP_NEW.every((t) => tagFollowUp("Re: x", fillPlaceholders(t.body, person(), S), S).join() === "followup-new"), "the new follow-up wording is told apart from the usual one");
+ok(!rows(read([sent(9, "It was great meeting you at the Northgate Info Session yesterday.")], {})).length, "someone met at an info session first isn't a cold email");
+ok(rows(read([sent(1, first.body)], {}))[0].outcome === "waiting", "sent yesterday: not counted yet");
+const draft = rows(person({ status: "drafted", draft: { subject: first.subject, body: first.body, createdAt: "" } }))[0];
+ok(draft.outcome === "upcoming" && draft.tags.includes("tailored-v1") && draft.tags.includes("tie-school"), "an email about to be sent is tagged from its draft");
+ok(rows(person({ status: "sent", sentAt: day(9), draft: { subject: first.subject, body: first.body, createdAt: "" } }))[0].tags.includes("tailored-v1"), "sent but not read from Gmail yet: the draft's tags");
+ok(!rows(read([sent(20, first.body)], { outcome: { kind: "bounced" } as never })).length, "a bounced email isn't counted");
+
+console.log("\n— Which sent mail to read");
+const key = taggerKey(S);
+const done = read([sent(20, first.body)], {});
+ok(!tagDue(done, key) && tagDue({ ...done, emailTags: undefined }, key) && tagDue(done, "other") && tagDue({ ...done, lastEmailedAt: new Date(NOW + 86_400_000).toISOString() }, key) && !tagDue(person(), key), "once per person, again after a new email or new rules, never for someone not emailed");
+
+console.log("\n— The numbers");
+const engaged = (c: Contact) => ({ ...c, status: "replied" as const, repliedAt: day(12), lastHeardAt: day(12) });
+const uc = write(person({ school: "UC Davis" }));
+const list = [engaged(read([sent(20, first.body)], {})), read([sent(20, first.body)], {}), read([sent(1, first.body)], {}), read([sent(20, uc.body, uc.subject)], {}), engaged(read([sent(20, write(person({ comment: "Chinese, UCLA" })).body, "Fellow Chinese Bruin Seeking to Connect")], {})), person({ draft: { subject: first.subject, body: first.body, createdAt: "" } })];
+const all = emailRows(list, S, NOW);
+const T = tagList(S);
+const st = (id: string) => tagStats(all, T, new Map([[list[0].id, true], [list[1].id, false]])).find((x) => x.tag.id === id)!;
+ok(st("tailored-v1").sent === 3 && st("tailored-v1").counted === 2 && st("tailored-v1").engaged === 1 && st("tailored-v1").rate === 0.5 && st("tailored-v1").upcoming === 1, "tailored - v1: 3 sent, 2 old enough to count, 1 answered, 1 going out", st("tailored-v1"));
+ok(st("tailored-v1").tracked === 2 && st("tailored-v1").opened === 1, "opens only for tracked emails");
+const g = groupStats(all, T);
+ok(g.map((x) => `${x.tag.label}:${x.sent}`).join() === "Same uni:4,Other uni:1,Background:1", "Same uni against Other uni; an email counts once per group", g.map((x) => [x.tag.label, x.sent]));
+ok(withTag(all, "group:Same uni", T).length === 5 && withTag(all, "tie-system", T).length === 1 && withTag(all, "", T).length === 6, "the filter narrows to a tag or a group");
+
+console.log(failed ? `\n${failed} failed` : "\nAll email-tag checks passed.");
+process.exit(failed ? 1 : 0);

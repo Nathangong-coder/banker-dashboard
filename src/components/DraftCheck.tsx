@@ -11,6 +11,7 @@ import { EMAIL_FONTS, STATUS_LABEL, type Contact, type Template } from "@/lib/ty
 import { cn } from "@/lib/util";
 import { teamOf } from "@/lib/locationTeam";
 import { assignTrial, trialTally } from "@/lib/experiments";
+import { tagFirst, tagList } from "@/lib/emailTags";
 import { emailUsable, emailVerified, emailWarning, leftFirm, pathOf, tailorCandidates } from "@/lib/outreach";
 import { vpPlusWarning } from "@/lib/seniority";
 import { autoHook, hookFor, hooksOf } from "@/lib/hooks";
@@ -229,6 +230,7 @@ export function DraftCheckPane(p: {
           </div>
           {c.comment && <p className="mt-1 line-clamp-2 text-[12px] text-muted" title={c.comment}>Your notes: {c.comment}</p>}
           {c.draft && c.draftMeta && <BuiltOn key={c.draftMeta.tailor?.id ?? "none"} c={c} locked={inGmail ? "gmail" : dirty ? "dirty" : undefined} />}
+          {c.draft && <DraftTags c={c} />}
           {hookChanged && c.draft && <p className="mt-1 text-[12px] text-amber">This draft was written with another hook. Write it again to use {hook.name}.</p>}
           {why && (
             <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -291,6 +293,17 @@ export function DraftCheckPane(p: {
 }
 
 const quoted = (q: string) => `“${q.replace(/\n/g, " · ")}”`;
+
+/** What Analytics will count this email as (lib/emailTags.ts), read from the words in it now. */
+function DraftTags({ c }: { c: Contact }) {
+  const settings = useStore((s) => s.settings);
+  const label = new Map(tagList(settings).map((t) => [t.id, t.label]));
+  return (
+    <p className="mt-1 text-[12px] text-muted">
+      Tags: <span className="text-ink-2">{tagFirst(c.draft!.subject, c.draft!.body, settings).map((t) => label.get(t)).join(" · ")}</span>
+    </p>
+  );
+}
 
 /**
  * What on their LinkedIn the email is built on, and the words it's from: their career path, or a question you turned on.

@@ -1,7 +1,9 @@
-import type { Contact, InfoSession, Status } from "./types";
+import type { Contact, InfoSession, Status, Template } from "./types";
 import type { JobApplication } from "./apply";
 import { EMPTY_APPLY } from "./apply";
-import { DEFAULT_SETTINGS } from "./defaults";
+import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "./defaults";
+import { tagSent, taggerKey } from "./emailTags";
+import { fillPlaceholders, followUpTemplate } from "./template";
 import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
 import type { AiUsageLog } from "./aiUsage";
 import { zonedDate } from "./sendWindow";
@@ -205,7 +207,7 @@ export function demoState() {
     ...DEFAULT_SETTINGS,
     // The class year says which summer the Process board is for (without it: next summer, an empty board).
     // A made-up student, so the demo's emails and invites read like real ones (no empty {{my_first_name}}).
-    profile: { ...DEFAULT_SETTINGS.profile, name: "Alex Kim", school: "UCLA", major: "Economics", phone: "555-010-0199", email: "alex.kim@example.com", year: `Class of ${gradYear}` },
+    profile: { ...DEFAULT_SETTINGS.profile, name: "Alex Kim", school: "UCLA", schoolNickname: "Bruin", major: "Economics", phone: "555-010-0199", email: "alex.kim@example.com", year: `Class of ${gradYear}` },
     recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
     onboarding: { doneAt: ago(1) },
   };
@@ -249,6 +251,16 @@ export function demoState() {
         seen: [],
       };
     });
+  // Tagged like emails read from Gmail (Analytics, 2026-12-27): your template and the "your path" wording, with and without a tie.
+  const key = taggerKey(settings);
+  for (const [i, c] of contacts.entries()) {
+    if (!c.sentAt) continue;
+    const text = i % 3 ? `Experience\nInvestment Banking Analyst\n${c.bank}\nJul 2025 - Present\nPrivate Equity Summer Analyst\nCopper Hill Capital\nJun 2024 - Aug 2024` : "";
+    const as: Contact = { ...c, school: ["UCLA", "UC Davis", "Boston College", "UCLA", "USC"][i % 5], profile: text ? { text, source: "paste", capturedAt: c.sentAt } : undefined };
+    const sent = (id: string, at: string, t: Template) => tagSent({ id, at, subject: fillPlaceholders(t.subject, as, settings, {}, THREE_PARAGRAPH_BASE), text: fillPlaceholders(t.body, as, settings, {}, THREE_PARAGRAPH_BASE) }, settings);
+    const times = c.mail?.messages.filter((m) => m.dir === "out").map((m) => m.at) ?? [c.sentAt, ...(c.followUps && c.lastTouchAt ? [c.lastTouchAt] : [])];
+    c.emailTags = { key, at: new Date().toISOString(), emails: times.map((at, n) => sent(`demo-e-${i}-${n}`, at, n ? followUpTemplate({ ...as, followUps: n - 1 }, DEFAULT_TEMPLATES)! : OUTREACH_TEMPLATE)) };
+  }
   settings.tracking = { ...(settings.tracking ?? {}), on: true, since: ago(40) } as typeof settings.tracking;
   return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
 }

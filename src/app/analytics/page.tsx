@@ -10,11 +10,14 @@ import { cn } from "@/lib/util";
 import { MIN_SAMPLE, funnel, rateBy, weekly, type RateRow } from "@/lib/analytics";
 import { SEGMENTS, dimensionOf, dimensions, segmentOf, tierIndex, type Dimension, type Segment } from "@/lib/segments";
 import { firstEmailOpens, trackedRows, trackingKpis } from "@/lib/trackingView";
+import { emailRows, tagList, withTag, type RowKind } from "@/lib/emailTags";
 import { AiUsagePanel } from "@/components/AiUsagePanel";
+import { EmailTagTable, OwnTags } from "@/components/EmailTagAnalytics";
 
 /**
  * Analytics (owner, 2026-11-29): what's working in your outreach (the funnel, engaged-reply rate by send time, day,
  * template, hook, bank tier, team, office, with open rates where tracked), email opens, and what the AI costs you.
+ * Since 2026-12-27 the outreach numbers are built on email tags (lib/emailTags.ts): the tag filter narrows both tables.
  * docs/DESIGN.md: one header, underline tabs, numbers in a highlights strip, tables below.
  */
 type Tab = "outreach" | "opens" | "ai";
@@ -62,16 +65,22 @@ function Outreach() {
     ...dimensions(settings).filter((d) => !d.id.startsWith("exp:") && d.id !== "wording"),
     ...SEGMENTS.filter((x) => x.id !== "none").map((x) => ({ id: `seg:${x.id}` as GroupId, label: x.label })),
   ];
+  const tags = useMemo(() => tagList(settings), [settings]);
+  const emails = useMemo(() => emailRows(contacts, settings, now), [contacts, settings, now]);
+  const [kind, setKind] = useState<RowKind>("first");
+  const [only, setOnly] = useState("");
+  const onlyLabel = only.replace(/^group:/, "") === only ? tags.find((t) => t.id === only)?.label : only.slice(6);
+  const people = useMemo(() => (only ? [...new Set(withTag(emails.filter((r) => r.kind === kind), only, tags).map((r) => r.contact))] : contacts), [emails, kind, only, tags, contacts]);
   const rows = useMemo(() => {
     if (group.startsWith("seg:")) {
       const seg = group.slice(4) as Segment;
-      return rateBy(contacts, (c) => {
+      return rateBy(people, (c) => {
         const v = segmentOf(c, seg, tiers);
         return { key: v, label: v };
       }, opens, now);
     }
-    return rateBy(contacts, (c) => dimensionOf(c, group as Dimension, { settings, templates }), opens, now);
-  }, [contacts, group, tiers, opens, settings, templates, now]);
+    return rateBy(people, (c) => dimensionOf(c, group as Dimension, { settings, templates }), opens, now);
+  }, [people, group, tiers, opens, settings, templates, now]);
   const maxWeek = Math.max(1, ...weeks.map((w) => w.sent));
 
   if (!f.emailed)
@@ -91,6 +100,8 @@ function Outreach() {
         <Kpi label="Chats" value={f.chatted} sub={pct(f.chatted, f.emailed)} />
         <Kpi label="Referrals" value={f.referred} />
       </div>
+
+      <EmailTagTable rows={emails} tags={tags} opens={opens} kind={kind} setKind={setKind} only={only} setOnly={setOnly} />
 
       <Card className="p-4">
         <h3 className="text-[14px] font-semibold">The last 12 weeks</h3>
@@ -118,10 +129,20 @@ function Outreach() {
               </option>
             ))}
           </Select>
+          {onlyLabel && (
+            <span className="text-[13px] text-ink-2">
+              only {onlyLabel}{" "}
+              <button type="button" className="font-medium text-brass-ink hover:underline" onClick={() => setOnly("")}>
+                Show all
+              </button>
+            </span>
+          )}
           <span className="ml-auto text-[12px] text-muted">Fewer than {MIN_SAMPLE} emails = too few to tell</span>
         </div>
         <RateTable rows={rows} />
       </Card>
+
+      <OwnTags rows={emails} />
     </>
   );
 }

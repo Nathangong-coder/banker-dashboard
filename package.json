@@ -62,6 +62,7 @@
     "check:onboarding": "tsx scripts/check-onboarding.mts",
     "bench:draft": "tsx --conditions=react-server scripts/bench-draft.mts",
     "check:tailor": "tsx scripts/check-tailor.mts",
+    "check:tags": "tsx scripts/check-tags.mts",
     "check:draftslots": "tsx scripts/check-draftslots.mts",
     "check:apprecords": "tsx scripts/check-apprecords.mts",
     "check:bulkcontacts": "tsx scripts/check-bulkcontacts.mts",
