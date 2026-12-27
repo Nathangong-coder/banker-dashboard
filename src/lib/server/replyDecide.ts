@@ -11,7 +11,7 @@ import { aiHeader, replySettings, usableKeys } from "../keys";
 import { ABOUT_QUESTION, decideAbout, needsTieBreak, rulesAbout, type About, type Decision } from "../replyAlert";
 import type { AppFact } from "../replyFacts";
 import { introDraft, introHasTimes, type Person } from "../replyIntro";
-import { INTRO_SYSTEM, SUGGEST_SYSTEM, cleanSuggestion, finishSuggestion, suggestPrompt, type SuggestInput } from "../replySuggest";
+import { INTRO_SYSTEM, SUGGEST_SYSTEM, cleanSuggestion, finishSuggestion, suggestPrompt, talkedAbout, type SuggestInput } from "../replySuggest";
 import { schedulingOf } from "../scheduling";
 import { composeReply, factsFor, finishReply, readReply, senderFor, withParsed, type ReplyDraft, type ReplyKind, type ReplyRead } from "../smartReply";
 import type { Contact, Settings, Template } from "../types";
@@ -161,7 +161,7 @@ async function writeIntro(o: WriteInput, people: Person[]): Promise<Written> {
   const extra: string[] = [];
   let written: string | undefined;
   if (brains.ai && !introHasTimes(read)) {
-    const input: SuggestInput = { c, text: email.text, prior: email.prior?.text, profile: settings.profile, resume: true, intro: people };
+    const input: SuggestInput = { c, text: email.text, prior: email.prior?.text, profile: settings.profile, resume: true, intro: people, talked: talkedAbout(c) };
     try {
       const { text } = await within(WRITE_MS, (abortSignal) => withAi(brains.ai!, (model, opts) => generateText({ ...opts, abortSignal, model, system: INTRO_SYSTEM, prompt: suggestPrompt(input) })));
       const s = cleanSuggestion(text, input);

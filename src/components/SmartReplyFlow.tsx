@@ -14,6 +14,7 @@ import { aiReady, googleClientId, replySettings, usableKeys } from "@/lib/keys";
 import type { Decision } from "@/lib/replyAlert";
 import { applicationFact } from "@/lib/replyFacts";
 import { firstNames, introDraft, introWhy, introducedIn, othersOn, recipientsOf, type Person } from "@/lib/replyIntro";
+import { talkedAbout } from "@/lib/replySuggest";
 import { schedulingOf } from "@/lib/scheduling";
 import { recipientTz } from "@/lib/sendWindow";
 import { askSignIn, isDemo } from "@/lib/session";
@@ -214,6 +215,7 @@ export function SmartReplyFlow({ start = "" }: { start?: string }) {
             contact: { id: c.id, name: c.name, firstName: first(c), bank: c.bank, region: c.region, location: c.location ?? "", position: c.position ?? "", email: c.email, phone: c.phone },
             copied,
             intro: next.intro,
+            talked: copied.length ? talkedAbout(c) : undefined,
             application,
             text: from.text.slice(0, 6000),
             signature: from.signature?.slice(0, 4000),

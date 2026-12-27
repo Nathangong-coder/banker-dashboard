@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { replySettings, strongestModel } from "../src/lib/keys";
 import { alertText, callScript, canOneTap, decideAbout, inQuiet, middleOf, needsTieBreak, rulesAbout, skipReason, spoken, stepTimes, testNonce, testSubject, TEST_EMAILS, type About, type ReplyItem } from "../src/lib/replyAlert";
 import { INTRO_EXAMPLES, REPLY_EXAMPLES, REPLY_RULES, REPLY_VOICE } from "../src/lib/replyExamples";
-import { INTRO_SYSTEM, SUGGEST_SYSTEM, finishSuggestion, suggestPrompt, unsupported, type SuggestInput } from "../src/lib/replySuggest";
+import { INTRO_SYSTEM, SUGGEST_SYSTEM, finishSuggestion, suggestPrompt, talkedAbout, unsupported, type SuggestInput } from "../src/lib/replySuggest";
 import { buildMime } from "../src/lib/gmail";
 import { applicationFact } from "../src/lib/replyFacts";
 import { callable, codeScript, phoneLabel } from "../src/lib/phoneNumber";
@@ -76,6 +76,12 @@ for (const e of [...REPLY_EXAMPLES, ...INTRO_EXAMPLES]) {
   const facts = [e.theirs, e.you ?? "", "Theo", INTRO_EXAMPLES.includes(e) ? "this week, next week" : "", "Hope Thank Haha Completely Congratulations Of"].join("\n");
   check(`example invents nothing: ${e.id}`, !unsupported(e.reply, facts).length, unsupported(e.reply, facts));
 }
+/* what the owner marked "not me" on 2026-12-27 */
+for (const e of REPLY_EXAMPLES) {
+  check(`short: ${e.id}`, e.reply.split(/\s+/).length <= 80 && (e.id === "A fair challenge" || e.reply.split(/[.!?]\s/).length <= 5), e.reply.split(/\s+/).length);
+  check(`no extra ask: ${e.id}`, !/second thought|(?:still|curious) (?:love )?to (?:hear|stay)|let me know if anything|I'd (?:still )?love to/i.test(e.reply), e.reply);
+  check(`forgives only an apology: ${e.id}`, !/^(?:no worries|completely understand)/i.test(e.reply) || /\b(?:sorry|apolog)/i.test(e.theirs), e.reply);
+}
 check("rules, voice and examples exist", REPLY_RULES.length > 5 && REPLY_VOICE.length > 5 && REPLY_EXAMPLES.length > 10);
 check("the model gets the thinking, not a list of cases", REPLY_EXAMPLES.every((e) => SUGGEST_SYSTEM.includes(e.thinking) && !SUGGEST_SYSTEM.includes(`\n${e.id}\n`)) && INTRO_EXAMPLES.every((e) => INTRO_SYSTEM.includes(e.thinking)));
 
@@ -141,6 +147,10 @@ check("the email's headers", /^To: jordan\.lee@lazard\.com\r\nBcc: theo\.lindgre
 check("or only a thank-you to Theo", thanksForIntro("Theo", [jordan], profile).startsWith("Hi Theo,\n\nThank you so much for connecting me with Jordan"));
 check("never one press", !canOneTap({ ...tap, draft: { kind: "intro", writtenBy: "template" } }));
 check("the call says who", /introduced you to Jordan/.test(callScript("hear", item({ oneTap: false, draft: { ...item().draft!, kind: "intro", intro: [jordan] } })).say.join(" ")));
+
+const chats = [{ id: "a", at: "2026-11-02T18:00:00Z", notes: "old" }, { id: "b", at: "2026-12-10T18:00:00Z", notes: "Your rating: 8/10\nHow the software team staffs analysts\n8/10" }];
+check("the note knows what you and Theo talked about, not how you rated it", talkedAbout({ chats }) === "How the software team staffs analysts" && talkedAbout({ chats: [] }) === undefined, talkedAbout({ chats }));
+check("only a note to their colleague gets your chat notes", /TALKED ABOUT WITH Rosa \(.*\): How the software/.test(suggestPrompt({ ...o, intro: [jordan], talked: talkedAbout({ chats }) })) && /TALKED ABOUT WITH Rosa \(.*\): nothing on file/.test(suggestPrompt({ ...o, intro: [jordan] })) && !/TALKED/.test(suggestPrompt({ ...o, talked: "x" })));
 
 /* have you applied? */
 const job = (o: Partial<JobApplication>) => ({ id: "j", company: "Lazard", role: "2028 Summer Analyst", url: "", status: "saved", createdAt: "", ...o }) as JobApplication;
