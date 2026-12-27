@@ -55,6 +55,10 @@ npm run check:mcp                             # ChatGPT / Claude connector: OAut
 npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
 npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
 npm run check:quickemail                      # /thank-you + /session-email: session names cleaned to the bank, the info-session template word for word
+npm run check:smartreply                      # Smart reply: made-up emails of each kind → the reply, never an invented time / name / firm [-- --show]
+npm run check:replyalert                      # Reply alerts: who decides what an email is about, what may go out in one press, the call's words, the examples
+npm run check:replyalert:live                 # the same end to end: built site, stand-ins for Gmail / Twilio / Pushover / Jev / AI / QStash [-- --shots <folder>]
+npm run try:reply                             # what real models write back to made-up emails (keys from .env) [-- --model provider:model,… --email "…"]
 npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
@@ -2805,3 +2809,67 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   `mobile/src/lib/work.ts` (simplified copies of followups / coldSections / outreachBoard). Thank-you = the website's
   QuickEmail steps with the step bar. Sizes / corners follow the website (`theme.ts#type`, `radius`); light / dark =
   `theme.ts#useScheme` (Appearance.setColorScheme only on phones). Checked in the Expo web export at 390 px.
+
+## Smart reply (owner, 2026-12-26; `check:smartreply`)
+
+- **What:** a draft answer to a banker who wrote back, for you to check, then your Gmail drafts in the same thread. **It never sends,
+  schedules or drafts by itself** (no unapproved drafts): nothing is written until you press "Write a reply", nothing reaches Gmail until "Put
+  in Gmail drafts". `/smart-reply` (`components/SmartReplyFlow.tsx`, `?id=<contact>`; Step 3 · Replies, phone home, a "Reply" button on What you owe):
+  who (`useOwedReplies` = `todoRows` kind "reply") → their email → the draft → done (`handledAt`, a history note, "Put them back").
+- **Rules first** (`lib/smartReply.ts`, pure, also run on the server): `readReply` = kind + the sentence that decided it. confirm (an exact time:
+  yes only if it's free, else your free times and it says so) | offer (your Settings scheduling reply + `freeWindows`) | resume (attached) | answer
+  (their question becomes a blank, advice is thanked) | later (+ a `coverage.reminders` reminder) | decline (`lib/decline.ts`, moved out of
+  gmail.ts). The kind, time and zone can be changed on the draft; edits it replaces can be brought back.
+- **Never invented:** `composeReply` writes fixed wording with `[[AI: …]]` blanks; `finishReply` drops a fill with a time, number, name
+  or firm that isn't in their email, your profile or your templates (`ungrounded`) and uses the plain line. No AI key = `[Your answer: <their
+  question>]`, and `replyProblems` blocks Gmail until it's filled in. A time the AI read must be in their email too (`withParsed`).
+- **Your own wording:** a template named "Reply: confirm / times / resume / thanks / later / decline" (or id `tpl_reply_<kind>`) is used
+  instead. Those never count as first-email templates (`lib/replyTemplate.ts#firstEmailTemplates`): use that, not `kind === "initial"` alone.
+- **Before drafting** it looks for a newer email from them; a second reply to the same email writes over the first draft (`contact.replyDraft`).
+- **Phone app:** `mobile/src/app/smart-reply.tsx` + `POST /api/mobile/reply` (`lib/server/smartReply.ts`: their newest email with Gmail read, else the
+  saved text, else paste; calendar busy when connected) → `/api/mobile/draft` with `threadId`, `inReplyTo` (one `<id@host>`, checked), `draftId`. AI on the phone =
+  the keys in your synced settings, asked from the server (since 2026-12-27, below). Sample replies in `mobile/src/lib/reply.ts`
+  must equal what the lib writes (checked).
+- **`?id=` links:** read them with `useSearchParams`. `window.location` still holds the old page's address while a link inside the app draws the
+  next page (Reply on What you owe opened the "who" step). Fixed in /invite and the thank-you pages too (a name under "Owed a thank-you" opened "Who?").
+- Demo: Rosa (a time), Julian (wants times), Theo (resume + a question), Maya (January).
+- **Tested 2026-12-26:** the check (made-up emails of every kind); the 127.0.0.1 demo at 1400 / 390 px and the Expo web export at 390 px (no sideways scroll, console clean); the
+  phone's two server routes end to end against an in-memory store and a fake Google: the draft lands in the thread with In-Reply-To, a second one writes over it, nothing is ever
+  sent. New demo people push others down the connector's first 25 to-dos, and the store reviewers look for Maya there (`check:mcp`).
+- **Not run:** real Gmail (reading, a real threaded draft, the newer-email check), the AI blanks with a real key, a real calendar, a deployed server, a phone.
+
+## Reply alerts: rung when a banker emails you, AI in the loop (owner, 2026-12-26; `check:replyalert`, `check:replyalert:live`; docs/reply-alerts.md)
+
+- **Why:** "often times you need to reply to bankers within 15 minutes … calls me or text me (breaks through silent mode) anytime a banker emails me … then send my
+  availability … AI-in-the-loop (at least jev) … if it isn't about availability, just flagging that". Loosens "nothing sends by itself" ONLY for availability replies.
+- **Path:** Gmail push (`/api/gmail/push`, needs `GMAIL_PUSH_TOPIC` / `GMAIL_PUSH_SECRET`; else the hourly tick / a sync, `via: "check"`) → `lib/server/replyAlert.ts#alertNewMail` (own history
+  cursor `rah:<acct>`, before `trackAccount`) → someone tracked or a bank domain, not a robot / list / out-of-office (`replyAlert.ts#skipReason`), ≤ 3 h old → `replyDecide.ts` → stored sealed
+  14 days (`rq:<acct>`) → every channel at once → `/reply?i=<id>`. Anything that fails on the way still rings you.
+- **What it's about** (`decideAbout`): the rules + Jev (`ABOUT_QUESTION`, ≥ 70%); your AI model only when they don't agree or a time is unclear. Two of three must agree and one
+  must be Jev / a model, else "not sure". Availability → `composeReply` with your real free times in their zone. Other → `replySuggest.ts` with the strongest model you have
+  (`keys.ts#replySettings`, `settings.ai.reply` = your pick), rules + made-up examples in `replyExamples.ts` (**the one file to edit when a suggestion sounds wrong**), anything not in
+  their email or your profile listed as a note.
+- **What may go out without opening the page** (`canOneTap`): sure + availability + calendar read + template-written + nothing to fill in + someone tracked. Then: 2 on the call, only after
+  hearing it (1), or the timer (`autoAfter`, default never, QStash `run-reply`, only when an alert reached you). Every send: one claim (`rqs:`), only to `item.from.email`, only
+  while their email is still the newest in the thread, calendar checked again for a keypress / timer.
+- **Introductions (owner, 2026-12-27: "it should bcc the original and direct message the other person"):** `replyIntro.ts` (pure): `introducedIn` = copied AND named as someone
+  to talk to (not an assistant booking a call, not a shared inbox) → To them, Bcc whoever introduced you, same thread (`recipientsOf`; every surface: alerts, website, phone app).
+  Fixed opening, then the model's note; asked for times = the template with real ones. Never one press / timer. The routes take a yes / no and use the people stored with the email,
+  never an address from the page. Old app builds don't send `canBcc`, so they only get a reply to the sender.
+- **"Have you applied?"** = `replyFacts.ts#applicationFact` (Applications list, Process board, `coverage.opened`) for that bank's SA in your summer; nothing on file or a no = `[Your answer: …]`.
+- **Replies end "Best,"** (`emailFormat.ts#REPLY_SIGN_OFF`, from the owner's own replies); first emails and follow-ups keep theirs. Advice replies pick up THAT email's advice; vague advice gets a general answer.
+- **Channels:** Twilio call (`server/twilio.ts`, `/api/server/twilio/voice`, signature + own phone checked; second ring on no answer, which also gets past Focus), Pushover emergency
+  (`server/pushover.ts`), Twilio SMS (off: US carriers block unregistered numbers), and the 9 PM text's channels (`server/texts.ts#sendOn`, moved out of the tick). Push / text never quote the email.
+- **Your keys on the server:** `brainsFrom(settings)` reads the synced vault for alerts and the phone's Smart reply only; never logged or returned. That usage isn't in Analytics.
+- Smart reply on the website asks the same code (`/api/replies/suggest`, stateless, own headers) unless you pick a kind yourself. A chat that already happened ("great talking today") is `PAST`.
+- **Your test:** Reply alerts → Run the test = a made-up email from your Gmail to you (`Coverage test <nonce>`, 30 min), then the real path; only ever writes to your own address.
+- `check:connect` and the live check share `scripts/memory-store.mjs`. Locally `appUrl` is `http://localhost:<port>` even when opened on 127.0.0.1 (Twilio signatures cover the full address).
+- **Tested 2026-12-27:** the live check (about 50 steps, 1400 / 390 px, no page errors). **Not run:** real Gmail push, a real call / push on a phone, real Jev / model answers, a deployed server.
+- **One number for everyone (owner, 2026-12-27: "one shared number through all users"):** `COVERAGE_TWILIO_SID` / `_TOKEN` / `_NUMBER` in the environment (docs/reply-alerts.md § 2). A
+  user types their phone and the 6-digit code a call reads out (`api/reply-alerts/phone`, `account.phone` sealed, index `phone:<hash>`, one account per phone). `server/twilio.ts#lineOf` = which
+  number rings someone: the shared one once confirmed, else their own Twilio; use it, never `a.twilio`, for calls. The site pays: 25 calls a day per person, a monthly cap, codes
+  limited, US / Canada numbers only (`lib/phoneNumber.ts`; +1 Caribbean numbers are refused). Ringing the number back never says who wrote (caller ID can be faked). No texts until it's
+  registered (`COVERAGE_TWILIO_TEXTS=1`). Photos by text still need your own Twilio number.
+- **Suggested replies learn a voice, not cases (owner, same day: "don't make it so hard-coded but analyze the vibe, warmth, and words used"):** `replyExamples.ts` = how to think about the email, the voice (written from
+  how the owner really answers bankers), what must be true, and made-up emails with `thinking` + `reply`. The model never sees the examples' names. This replaces the word-for-word "forwarded your resume"
+  example. An introduction opens with the owner's own line ("Thank you, Theo, for connecting me with Jordan; … I'm moving you to bcc to spare your inbox.").

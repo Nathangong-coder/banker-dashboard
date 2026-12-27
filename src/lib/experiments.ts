@@ -1,3 +1,4 @@
+import { isReplyTemplate } from "./replyTemplate";
 import { replyState } from "./engagement";
 import type { Contact, EmailBase, EmailFont, Experiment, Settings, Template } from "./types";
 import { BASE_PLACEHOLDERS, ORIGINAL_BASE } from "./defaults";
@@ -159,7 +160,7 @@ export function applyBaseToTemplates(templates: Template[], base: EmailBase = OR
   const changed: Template[] = [];
   const untouched: string[] = [];
   for (const t of templates) {
-    if (t.kind !== "initial") continue;
+    if (t.kind !== "initial" || isReplyTemplate(t)) continue;
     let body = t.body;
     for (const k of ["intro", "ask", "close", "opener"] as const) {
       if (base[k].trim()) body = body.replace(flexible(base[k]), BASE_PLACEHOLDERS[k]);

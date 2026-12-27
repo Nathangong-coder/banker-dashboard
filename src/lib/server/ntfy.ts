@@ -16,13 +16,13 @@ export function ntfyServer(raw?: string) {
  * One push to the account's ntfy topic (owner, 2026-12-18: the 9 PM text over ntfy, since CallMeBot ran out). Plain
  * text (WhatsApp's *bold* markers removed, Markdown off). Throws unless ntfy answers 2xx; the error never names the topic.
  */
-export async function sendNtfy(a: Account, title: string, text: string) {
+export async function sendNtfy(a: Account, title: string, text: string, opts: { urgent?: boolean; click?: string } = {}) {
   if (!a.ntfy) throw new HttpError(400, "ntfy isn't set up.");
   const server = ntfyServer(a.ntfy.server);
   const topic = unseal(a.ntfy.topic);
   const res = await fetch(`${server}/${encodeURIComponent(topic)}`, {
     method: "POST",
-    headers: { Title: title.replace(/[^\x20-\x7e]/g, "").trim().slice(0, 120) || "Coverage", Tags: "bell", Markdown: "no", "Content-Type": "text/plain; charset=utf-8" },
+    headers: { Title: title.replace(/[^\x20-\x7e]/g, "").trim().slice(0, 120) || "Coverage", Tags: "bell", Markdown: "no", "Content-Type": "text/plain; charset=utf-8", ...(opts.urgent ? { Priority: "5" } : {}), ...(opts.click ? { Click: opts.click } : {}) },
     body: plainForNtfy(text),
   });
   if (!res.ok) {

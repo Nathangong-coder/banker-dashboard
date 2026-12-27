@@ -259,14 +259,15 @@ export function AvailabilityReply({ c, onClose }: { c: Contact; onClose: () => v
 
 /* ---------------- calendar invite ---------------- */
 
-export function CallInvite({ c, onClose }: { c: Contact; onClose: () => void }) {
+/** `initial` = the time you just agreed to (Smart reply); you still press Send. */
+export function CallInvite({ c, onClose, initial }: { c: Contact; onClose: () => void; initial?: { at: string; tz: string } }) {
   const settings = useStore((s) => s.settings);
   const updateContact = useStore((s) => s.updateContact);
   const sch = schedulingOf(settings);
   const r = useTheirReply(c);
-  const [tz, setTz] = useState<string | null>(null);
-  const [date, setDate] = useState<string | null>(null);
-  const [time, setTime] = useState<string | null>(null);
+  const [tz, setTz] = useState<string | null>(initial?.tz ?? null);
+  const [date, setDate] = useState<string | null>(() => (initial ? ymdIn(new Date(initial.at), initial.tz) : null));
+  const [time, setTime] = useState<string | null>(() => (initial ? new Date(initial.at).toLocaleTimeString("en-GB", { timeZone: initial.tz, hour: "2-digit", minute: "2-digit" }) : null));
   const [minutes, setMinutes] = useState(sch.availability.meetingMinutes);
   const [phone, setPhone] = useState<string | null>(null);
   const [notify, setNotify] = useState(sch.inviteNotify);

@@ -1,5 +1,6 @@
 "use client";
 
+import { firstEmailTemplates } from "@/lib/replyTemplate";
 import { draftFirstEmails, draftNotes, factsOf, gmailDrafts, gmailNotes } from "@/lib/outreachRun";
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -90,7 +91,7 @@ function DraftsInner() {
     return picked.length ? [...list.filter((c) => picked.includes(c.id)), ...list.filter((c) => !picked.includes(c.id))] : list;
   }, [filtered, tab, picked]);
   const counts = useMemo(() => ({ write: filtered.filter(TAB_OF.write).length, check: filtered.filter(TAB_OF.check).length, schedule: filtered.filter(TAB_OF.schedule).length }), [filtered]);
-  const initialTemplates = templates.filter((t) => t.kind === "initial");
+  const initialTemplates = firstEmailTemplates(templates);
   // Firms where someone referred you (canonBank): every new email there needs care (owner, 2026-10-27).
   const referrersByBank = useMemo(() => {
     const m = new Map<string, Contact[]>();

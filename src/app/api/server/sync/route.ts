@@ -8,6 +8,7 @@ import { channelsOf } from "@/lib/nightChannels";
 import { ackHits, readHits } from "@/lib/server/opens";
 import { ackTexts, pruneTracked, trackAccount, trackStates } from "@/lib/server/gmailTrack";
 import { appliedStatus } from "@/lib/server/applied";
+import { alertNewMail } from "@/lib/server/replyAlert";
 import { openingsFound } from "@/lib/server/openings";
 import { ackSwept, sweepDrafts, sweptList } from "@/lib/server/draftSweep";
 
@@ -85,6 +86,7 @@ export async function POST(req: Request) {
     if (next.google?.read) {
       await ackTexts(a.id, b.trackAck);
       if (b.track) await pruneTracked(a.id, new Set(b.track.map((p) => p.contactId)));
+      await alertNewMail(next, req).catch((e: Error) => console.warn(`[reply-alert] ${a.id}: ${e.message.slice(0, 200)}`));
       await trackAccount(next, 20_000, { minGapMs: 5 * 60_000 }).catch(() => 0);
       tracking = await trackStates(a.id);
     }

@@ -291,18 +291,3 @@ export function Choices<T extends string>({ value, options, onChange }: { value:
     </View>
   );
 }
-
-/** Smart reply, not built yet (the website's SmartReplyButton big): dashed, never pressable. */
-export function ComingSoon({ icon, label, sub }: { icon: IconName; label: string; sub: string }) {
-  const c = useColors();
-  return (
-    <View accessibilityLabel={`${label}, coming soon`} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: radius.tile, borderWidth: 1, borderStyle: "dashed", borderColor: c.line2 }}>
-      <Ionicons name={icon} size={22} color={c.muted} />
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 15, fontWeight: "600", color: c.ink }}>{label}</Text>
-        <Text style={{ fontSize: 12.5, color: c.muted }}>{sub}</Text>
-      </View>
-      <Text style={{ fontSize: 12, fontWeight: "600", color: c.muted, backgroundColor: c.bg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 }}>Coming soon</Text>
-    </View>
-  );
-}

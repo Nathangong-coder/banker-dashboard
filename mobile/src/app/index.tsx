@@ -3,8 +3,9 @@ import { router } from "expo-router";
 import { useAuth } from "@/lib/auth";
 import { useData } from "@/lib/data";
 import { owedThanks, sessionFollowUps, sessionName } from "@/lib/compose";
+import { owedReplies } from "@/lib/reply";
 import { EMAIL_FLOWS, useEmailFlow } from "@/lib/emailFlow";
-import { Card, Choices, ComingSoon, Empty, LinkRow, Note, Row, Screen, Section, Tile, TileGrid, Title } from "@/components/ui";
+import { Card, Choices, Empty, LinkRow, Note, Row, Screen, Section, Tile, TileGrid, Title } from "@/components/ui";
 
 const when = (at: string) => {
   const d = new Date(at);
@@ -13,7 +14,7 @@ const when = (at: string) => {
 const greeting = (h: number) => (h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
 
 /**
- * Home, the website's PhoneHome word for word: the tiles for what you do on the go, Smart reply (coming soon), who's
+ * Home, the website's PhoneHome word for word: the tiles for what you do on the go, Smart reply (who's waiting on an answer), who's
  * owed a thank-you, who you met at an info session, what's coming up, then the Together / Separate picker.
  */
 export default function Home() {
@@ -24,6 +25,7 @@ export default function Home() {
   const [now] = useState(() => Date.now());
   const owed = owedThanks(contacts, now);
   const met = sessionFollowUps(sessions, contacts, now);
+  const waiting = owedReplies(contacts).length;
   const toReview = sessions.reduce((n, x) => n + (x.pending?.length ?? 0), 0);
   const first = (profile.name || user?.name || "").split(" ")[0];
   const soon = now + 14 * 86_400_000;
@@ -53,7 +55,9 @@ export default function Home() {
           <Tile key="int" icon="layers-outline" label="Interview prep" sub="Flashcards to practice" onPress={() => router.push("/practice")} />,
         ]}
       </TileGrid>
-      <ComingSoon icon="sparkles-outline" label="Smart reply" sub="Quick replies to emails that come in while you're busy" />
+      <Card>
+        <Row icon="sparkles-outline" title="Smart reply" sub={waiting ? `${waiting} ${waiting === 1 ? "person is" : "people are"} waiting on your answer` : "A draft answer to someone who wrote back"} onPress={() => router.push("/smart-reply")} last />
+      </Card>
 
       <Section title="Owed a thank-you">
         {owed.length ? (

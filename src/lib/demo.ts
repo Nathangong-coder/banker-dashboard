@@ -36,10 +36,29 @@ const silent = (id: string, tz: string, ...sent: [days: number, hour: number][])
 };
 const ET = "America/New_York";
 const PT = "America/Los_Angeles";
+/** The weekday a few days out ("Thursday"), for an email that suggests a time. */
+const soonDay = () => {
+  const t = new Date(Date.now() + 3 * day);
+  while (t.getDay() === 0 || t.getDay() === 6) t.setDate(t.getDate() + 1);
+  return t.toLocaleDateString("en-US", { weekday: "long" });
+};
+/** Someone who wrote back and is waiting on an answer (Smart reply), with the thread it's in. */
+const wroteBack = (id: string, sent: number, heard: [days: number, hour: number], text: string): Partial<Contact> => ({
+  repliedAt: ago(...heard),
+  lastHeardAt: ago(...heard),
+  lastReply: { at: ago(...heard), messageId: `${id}-in`, threadId: id, text },
+  mail: {
+    checkedAt: ago(0, 8),
+    messages: [
+      { id: `${id}-out`, threadId: id, at: ago(sent), dir: "out" as const, subject: "UCLA Student Seeking to Connect", snippet: "" },
+      { id: `${id}-in`, threadId: id, at: ago(...heard), dir: "in" as const, subject: "Re: UCLA Student Seeking to Connect", snippet: text.slice(0, 80) },
+    ],
+  },
+});
 
 type P = [name: string, bank: string, region: Contact["region"], team: string, position: string, status: Status, sentDaysAgo?: number, extra?: Partial<Contact>];
 const PEOPLE: P[] = [
-  ["Maya Okafor", "Goldman Sachs", "SF", "Tech", "Analyst", "replied", 12, { repliedAt: ago(9), lastHeardAt: ago(1, 9), lastReply: { at: ago(1, 9), messageId: "demo-m1", text: "Hi Nathan,\n\nThanks for reaching out, and great to hear from a fellow Bruin. Our team is heads-down on a deal through December, so feel free to reach out in January and we can find 20 minutes.\n\nBest,\nMaya" } }],
+  ["Maya Okafor", "Goldman Sachs", "SF", "Tech", "Analyst", "replied", 12, { repliedAt: ago(9), lastHeardAt: ago(1, 9), lastReply: { at: ago(1, 9), messageId: "demo-m1", text: "Hi Alex,\n\nThanks for reaching out, and great to hear from a fellow Bruin. Our team is heads-down on a deal through December, so feel free to reach out in January and we can find 20 minutes.\n\nBest,\nMaya" } }],
   ["Daniel Brooks", "Goldman Sachs", "NY", "Generalist", "Associate", "sent", 8],
   ["Priya Raman", "Morgan Stanley", "SF", "Tech", "Analyst", "call_scheduled", 15, { repliedAt: ago(11), call: { at: ahead(2, 16), eventId: "demo-ev-1", link: "", invited: true } }],
   ["Ethan Park", "Morgan Stanley", "NY", "Generalist", "Analyst", "followed_up", 16, { followUps: 1, lastTouchAt: ago(8) }],
@@ -87,6 +106,10 @@ const PEOPLE: P[] = [
   ["Nora Blake", "Stifel", "SF", "Tech", "Associate", "sent", 9, silent("st2", PT, [9, 10])],
   ["Simon Achebe", "Robert W. Baird", "NY", "Generalist", "Analyst", "followed_up", 17, silent("bd1", ET, [17, 9], [9, 9])],
   ["Lila Moreno", "Robert W. Baird", "NY", "Generalist", "Analyst", "sent", 8, silent("bd2", ET, [8, 11])],
+  // Waiting on an answer (Smart reply): a time to confirm, times to send, a resume and a question.
+  ["Rosa Delgado", "PJT Partners", "NY", "Generalist", "Associate", "replied", 9, wroteBack("sr1", 9, [0, 7], `Hi Alex,\n\nHappy to chat. Does ${soonDay()} at 2pm ET work for a quick call? My cell is 212-555-0148.\n\nBest,\nRosa`)],
+  ["Julian Hart", "Rothschild & Co", "NY", "Generalist", "Analyst", "replied", 10, wroteBack("sr2", 10, [0, 8], "Hi Alex,\n\nThanks for the note. I'd be glad to talk, can you send over a few times that work for you in the afternoon?\n\nJulian")],
+  ["Theo Lindgren", "Perella Weinberg Partners", "SF", "Tech", "Associate", "replied", 11, wroteBack("sr3", 11, [0, 6], "Hi Alex,\n\nGood to hear from a Bruin. Could you send me your resume? I'll pass it along to our recruiting team.\n\nWhat got you interested in banking?\n\nTheo")],
 ];
 
 function contact([name, bank, region, team, position, status, sent, extra]: P, i: number): Contact {

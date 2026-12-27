@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { HttpError } from "@/lib/server/http";
 import { TWNUM, addInboxItem, appUrl, db, loadAccount, newItemId, unseal } from "@/lib/server/accounts";
 import { currentSession, infoSessionsBetween } from "@/lib/server/google";
@@ -6,6 +5,7 @@ import type { CaptureItem } from "@/lib/infoSessions";
 import { findPerson, parseInviteText, whenLabel } from "@/lib/inviteCommand";
 import { zonedDate } from "@/lib/sendWindow";
 import { createInvite, inviteTitle } from "@/lib/server/invite";
+import { validSignature } from "@/lib/server/twilio";
 
 const INVITE_ASK = (id: string) => `invq:${id}`;
 
@@ -18,15 +18,6 @@ const twiml = (message?: string) =>
   new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${message ? `<Message>${esc(message)}</Message>` : ""}</Response>`, {
     headers: { "Content-Type": "text/xml; charset=utf-8" },
   });
-
-/** Twilio's X-Twilio-Signature: base64 HMAC-SHA1 (auth token) of the full URL + every POST param, sorted by name, as name+value. */
-function validSignature(token: string, url: string, params: URLSearchParams, signature: string) {
-  const keys = [...new Set(params.keys())].sort();
-  const data = url + keys.map((k) => params.getAll(k).map((v) => k + v).join("")).join("");
-  const want = Buffer.from(createHmac("sha1", token).update(data, "utf8").digest("base64"));
-  const got = Buffer.from(signature);
-  return want.length === got.length && timingSafeEqual(want, got);
-}
 
 /**
  * Twilio's incoming-SMS/MMS webhook for numbers connected in AutoSend (twilio/setup). A text from your own phone to

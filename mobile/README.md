@@ -11,6 +11,9 @@ Four big buttons on Home, then who's waiting on you:
   it) → check the email → **Put in Gmail drafts**. Nothing is sent: it lands in your Gmail drafts (resume attached
   for info sessions) to send or schedule from Gmail. Templates are yours from the website (`tpl_infosession`) or the
   website's defaults; the only personal line is what you type.
+- **Smart reply**: who wrote back → what they said → a draft to check (kind of reply, their times, resume, reminder)
+  → **Put in Gmail drafts**, in the same thread. The server writes it with the website's rules (`/api/mobile/reply`,
+  `src/lib/smartReply.ts`), without AI: a question your profile can't answer is left as `[Your answer: …]`.
 - **Info session notes**: type the firm and start. "Add someone you met" (name, what they said, optional title /
   email), each with "Write thank-you". People land on the website's Info sessions page to confirm into your tracker.
 - **Prep for a chat**: the website's "Prep me" brief, common ground, your intro, and questions you tick off; notes
@@ -30,7 +33,7 @@ Tabs: Home, People (search everyone), Prep, You (account, website, sign out, del
 - **Data** (`src/lib/data.tsx`): `/api/sync/pull` / `/api/sync/push`, the website's account sync docs (`c:` contacts,
   `is:` info sessions, `s:settings`, `s:templates`), cached on the phone (AsyncStorage) for offline opening.
 - **Gmail drafts**: `/api/mobile/draft` makes the draft on the server with your Connect Google connection, so the
-  phone never holds a Google token. Without Connect Google it says so.
+  phone never holds a Google token. Without Connect Google it says so. A reply also sends `threadId` + `inReplyTo`.
 
 ## Run it
 

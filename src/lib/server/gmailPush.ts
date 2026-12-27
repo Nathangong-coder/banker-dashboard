@@ -37,6 +37,9 @@ export async function ensureWatch(a: Account) {
   return true;
 }
 
+/** When this mailbox's watch runs out (null = not watched): "instant" is really on only then. */
+export const watchedUntil = (id: string) => db().get<number>(WATCH(id));
+
 /** The account a notification is about (null for a mailbox we don't watch). */
 export const accountForMailbox = (email: string) => db().get<string>(BY_EMAIL(email));
 
