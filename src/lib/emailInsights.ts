@@ -7,11 +7,12 @@
  * by `npm run check:tags`. The help texts live here too, next to the rules they explain.
  */
 import type { Settings, Template } from "./types";
-import { GROUPS, TOO_NEW_DAYS, tagHelp, tagList, withTag, type EmailRow, type EmailTag, type RowKind } from "./emailTags";
+import { GROUPS, TOO_NEW_DAYS, aboutYou, tagHelp, tagList, withTag, type EmailRow, type EmailTag, type RowKind } from "./emailTags";
 import { twoProportionP, wilson } from "./experiments";
 import { DAYS, TIME_BUCKETS, dimensionOf, localTime, segmentOf } from "./segments";
 import { openSummary, type TrackedMessage } from "./opens";
 import { seniorityOf } from "./peopleSearch";
+import { NO_TIE, audienceHelp, audienceOf, tieNote } from "./tieCompare";
 import { QUIET_AFTER_DAYS } from "./engagement";
 
 /** Groups with fewer emails than this are shown pale: too few to tell. */
@@ -55,6 +56,14 @@ export interface Numbers {
   /** Drafts written, not sent yet. */
   upcoming: number;
 }
+/** Per email: did they open / answer it (undefined = it isn't counted: too new, not sent, or not tracked). */
+export function outcomes(opens: Map<string, boolean>) {
+  const counts = (r: EmailRow) => r.outcome !== "upcoming" && r.outcome !== "waiting";
+  return {
+    replied: (r: EmailRow) => (counts(r) ? answered(r) : undefined),
+    opened: (r: EmailRow) => (counts(r) && opens.has(`${r.contact.id}:${r.step}`) ? answered(r) || !!opens.get(`${r.contact.id}:${r.step}`) : undefined),
+  };
+}
 const answered = (r: EmailRow) => r.outcome === "engaged" || r.outcome === "quiet";
 
 export function numbersOf(rows: EmailRow[], opens: Map<string, boolean>): Numbers {
@@ -77,11 +86,15 @@ export interface Key {
   key: string;
   label: string;
   help?: string;
+  /** A heading this group sits under (rows with the same one are next to each other). */
+  under?: string;
   /** Position when the lens has its own order (times, days, the tag list); else biggest first. */
   order?: number;
 }
 export interface Group extends Key, Numbers {
   rows: EmailRow[];
+  /** What similar people did when nothing was shared (lib/tieCompare.ts), for the ties. */
+  expected?: { opened?: number; replied?: number; of: number };
 }
 export interface Lens {
   id: string;
@@ -89,6 +102,10 @@ export interface Lens {
   /** What is being compared, for the help. */
   help: string;
   of: (r: EmailRow) => Key | undefined;
+  /** Compare each tie with similar people who got no tie, and count who is left to email. */
+  ties?: boolean;
+  /** Its own sentences instead of "most opens / most replies". */
+  notes?: (groups: Group[]) => string[];
 }
 export interface Section {
   id: string;
@@ -144,6 +161,7 @@ const noTime = (iso: string) => {
 };
 const LEVEL: Record<string, string> = { intern: "Intern", analyst: "Analyst", associate: "Associate", vp: "VP", senior: "Director and above" };
 
+const TAILORED_TAG = /^tailored/;
 export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
   const s = ctx.settings;
   const tags = tagList(s);
@@ -163,36 +181,51 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
   const mine = of("yours");
   const tie = (r: EmailRow) => r.first ?? r.tags;
 
+  const level: Lens = {
+    id: "level",
+    label: "Title",
+    help: "Their title in your tracker.",
+    of: (r) => {
+      const l = seniorityOf(r.contact.position ?? "");
+      return l ? { key: l, label: LEVEL[l], order: Object.keys(LEVEL).indexOf(l) } : undefined;
+    },
+  };
   const who: Section = {
     id: "who",
-    title: "Who you're writing to",
+    title: "What you have in common",
     lenses: [
       {
+        id: "tie",
+        label: "Fellow …",
+        help: "Each tie on its own. You can only name a tie someone really has, so comparing them head to head isn't fair: they go to different people. The upright line on each bar fixes that. It is how similar people (same kind of bank, title and tailored or not) reacted when no tie was named. Past the line = naming the tie helped.",
+        of: pick(of("connection").map((t) => (t.id === "tie-none" ? { ...t, label: NO_TIE } : t)), undefined, tie),
+        ties: true,
+        notes: (g) => [tieNote(g, "opened"), tieNote(g, "replied")],
+      },
+      {
+        id: "audience",
+        label: "Same school, other hook",
+        help: audienceHelp(s),
+        of: (r) => audienceOf(r, tie(r), tags, s),
+        notes: audienceNotes,
+      },
+      {
         id: "connection",
-        label: "What you share",
+        label: "Broad groups",
         help: "The strongest thing you and they share, as your first email says it. Same uni counts before other uni, then background, then nothing.",
         of: (r) => {
           const i = GROUPS.findIndex((g) => withTag([{ ...r, tags: tie(r) }], `group:${g}`, tags).length);
           return i < 0 ? undefined : { key: `group:${GROUPS[i]}`, label: GROUPS[i], order: i, help: GROUP_HELP[i] };
         },
       },
-      { id: "tie", label: "Exact tie", help: "The same, one tie at a time, like fellow bruin against fellow UC student.", of: pick(of("connection"), undefined, tie) },
-      {
-        id: "level",
-        label: "Title",
-        help: "Their title in your tracker.",
-        of: (r) => {
-          const l = seniorityOf(r.contact.position ?? "");
-          return l ? { key: l, label: LEVEL[l], order: Object.keys(LEVEL).indexOf(l) } : undefined;
-        },
-      },
     ],
   };
   const where: Section = {
     id: "where",
-    title: "Where they work",
+    title: "Their job",
     lenses: [
       { id: "tier", label: "Bank type", help: "Bulge bracket, elite boutique and so on, from your bank list.", of: seg("tier") },
+      level,
       { id: "team", label: "Team", help: "The team in your tracker, or read from their title.", of: seg("team") },
       { id: "region", label: "Office", help: "The office in your tracker.", of: seg("region") },
     ],
@@ -266,7 +299,17 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
       id: "hook",
       title: "The hook",
       lenses: [
-        { id: "tech", label: "Tech hook", help: "The sentence about your own experience in the first paragraph.", of: pick(ids("tech-hook", "tech-startup"), "no tech sentence") },
+        {
+          id: "about",
+          label: "What it's about",
+          help: "What the main sentence leans on: their own career, something you two share, both, or neither.",
+          of: (r) => {
+            if (!read(r)) return undefined;
+            const i = (r.tags.some((t) => TAILORED_TAG.test(t)) ? 0 : 2) + (r.tags.includes("tie-none") ? 1 : 0);
+            return { key: `h${i}`, order: i, ...HOOK_KIND[i] };
+          },
+        },
+        { id: "you", label: "Line about you", help: "The sentence about your own experience. Each hook you write in Settings → Email → Writing shows up here by its name.", of: pick(tags.filter((t) => aboutYou(s).includes(t.id)), "no line about you") },
         { id: "extra", label: "Extra line", help: "A sentence beyond the usual ones.", of: pick(ids("chat-mention", "journey"), "neither") },
         { id: "ask", label: "The ask", help: "How you asked for the call.", of: pick(of("ask"), "another ask") },
         { id: "opener", label: "Opener", help: "The first sentence.", of: pick(of("opener"), "another opener") },
@@ -277,6 +320,26 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
     { id: "when", title: "When you send", lenses: [hour, day] },
     where,
   ];
+}
+
+const HOOK_KIND = [
+  { label: "their career and a tie", help: "“Your path from … to … stood out to me, and seeing how you also went to …”" },
+  { label: "their career only", help: "“Your path from … to … stood out to me, and I wanted to reach out to learn more.”" },
+  { label: "a tie only", help: "“Seeing how you also went to …”, with nothing about their career." },
+  { label: "neither", help: "“I'm interested in learning more about … at …”: it could go to anyone at that bank." },
+];
+
+/** Same people, different hook: one line per school where two hooks have enough emails, else why there is nothing to say yet. */
+function audienceNotes(groups: Group[]): string[] {
+  const out: string[] = [];
+  const names = [...new Set(groups.map((g) => g.under ?? ""))];
+  for (const u of names) {
+    const mine = groups.filter((g) => g.under === u);
+    if (mine.filter((g) => g.replied.of >= MIN_EMAILS).length > 1) out.push(`${u}: ${takeaway(mine, "replied").replace(/^Most/, "most")}`);
+  }
+  if (out.length) return out;
+  const one = names.filter((u) => groups.filter((g) => g.under === u).length === 1 && u !== "Other or unknown school");
+  return [one.length === names.filter((u) => u !== "Other or unknown school").length ? "Everyone from the same school got the same hook so far, so there is nothing to compare." : `Too few to tell: a school needs two hooks with ${MIN_EMAILS} emails each.`];
 }
 
 const DAY_LABEL: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
@@ -328,6 +391,7 @@ export const HELP: { id: string; q: string; a: string[] }[] = [
   { id: "replied", q: "What counts as replied?", a: ["They wrote back at least once, or you had a call. Out-of-office messages and bounces don't count.", `“Then went quiet” is part of it: they answered, you wrote back, and nothing came for ${QUIET_AFTER_DAYS} days.`, "A reply counts for the first email and for the follow-up it came after."] },
   { id: "opened", q: "What counts as opened?", a: ["A person loaded the hidden image in the email, or answered it. Security scanners don't count.", "Only emails sent while open tracking was on are in this number, so it is usually out of fewer emails than replied.", "The real share is probably higher: Outlook often blocks images, and those opens can't be seen."] },
   { id: "which", q: "Which emails are counted?", a: ["Cold emails to bankers in your tracker: first emails, or follow-ups if you switch to them.", `An email sent less than ${TOO_NEW_DAYS} days ago with no answer waits: it isn't counted for or against you yet.`, "Left out: bounced emails, thank-yous, people you met or were introduced to first, and test contacts with a personal address."] },
+  { id: "line", q: "What is the upright line on the “Fellow …” bars?", a: ["A fair point to compare with. You can only name a tie someone really has, and people with that tie may work at easier or harder banks than everyone else.", "So Coverage looks at the emails where you named nothing you share, learns how each kind of bank, title and tailored or template email did there, and works out what these same people would have done. That is the line.", "It is an estimate. With few emails it sits close to your overall rate, and the sentence above says when the gap could still be luck."] },
   { id: "few", q: "Why are some rows and slices pale?", a: [`They have fewer than ${MIN_EMAILS} emails. One reply more or less would change the percentage a lot, so don't read anything into it yet.`] },
   { id: "luck", q: "What does “it could still be luck” mean?", a: [`With small numbers, one group can be ahead by chance. Coverage only says a gap is unlikely to be luck when both groups have ${SURE_EMAILS} emails and the difference would show up by chance less than 1 time in 20.`] },
   { id: "tags", q: "How does Coverage know what an email says?", a: ["It reads the words of each email, the ones you already sent in Gmail and the drafts here, and matches them to the wordings listed below. Only the result is kept, and nothing changes in Gmail.", "If you change your wording, give it a name under “Name a new wording” and old emails keep their old group."] },

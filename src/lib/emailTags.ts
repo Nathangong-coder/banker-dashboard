@@ -13,6 +13,7 @@
  */
 import type { Contact, Settings } from "./types";
 import { findMatch, rulesOf } from "./outreach";
+import { hooksOf } from "./hooks";
 import { replyState } from "./engagement";
 import { isThankYouText } from "./chatEvidence";
 import { wasSent } from "./experiments";
@@ -101,8 +102,9 @@ export function tagList(s: Settings): EmailTag[] {
     { id: "opener-week", label: "“hope your week is going well”", category: "opener" },
     { id: "opener-well", label: "“hope this email finds you well”", category: "opener" },
     { id: "opener-doing", label: "“hope you're doing well”", category: "opener" },
-    { id: "tech-hook", label: "tech deals sentence", category: "extra" },
-    { id: "tech-startup", label: "tech startup sentence", category: "extra" },
+    ...hookLines(s).map((h): EmailTag => ({ id: h.id, label: `${h.name} line`, category: "extra" })),
+    { id: "tech-hook", label: "Tech line (deals)", category: "extra" },
+    { id: "tech-startup", label: "Tech line (startup)", category: "extra" },
     { id: "journey", label: "“shaped that journey”", category: "extra" },
     { id: "chat-mention", label: "names someone you talked to", category: "extra" },
     { id: "followup-usual", label: "usual follow-up", category: "followup" },
@@ -113,13 +115,31 @@ export function tagList(s: Settings): EmailTag[] {
   ];
 }
 
+/**
+ * The line about yourself, per team ("Hooks" in Settings → Email): every hook you wrote is found by its own words, so this
+ * works for any field. The two tech ones keep their fixed tags, which also know the older wording.
+ */
+function hookLines(s: Settings): { id: string; name: string; words: string }[] {
+  return hooksOf(s)
+    .map((h) => ({
+      id: `about-${h.id}`,
+      name: h.name,
+      // Its longest stretch without blanks, up to ten words of it.
+      words: flat(h.text.split(/\{\{.*?\}\}|\[\[[\s\S]*?\]\]/).sort((a, b) => b.length - a.length)[0] ?? "").split(" ").slice(0, 10).join(" ").replace(/[.,;:]+$/, ""),
+    }))
+    .filter((h) => h.words.length >= 15 && !ABOUT_TECH.some((re) => re.test(flat(hooksOf(s).find((x) => `about-${x.id}` === h.id)!.text))));
+}
+const ABOUT_TECH = [/\bworked on multiple tech deals\b/i, /\bstrong interest in the tech sector\b/i];
+/** Tags that are a line about yourself. */
+export const aboutYou = (s: Settings) => [...hookLines(s).map((h) => h.id), "tech-hook", "tech-startup"];
+
 const rulesFor = (s: Settings): TagRule[] => (s.emailTagRules ?? []).filter(validRule);
 
 /** What the stored tags were made with: when it changes, sent emails are read again. */
 export function taggerKey(s: Settings): string {
   const r = rulesOf(s);
   const p = s.profile;
-  const text = JSON.stringify([p.school, p.schoolNickname, r.grad.name, r.city.label, r.system.label, r.state.label, r.hometown.demonym, r.heritage.word, r.volunteer.map((v) => v.mine), rulesFor(s).map((x) => [x.id, x.phrase, x.category])]);
+  const text = JSON.stringify([p.school, p.schoolNickname, r.grad.name, r.city.label, r.system.label, r.state.label, r.hometown.demonym, r.heritage.word, r.volunteer.map((v) => v.mine), hookLines(s).map((h) => [h.id, h.words]), rulesFor(s).map((x) => [x.id, x.phrase, x.category])]);
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return `${TAGGER}:${h.toString(36)}`;
@@ -175,8 +195,10 @@ export function tagFirst(subject: string, text: string, s: Settings): string[] {
   if (/\bhope your week (?:is|has been) going well\b/i.test(t)) out.push("opener-week");
   else if (/\bhope this (?:email|message) finds you well\b/i.test(t)) out.push("opener-well");
   else if (/\bhope (?:you're|you are) doing well\b/i.test(t)) out.push("opener-doing");
-  if (/\bworked on multiple tech deals\b/i.test(t)) out.push("tech-hook");
-  else if (/\bstrong interest in the tech sector\b/i.test(t)) out.push("tech-startup");
+  const line = hookLines(s).find((h) => has(t, h.words));
+  if (line) out.push(line.id);
+  else if (ABOUT_TECH[0].test(t)) out.push("tech-hook");
+  else if (ABOUT_TECH[1].test(t)) out.push("tech-startup");
   if (/\bshaped (?:that|your) journey\b/i.test(t)) out.push("journey");
   if (MENTION.test(t)) out.push("chat-mention");
   out.push(...own.filter((x) => x.category === "yours").map((x) => x.id));
@@ -272,6 +294,8 @@ export function tagHelp(id: string, s: Settings): string {
   const same = (label: string) => `The email says "fellow ${label} student" or that you also went to school there. Schools come from Settings → Outreach rules.`;
   const own = rulesFor(s).find((x) => x.id === id);
   if (own) return `The email has your words: "${own.phrase}".`;
+  const line = hookLines(s).find((h) => h.id === id);
+  if (line) return `Your ${line.name} hook: “${line.words} …”`;
   return (
     {
       "tailored-v1": "The email says “Your path from … to … stood out to me” about their own career.",

@@ -10,7 +10,8 @@ import { putQuestion } from "../src/lib/draftSlots";
 import { plainQuestion } from "../src/lib/tailorFacts";
 import { withSignature } from "../src/lib/emailFormat";
 import { fillPlaceholders } from "../src/lib/template";
-import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, sections, takeaway, weeksOf } from "../src/lib/emailInsights";
+import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeksOf } from "../src/lib/emailInsights";
+import { learnPlain, tieNote, waitingByTie, withExpected } from "../src/lib/tieCompare";
 import type { TrackedMessage } from "../src/lib/opens";
 import type { Contact, Settings } from "../src/lib/types";
 
@@ -167,6 +168,37 @@ const unexplained = T.filter((x) => x.category !== "opener" && !tagHelp(x.id, S)
 ok(!unexplained.length && HELP.every((h) => h.a.length), "the help explains every tag", unexplained.map((x) => x.id));
 ok(!rows(read([sent(20, first.body)], { email: "someone@gmail.com" })).length, "a test contact (personal address) isn't counted");
 ok(withTag(all, "group:Same uni", T).length === 5 && withTag(all, "tie-system", T).length === 1 && withTag(all, "", T).length === 6, "the filter narrows to a tag or a group");
+
+console.log("\n— Fellow …: a fair comparison");
+{
+  // Bulge brackets answer 40% of plain emails, middle market 10%. Alumni only work at bulge brackets and answer 40% too.
+  const tier = (c: Contact) => c.bank;
+  const mk = (bank: string, tag: string, n: number, yes: number) => Array.from({ length: n }, (_, i) => ({ contact: person({ bank }), at: day(20), kind: "first" as const, step: 0, tags: ["template", tag], from: "gmail" as const, outcome: i < yes ? ("engaged" as const) : ("none" as const) }));
+  const data = [...mk("BB", "tie-none", 50, 20), ...mk("MM", "tie-none", 50, 5), ...mk("BB", "tie-school", 40, 16), ...mk("MM", "tie-system", 40, 16)];
+  const y = outcomes(new Map());
+  const g = withExpected(groupsOf(lens("tie"), data, new Map()).groups, data, y, tier);
+  const of = (id: string) => g.find((x) => x.key === id)!;
+  ok(Math.abs(of("tie-school").expected!.replied! - 0.4) < 0.05 && Math.abs(of("tie-system").expected!.replied! - 0.1) < 0.05, "the line is what THOSE people would have done: 40% at bulge brackets, 10% in the middle market", [of("tie-school").expected, of("tie-system").expected]);
+  ok(of("tie-school").replied.rate === of("tie-system").replied.rate && /^Replies: fellow UC student helped most: 40%, against 1\d% for similar people with no tie named\. That is unlikely to be luck\.$/.test(tieNote(g, "replied")), "same 40% raw, but only the UC tie helped", tieNote(g, "replied"));
+  ok(of("tie-school").expected!.opened === undefined && /nothing to compare with yet/.test(tieNote(g, "opened")) && of("tie-none").expected === undefined, "nothing tracked: no line for opens, and none on plain emails");
+  ok(learnPlain(data.slice(0, 7), y.replied, tier) === undefined, "under 8 plain emails: no line");
+  const none = learnPlain(mk("BB", "tie-none", 20, 0), y.replied, tier)!;
+  const few = learnPlain([...mk("BB", "tie-none", 40, 8), ...mk("MM", "tie-none", 1, 1)], y.replied, tier)!;
+  const at = few.chance(mk("MM", "tie-none", 1, 0)[0]);
+  ok(none.chance(data[0]) > 0 && none.chance(data[0]) < 0.05 && at < 0.5, "nobody answered isn't an error, and one lucky email doesn't make a kind of bank 100%", [none.chance(data[0]), at]);
+  ok(/hasn't helped so far/.test(tieNote(withExpected(groupsOf(lens("tie"), [...mk("BB", "tie-none", 40, 20), ...mk("BB", "tie-school", 20, 2)], new Map()).groups, [...mk("BB", "tie-none", 40, 20), ...mk("BB", "tie-school", 20, 2)], y, tier), "replied")), "it says so when a tie doesn't help");
+  const alum = (tag: string, school: string) => ({ ...data[0], contact: person({ school }), tags: ["template", tag] });
+  const a = groupsOf(lens("audience"), [alum("tie-school", "UCLA"), alum("tie-none", "UCLA"), alum("tie-system", "UC Davis"), alum("tie-school", ""), alum("tie-none", "Boston College")], new Map()).groups;
+  ok(a.map((x) => `${x.under}|${x.label}|${x.sent}`).join() === "UCLA alumni|fellow bruin|2,UCLA alumni|no tie named|1,Other UC schools|fellow UC student|1,Other or unknown school|no tie named|1", "the same school, split by the hook they got", a.map((x) => [x.under, x.label, x.sent]));
+  const w = waitingByTie([person({ school: "UCLA" }), person({ school: "UCLA", status: "sent", sentAt: day(3) }), person({ school: "UC Davis" }), person({ position: "Managing Director" })], S);
+  ok(w.get("tie-school")?.length === 1 && w.get("tie-system")?.length === 1 && !w.get("tie-none"), "who has each tie and isn't emailed yet, without the ones held back for their title", [...w].map(([k, v]) => [k, v.length]));
+}
+{
+  const field: Settings = { ...S, hooks: [{ id: "law", name: "Litigation", text: "Through my moot court team at {{my_school}} I argued two mock appeals before a panel of judges.", teams: [] }] };
+  const t = tagFirst("Hi", "Hi Ana, Through my moot court team at UCLA I argued two mock appeals before a panel of judges.", field);
+  ok(t.includes("about-law") && tagList(field).some((x) => x.id === "about-law" && x.label === "Litigation line") && !tagFirst("Hi", "Hi Ana, I argued.", field).includes("about-law"), "a line about yourself in any field is found by your own hook", t);
+  ok(groupsOf(lens("about"), all, opens).groups.map((x) => x.label).join() === "their career and a tie,a tie only", "what a hook leans on: their career, a tie, both or neither", groupsOf(lens("about"), all, opens).groups.map((x) => x.label));
+}
 
 console.log(failed ? `\n${failed} failed` : "\nAll email-tag checks passed.");
 process.exit(failed ? 1 : 0);

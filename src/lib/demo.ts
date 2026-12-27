@@ -257,8 +257,10 @@ export function demoState() {
   const key = taggerKey(settings);
   for (const [i, c] of contacts.entries()) {
     if (!c.sentAt) continue;
+    // Schools for the "Fellow …" comparison; some alumni got the plain wording, so the same school has two hooks.
+    c.school = ["UCLA", "UC Davis", "Boston College", "UCLA", "Stanford", "Michigan", "UCLA"][i % 7];
     const text = i % 3 ? `Experience\nInvestment Banking Analyst\n${c.bank}\nJul 2025 - Present\nPrivate Equity Summer Analyst\nCopper Hill Capital\nJun 2024 - Aug 2024` : "";
-    const as: Contact = { ...c, school: ["UCLA", "UC Davis", "Boston College", "UCLA", "USC"][i % 5], profile: text ? { text, source: "paste", capturedAt: c.sentAt } : undefined };
+    const as: Contact = { ...c, school: i % 7 === 6 ? "" : c.school, profile: text ? { text, source: "paste", capturedAt: c.sentAt } : undefined };
     const sent = (id: string, at: string, t: Template) => tagSent({ id, at, subject: fillPlaceholders(t.subject, as, settings, {}, THREE_PARAGRAPH_BASE), text: fillPlaceholders(t.body, as, settings, {}, THREE_PARAGRAPH_BASE) }, settings);
     const times = c.mail?.messages.filter((m) => m.dir === "out").map((m) => m.at) ?? [c.sentAt, ...(c.followUps && c.lastTouchAt ? [c.lastTouchAt] : [])];
     c.emailTags = { key, at: new Date().toISOString(), emails: times.map((at, n) => sent(`demo-e-${i}-${n}`, at, n ? followUpTemplate({ ...as, followUps: n - 1 }, DEFAULT_TEMPLATES)! : OUTREACH_TEMPLATE)) };

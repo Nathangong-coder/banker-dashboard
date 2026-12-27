@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleHelp, Plus, Tags, Trash2, X } from "lucide-react";
 import Link from "@/components/Link";
 import { FillPie, Pie, SliceMark, StackedBars, Swatch } from "@/components/charts";
 import { Tabs } from "@/components/crm";
 import { Button, Card, Input, Modal, Select, toast } from "@/components/ui";
 import { funnel } from "@/lib/analytics";
-import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, sections, takeaway, weeksOf, type Group, type Rate, type Section } from "@/lib/emailInsights";
+import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeksOf, type Group, type Rate, type Section } from "@/lib/emailInsights";
 import { GROUPS, emailRows, tagDue, tagHelp, tagList, taggerKey, validRule, withTag, type EmailRow, type EmailTag, type RowKind, type TagRule } from "@/lib/emailTags";
-import { tierIndex } from "@/lib/segments";
+import { segmentOf, tierIndex } from "@/lib/segments";
+import { waitingByTie, withExpected } from "@/lib/tieCompare";
+import type { Contact } from "@/lib/types";
 import { useStore } from "@/lib/store";
 import { askSignIn } from "@/lib/session";
 import { cn, dateFormat, fmtDate, uid } from "@/lib/util";
@@ -55,6 +57,7 @@ export function RepliesAndOpens() {
     const days = PERIODS.find((p) => p.id === period)!.days;
     return withTag(ofKind, only, tags).filter((r) => !days || !r.at || now - Date.parse(r.at) < days * 86_400_000);
   }, [ofKind, only, tags, period, now]);
+  const waiting = useMemo(() => waitingByTie(contacts, settings), [contacts, settings]);
   const present = useMemo(() => new Set(ofKind.flatMap((r) => r.tags)), [ofKind]);
   const reset = () => {
     setOnly("");
@@ -100,7 +103,7 @@ export function RepliesAndOpens() {
         <>
           <Totals rows={rows} opens={opens} kind={kind} onHelp={setHelp} />
           {list.map((x) => (
-            <SectionCard key={`${kind}:${x.id}`} section={x} rows={rows} opens={opens} tags={tags} onHelp={() => setHelp(`s:${x.id}`)} />
+            <SectionCard key={`${kind}:${x.id}`} section={x} rows={rows} opens={opens} tags={tags} tiers={tiers} waiting={kind === "first" ? waiting : undefined} onHelp={() => setHelp(`s:${x.id}`)} />
           ))}
           <Weeks rows={rows} opens={opens} now={now} />
         </>
@@ -231,13 +234,18 @@ const Ask = ({ label, onClick }: { label: string; onClick: () => void }) => (
 
 const SHOWN = 8;
 
-function SectionCard({ section, rows, opens, tags, onHelp }: { section: Section; rows: EmailRow[]; opens: Map<string, boolean>; tags: EmailTag[]; onHelp: () => void }) {
+function SectionCard({ section, rows, opens, tags, tiers, waiting, onHelp }: { section: Section; rows: EmailRow[]; opens: Map<string, boolean>; tags: EmailTag[]; tiers: Map<string, string>; waiting?: Map<string, Contact[]>; onHelp: () => void }) {
   const [lensId, setLens] = useState(section.lenses[0].id);
   const [hover, setHover] = useState<string | null>(null);
   const [open, setOpen] = useState<Group | null>(null);
   const [every, setEvery] = useState(false);
   const lens = section.lenses.find((l) => l.id === lensId) ?? section.lenses[0];
-  const { groups, left } = useMemo(() => groupsOf(lens, rows, opens), [lens, rows, opens]);
+  const { groups, left } = useMemo(() => {
+    const g = groupsOf(lens, rows, opens);
+    return lens.ties ? { ...g, groups: withExpected(g.groups, rows, outcomes(opens), (c) => segmentOf(c, "tier", tiers)) } : g;
+  }, [lens, rows, opens, tiers]);
+  const todo = lens.ties ? waiting : undefined;
+  const unused = todo ? tags.filter((t) => t.category === "connection" && t.id !== "tie-none" && todo.get(t.id)?.length && !groups.some((g) => g.key === t.id)) : [];
   // A long list keeps the first rows and one "the rest" slice, so the pie stays readable.
   const top = every || groups.length <= SHOWN ? groups : groups.slice(0, SHOWN - 1);
   const rest = groups.slice(top.length);
@@ -288,13 +296,14 @@ function SectionCard({ section, rows, opens, tags, onHelp }: { section: Section;
           </div>
           <div className="min-w-0">
             <ul className="space-y-1 text-[13px] text-ink-2">
-              {best.length < 2 || groups.length < 2 ? <li>{groups.length < 2 ? "Nothing to compare yet: every email here is in one group." : `Too few emails to compare yet: two groups need ${MIN_EMAILS} each.`}</li> : (["opened", "replied"] as const).map((w) => <li key={w}>{takeaway(groups, w)}</li>)}
+              {lens.notes ? lens.notes(groups).map((n) => <li key={n}>{n}</li>) : best.length < 2 || groups.length < 2 ? <li>{groups.length < 2 ? "Nothing to compare yet: every email here is in one group." : `Too few emails to compare yet: two groups need ${MIN_EMAILS} each.`}</li> : (["opened", "replied"] as const).map((w) => <li key={w}>{takeaway(groups, w)}</li>)}
             </ul>
             <table className="mt-3 w-full text-[13px]">
               <thead className="text-[12px] text-muted">
                 <tr className="border-b border-line">
                   <th className="pb-2 text-left font-semibold">{lens.label}</th>
                   <th className="pb-2 pl-3 text-right font-semibold">Sent</th>
+                  {todo && <th className="hidden pb-2 pl-3 text-right font-semibold md:table-cell">Not emailed</th>}
                   <th className="pb-2 pl-3 text-right font-semibold sm:w-[27%] sm:pl-6 sm:text-left">
                     <span className="inline-flex items-center gap-1.5">
                       <Swatch color={OPENED} /> Opened
@@ -310,8 +319,17 @@ function SectionCard({ section, rows, opens, tags, onHelp }: { section: Section;
               <tbody className="divide-y divide-line">
                 {shown.map((g, i) => {
                   const from = shown.slice(0, i).reduce((a, x) => a + x.sent, 0) / total;
+                  const head = g.under && g.under !== shown[i - 1]?.under;
                   return (
-                    <tr key={g.key} className={cn("h-9 max-sm:h-11", hover === g.key && "bg-subtle", g.replied.of < MIN_EMAILS && "text-muted")} onMouseEnter={() => setHover(g.key)} onMouseLeave={() => setHover(null)}>
+                    <Fragment key={g.key}>
+                    {head && (
+                      <tr>
+                        <th colSpan={4} scope="colgroup" className="pt-3 pb-1 text-left text-[12px] font-semibold text-muted">
+                          {g.under}
+                        </th>
+                      </tr>
+                    )}
+                    <tr className={cn("h-9 max-sm:h-11", hover === g.key && "bg-subtle", g.replied.of < MIN_EMAILS && "text-muted")} onMouseEnter={() => setHover(g.key)} onMouseLeave={() => setHover(null)}>
                       <td className="py-1.5">
                         <button type="button" className="flex items-center gap-2 text-left hover:underline" title={g.help} onClick={() => (g.key === "rest" ? setEvery(true) : setOpen(g))} onFocus={() => setHover(g.key)} onBlur={() => setHover(null)}>
                           <SliceMark from={from} to={from + g.sent / total} on={hover === g.key} />
@@ -319,13 +337,30 @@ function SectionCard({ section, rows, opens, tags, onHelp }: { section: Section;
                         </button>
                       </td>
                       <td className="num py-1.5 pl-3 text-right">{g.sent}</td>
-                      <RateCell r={g.opened} color={OPENED} best={bestOpen} none="not tracked" />
-                      <RateCell r={g.replied} color={REPLIED} best={bestReply} none="too new" />
+                      {todo && <td className="num hidden py-1.5 pl-3 text-right md:table-cell">{todo.get(g.key)?.length ?? 0}</td>}
+                      <RateCell r={g.opened} color={OPENED} best={bestOpen} none="not tracked" expect={g.expected?.opened} />
+                      <RateCell r={g.replied} color={REPLIED} best={bestReply} none="too new" expect={g.expected?.replied} />
                     </tr>
+                    </Fragment>
                   );
                 })}
               </tbody>
             </table>
+            {shown.some((g) => g.expected?.replied !== undefined || g.expected?.opened !== undefined) && (
+              <p className="mt-3 flex items-center gap-2 text-[12px] text-muted">
+                <span className="hidden h-4 w-[2px] shrink-0 bg-ink sm:block" aria-hidden />
+                <span>
+                  <span className="sm:hidden">“vs” is </span>
+                  <span className="hidden sm:inline">The line is </span>
+                  what similar people did when no tie was named.
+                </span>
+              </p>
+            )}
+            {unused.length > 0 && (
+              <p className="mt-2 text-[12px] text-muted">
+                In your tracker, never tried: {unused.map((t) => `${t.label} (${todo!.get(t.id)!.length})`).join(", ")}.
+              </p>
+            )}
             {left > 0 && <p className="mt-2 text-[12px] text-muted">{plural(left, "more email")} not shown: Coverage doesn&apos;t know this about {left === 1 ? "it" : "them"}.</p>}
             {every && groups.length > SHOWN && (
               <button type="button" className={cn(link, "mt-2 text-[12px]")} onClick={() => setEvery(false)}>
@@ -345,6 +380,7 @@ function SectionCard({ section, rows, opens, tags, onHelp }: { section: Section;
               {plural(open.sent, "email")} sent. Opened {open.opened.of ? `${open.opened.n} of ${open.opened.of} tracked` : "not tracked"}. Replied {open.replied.n} of {open.replied.of}
               {open.waiting ? `, ${open.waiting} too new to count` : ""}.
             </p>
+            {!!todo?.get(open.key)?.length && <NotEmailed people={todo.get(open.key)!} rate={open.replied} />}
             <EmailList rows={open.rows} tags={tags} opens={opens} />
           </>
         )}
@@ -353,17 +389,37 @@ function SectionCard({ section, rows, opens, tags, onHelp }: { section: Section;
   );
 }
 
-/** Opened and replied, drawn the same way: a bar on a 0 to 100% track and the number. */
-function RateCell({ r, color, best, none }: { r: Rate; color: string; best: number; none: string }) {
+/** The people with this tie you haven't written to, and what to expect if they answer like the others. */
+function NotEmailed({ people, rate }: { people: Contact[]; rate: Rate }) {
+  const about = Math.round(people.length * rate.rate);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line py-3 text-[13px]">
+      <p className="min-w-0 flex-1 basis-[260px]">
+        <span className="font-semibold">{plural(people.length, "person", "people")} like this not emailed yet:</span> {people.slice(0, 4).map((c) => `${c.name} (${c.bank})`).join(", ")}
+        {people.length > 4 ? ` and ${people.length - 4} more` : ""}.{rate.of >= MIN_EMAILS && about > 0 ? ` If they answer like the others, expect about ${plural(about, "reply", "replies")}.` : ""}
+      </p>
+      <Link href={`/drafts?ids=${people.map((c) => encodeURIComponent(c.id)).join(",")}`} className={link}>
+        Write to them
+      </Link>
+    </div>
+  );
+}
+
+/** Opened and replied, drawn the same way: a bar on a 0 to 100% track and the number. `expect` = the fair line for a tie. */
+function RateCell({ r, color, best, none, expect }: { r: Rate; color: string; best: number; none: string; expect?: number }) {
   const few = r.of < MIN_EMAILS;
   if (!r.of) return <td className="py-1.5 pl-3 text-right text-[12px] text-muted sm:pl-6 sm:text-left">{none}</td>;
   return (
-    <td className="py-1.5 pl-3 sm:pl-6" title={`${r.n} of ${r.of}. Likely between ${Math.round(r.lo * 100)}% and ${Math.round(r.hi * 100)}%${few ? ", too few emails to tell" : ""}.`}>
+    <td className="py-1.5 pl-3 sm:pl-6" title={`${r.n} of ${r.of}. Likely between ${Math.round(r.lo * 100)}% and ${Math.round(r.hi * 100)}%${few ? ", too few emails to tell" : ""}.${expect === undefined ? "" : ` Similar people with no tie named: ${Math.round(expect * 100)}%.`}`}>
       <div className="flex items-center justify-end gap-2">
-        <div className="hidden h-2.5 flex-1 rounded-r bg-track sm:block" aria-hidden>
+        <div className="relative hidden h-2.5 flex-1 rounded-r bg-track sm:block" aria-hidden>
           <div className={cn("h-2.5 rounded-r", few && "opacity-45")} style={{ width: `${r.rate * 100}%`, background: color }} />
+          {expect !== undefined && <span className="absolute -top-1 h-[18px] w-[2px] -translate-x-1/2 bg-ink ring-2 ring-panel" style={{ left: `${expect * 100}%` }} />}
         </div>
-        <span className={cn("num w-9 text-right", !few && best > 0 && r.rate === best && "font-semibold")}>{pct(r)}</span>
+        <span className={cn("num w-10 text-right", !few && best > 0 && r.rate === best && "font-semibold")}>
+          {pct(r)}
+          {expect !== undefined && <span className="block text-[11px] font-normal whitespace-nowrap text-muted sm:hidden">vs {Math.round(expect * 100)}%</span>}
+        </span>
       </div>
     </td>
   );

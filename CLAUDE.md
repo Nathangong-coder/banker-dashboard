@@ -2868,7 +2868,7 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **Why:** "the current UI is very dubious… % opened and % replied should look similar… separated by section but very similar… a way to expand and see what these mean".
   Before the tags, Analytics compared what the dashboard had *recorded* on the contact (`draftMeta`, `trial`, `followUpLog`), so mail written or changed in Gmail was missing or guessed.
 - **`lib/emailInsights.ts`** (pure): `sections(kind, ctx)` → lenses (`of(row)` = the ONE group an email is in, so the pies add up) → `groupsOf` → `Numbers` (sent, replied, opened, each
-  a rate with its likely range). First emails: Tailored or template, The hook, Who you're writing to, When you send, Where they work. Follow-ups: Which follow-up, When you send, Who, Where
+  a rate with its likely range). First emails: Tailored or template, The hook, What you have in common, When you send, Their job. Follow-ups: Which follow-up, When you send, Who, Where
   (a follow-up takes its tie from the first email, `EmailRow.first`). To add a comparison, add a lens with a `help` sentence; nothing else.
 - **Rules:** opened = tracked emails only, per email (`emailOpens`), and one they answered was opened. Under 8 emails (`MIN_EMAILS`) = pale row and slice, never named as best. `takeaway` says "unlikely to be
   luck" only with 30+ on both sides and p < 0.05. Not counted: under 3 days old without an answer, bounced, met / introduced / known first, test contacts with a personal address.
@@ -2878,3 +2878,13 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   "known" people (introduced, met before) aren't cold. A new personalised wording that reads as template = add it to `TAILORED`, raise `TAGGER`.
 - The Email opens tab is gone (numbers in the rings; every open is on /tracking).
 - Click-tested 2026-12-27 on the 127.0.0.1 demo at 1440 / 390 px, light and dark. **Not run:** the page with the owner's real contacts and opens (needs a deploy).
+
+## "Fellow X" compared fairly; hooks beyond tech (owner, 2026-12-27; `check:tags`)
+
+- **Why:** "compare like fellow bruin vs fellow UC vs fellow California student but… these hooks aren't one-for-one since you can only do it for what they have"; "make this not tech but a lot more general".
+- **`lib/tieCompare.ts`** (pure). *Fellow …* tab: each tie against `expected` = what the SAME people would have done with no tie named: a small logistic model with shrinkage (`learnPlain`), learned only from
+  emails tagged `tie-none`, on bank type, title, tailored or not, follow-up number; needs 8 such emails. Drawn as an upright line on the bars ("vs N%" on a phone). Never rank ties by their raw rates.
+  *Same school, other hook* tab: `audienceOf` = their school (tracker / LinkedIn / the email itself) split by the hook they got. *Broad groups* = the old Same uni / Other uni / Background / No tie.
+- "Not emailed" = `waitingByTie`: people in the tracker with that tie (not held back for their title); a row's list has "Write to them" (`/drafts?ids=`) and about how many replies to expect.
+- **The hook** starts with "What it's about" (their career, a tie, both, neither). "Line about you" finds every hook in Settings by its own words (`emailTags.ts#hookLines`, tag `about-<hook id>`), any field.
+- Not built: an on-purpose test (some alumni get a plain email so there is a real comparison), and numbers from other Coverage users.
