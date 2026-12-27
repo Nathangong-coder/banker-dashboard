@@ -62,7 +62,7 @@ export const REPLY_EXAMPLES: ReplyExample[] = [
   {
     id: "Dry one-liner",
     theirs: "Resume's fine. Lose the coursework section.",
-    thinking: "Seven words, and useful ones. Match it: thanks, doing it, done. Anything longer makes them regret writing.",
+    thinking: "Six words, and useful ones. Match it: thanks, doing it, done. Anything longer makes them regret writing.",
     reply: "Thank you, that's really helpful! I'll take the coursework section out.",
   },
   {
