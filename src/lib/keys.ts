@@ -116,6 +116,36 @@ export function modelOptions(s: Settings, provider: AiProvider) {
   return [...new Set([...AI_PROVIDERS[provider].suggested, ...fromKeys])];
 }
 
+/**
+ * How strong a model is at judging and writing one email: the family first, then its version. Deliberately not `rankModels`,
+ * which prefers the balanced tier for everyday work.
+ */
+const FAMILY: [RegExp, number][] = [
+  [/claude-(?:opus|fable|mythos)/i, 9],
+  [/(?:^|\/)(?:gpt|chatgpt|o)-?\d(?!.*(?:mini|nano|codex))/i, 8],
+  [/gemini-.*pro/i, 8],
+  [/claude-sonnet/i, 7],
+  [/(?:grok|kimi|qwen.*max|glm-\d(?!.*(?:flash|air))|deepseek-(?:reasoner|v\d|r\d)(?!.*flash))/i, 5],
+  [/deepseek|gemini|claude|gpt/i, 3],
+];
+const strength = (m: string) => (FAMILY.find(([re]) => re.test(m))?.[1] ?? 1) * 100 + Math.min(version(m), 50);
+
+/** The strongest text model your working keys unlock; undefined without an AI key. */
+export function strongestModel(s: Settings): ModelRef | undefined {
+  const providers = [...new Set(usableKeys(s, "ai").flatMap((k) => (k.provider ? [k.provider] : [])))];
+  const all = providers.flatMap((provider) => rankModels(modelOptions(s, provider)).map((model) => ({ provider, model })));
+  return all.sort((a, b) => strength(b.model) - strength(a.model))[0] ?? modelChain(s)[0];
+}
+
+/** Settings whose AI chain starts with the model that answers bankers, your main model and its backups behind it. */
+export function replySettings(s: Settings): Settings {
+  const own = s.ai.reply?.model && aiKeysFor(s, s.ai.reply.provider).length ? s.ai.reply : undefined;
+  const d = own ?? strongestModel(s);
+  if (!d || (d.provider === s.ai.provider && d.model === s.ai.model)) return s;
+  const rest = modelChain(s).filter((m) => !(m.provider === d.provider && m.model === d.model));
+  return { ...s, ai: { ...s.ai, provider: d.provider, model: d.model, fallbacks: rest } };
+}
+
 /** The user's own OAuth client ID, else the deployment's default (NEXT_PUBLIC_GOOGLE_CLIENT_ID; not a secret). */
 export function googleClientId(s: Settings) {
   return s.keys.googleClientId || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";

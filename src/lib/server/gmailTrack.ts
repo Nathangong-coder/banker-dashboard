@@ -111,8 +111,8 @@ type HistoryPage = {
 };
 
 /** Messages added since `start` (drafts and spam left out), or null when Gmail no longer has that history (about a week). */
-async function changesSince(access: string, start: string) {
-  const msgs = new Map<string, { id: string; threadId: string }>();
+export async function changesSince(access: string, start: string) {
+  const msgs = new Map<string, { id: string; threadId: string; labelIds?: string[] }>();
   let historyId = start;
   let page: string | undefined;
   try {

@@ -225,6 +225,8 @@ export function signOffIssues(body: string, p: Pick<SignatureProfile, "name"> = 
 
 /** The sign-off each kind of email uses: first emails "Sincerely,", follow-up #1 "Regards,", #2 "Kind regards,". */
 export const SIGN_OFFS = { initial: "Sincerely,", 1: "Regards,", 2: "Kind regards," } as const;
+/** Answers to a banker who wrote back (owner's own replies, 2026-12-27). */
+export const REPLY_SIGN_OFF = "Best,";
 export const signOffFor = (step?: number) => (step === 1 ? SIGN_OFFS[1] : step && step >= 2 ? SIGN_OFFS[2] : SIGN_OFFS.initial);
 
 /**

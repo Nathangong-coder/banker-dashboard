@@ -1,6 +1,6 @@
 import { cleanLayout } from "@/lib/textLayout";
 import { errorResponse } from "@/lib/server/http";
-import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, unseal, type Account } from "@/lib/server/accounts";
+import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, type Account } from "@/lib/server/accounts";
 import { accessToken, infoSessionsOf, listEvents, plainText } from "@/lib/server/google";
 import { verifyQstash } from "@/lib/server/jobs";
 import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
@@ -10,9 +10,8 @@ import { ensureWatch } from "@/lib/server/gmailPush";
 import { sweepDrafts } from "@/lib/server/draftSweep";
 import { PgStore } from "@/lib/server/store";
 import { planItems } from "@/lib/server/tonight";
-import { sendWhatsApp } from "@/lib/server/whatsapp";
-import { sendNtfy } from "@/lib/server/ntfy";
-import { sendTelegram } from "@/lib/server/telegram";
+import { sendOn, textSecrets } from "@/lib/server/texts";
+import { alertNewMail } from "@/lib/server/replyAlert";
 import { channelNote, channelParts, channelsOf, sendEverywhere, type ChannelTally, type NightChannel } from "@/lib/nightChannels";
 import { LABELS, TEXT_HOUR, afterCallLines, jobRunLine, nextTextDay, nightMessages, type CallPerson, type DigestItem } from "@/lib/digestFormat";
 import { meetingReader, type MeetingAnswer } from "@/lib/meetingKind";
@@ -211,26 +210,6 @@ async function nightText(a: Account, app: string) {
   return false;
 }
 
-/** The bot token, the ntfy topic and the WhatsApp number: kept out of any stored error. */
-function textSecrets(a: Account) {
-  const out: string[] = [];
-  try {
-    if (a.telegram) out.push(unseal(a.telegram.token));
-    if (a.ntfy) out.push(unseal(a.ntfy.topic));
-    if (a.whatsapp) out.push(unseal(a.whatsapp.phone), unseal(a.whatsapp.apiKey));
-  } catch {
-    /* unreadable: the senders fail on their own */
-  }
-  return out;
-}
-
-/** One text through one channel; resolves with the channel's answer (CallMeBot's status), throws on failure. */
-async function sendOn(a: Account, ch: NightChannel, title: string, text: string): Promise<string | void> {
-  if (ch === "telegram") return sendTelegram(a, text);
-  if (ch === "ntfy") return sendNtfy(a, title, text);
-  return sendWhatsApp(a, text);
-}
-
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const weekdayIn = (tz: string, at: Date) => WEEKDAYS.indexOf(new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(at));
 const timeIn = (tz: string, at: Date) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(at);
@@ -299,6 +278,8 @@ export async function POST(req: Request) {
     for (const id of await accountIds()) {
       const a = await loadAccount(id);
       if (!a) continue;
+      // Reply alerts: a banker's email the instant path missed (or no instant path set up).
+      if (a.google?.read) await alertNewMail(a, req).catch((e: Error) => console.warn(`[reply-alert] ${a.id}: ${e.message.slice(0, 200)}`));
       // Replies / thank-yous / intros first, so tonight's text is current.
       if (a.google?.read) tracked += await trackAccount(a, 60_000).catch(() => 0);
       // Gmail push (when set up): start or renew the 7-day watch.

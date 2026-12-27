@@ -2,6 +2,7 @@
 
 import type { AppEmail } from "./appEmails";
 import { pickVerificationLink } from "./appEmails";
+import { looksLikeDecline } from "./decline";
 import { addressIsPerson } from "./nameMatch";
 import { EMAIL_FONTS, type EmailFont } from "./types";
 
@@ -128,7 +129,9 @@ const wrap76 = (s: string) => s.replace(/.{1,76}/g, "$&\r\n");
 const toUrlSafe = (s: string) => s.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 export interface DraftInput {
+  /** One address, or several with commas. */
   to: string;
+  bcc?: string;
   subject: string;
   body: string;
   attachment?: { name: string; type: string; data: ArrayBuffer };
@@ -176,6 +179,7 @@ export function buildMime(d: DraftInput): string {
   const body = d.body;
   const headers = [
     `To: ${d.to}`,
+    ...(d.bcc ? [`Bcc: ${d.bcc}`] : []),
     `Subject: =?UTF-8?B?${b64Text(normalizeSubject(d.subject))}?=`,
     "MIME-Version: 1.0",
     ...(d.inReplyTo ? [`In-Reply-To: ${d.inReplyTo}`, `References: ${d.inReplyTo}`] : []),
@@ -403,11 +407,8 @@ export async function syncContact(clientId: string, email: string, aliases: stri
   return out;
 }
 
-// A clear no. Deliberately narrow: "unfortunately I'm busy this week, but next week works" is a yes, so anything with a
-// positive signal isn't counted, and the owner confirms each one.
-const DECLINE = /\b(not able to help|unable to help|can'?t help|cannot help|won'?t be able to (help|chat|connect|take)|not in a position to|no longer (recruiting|involved|with)|not (involved|part of) (in )?recruiting|reach out to (our |the )?(recruiting|campus|hr)|not the right person|don'?t have the (time|bandwidth|capacity)|not taking (calls|coffee chats|meetings)|have to (pass|decline)|going to (pass|decline)|respectfully decline|i'?ll pass|not able to (chat|connect|take (a )?calls?))\b/i;
-const POSITIVE = /\b(happy to|glad to|would love to|let'?s (find|chat|set|connect)|free (on|at|this|next)|works for me|available (on|at|this|next)|send (me )?(some )?times|feel free to (grab|book|schedule))\b/i;
-export const looksLikeDecline = (text: string) => DECLINE.test(text) && !POSITIVE.test(text);
+// A clear no (lib/decline.ts: pure, so the server can use it too).
+export { looksLikeDecline } from "./decline";
 
 type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[] };
 
@@ -556,6 +557,8 @@ export interface TheirMessage {
   /** Their new text (quoted history removed), plus the full text for finding a phone number in the signature. */
   text: string;
   full: string;
+  /** Everyone on it (To and Cc). */
+  people: { name: string; email: string }[];
 }
 
 /** The most recent email from this address (needs the Gmail read permission the app already has). */
@@ -573,6 +576,7 @@ export async function latestFrom(clientId: string, email: string): Promise<Their
     date: new Date(when(m)).toISOString(),
     text: stripQuoted(full).slice(0, 6000),
     full: full.slice(0, 20000),
+    people: ["To", "Cc"].flatMap((h) => parseAddresses(header(m, h) ?? "")),
   };
 }
 

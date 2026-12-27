@@ -1,7 +1,7 @@
 import type { TextLayout } from "@/lib/textLayout";
 import type { HandoffItem } from "@/lib/handoff";
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { HttpError } from "./http";
 import { PgStore, type Store } from "./store";
@@ -72,6 +72,8 @@ export interface Account {
   capture?: { hash: string; sealed: string };
   /** Your own Twilio number for texting photos / names in: sid + token sealed; only `myPhone` is accepted as sender. */
   twilio?: { sid: string; token: string; number: string; myPhone: string };
+  /** Your phone, for calls from Coverage's shared number (lib/server/twilio.ts): sealed, and only once you typed the code it was read. */
+  phone?: { sealed: string; confirmedAt: string };
   /** Open tracking (pushed by the dashboard): `sweep` = add the image to drafts written in Gmail (lib/server/draftSweep.ts). */
   tracking?: { on: boolean; sweep: boolean; skip?: string[] };
   /** Opening alerts (pushed by the dashboard): the banks, offices and career boards to watch (lib/openingsWatch.ts). */
@@ -160,7 +162,11 @@ export async function deleteAccount(id: string) {
   const itemIds = ((await db().hkeys(INBOX(id))) ?? []) as string[];
   if (itemIds.length) await db().del(...itemIds.map((i) => CAPIMG(id, i)));
   if (a?.twilio && (await db().get<string>(TWNUM(a.twilio.number))) === id) await db().del(TWNUM(a.twilio.number));
-  await db().del(KEY(id), SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id), APPLIED(id));
+  if (a?.phone) {
+    const index = phoneIndex(unseal(a.phone.sealed));
+    if ((await db().get<string>(index)) === id) await db().del(index);
+  }
+  await db().del(KEY(id), `phv:${id}`, `phv:${id}:n`, SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id), APPLIED(id), ...REPLY_KEYS(id));
   if (a?.applied?.banks.length) await db().del(...a.applied.banks.map((b) => appliedClaim(id, bookKey(b.key))));
   // Claude connector tokens (lib/server/oauth.ts keeps their keys in this set).
   const tokens = ((await db().smembers(`oauthtok:${id}`)) ?? []) as string[];
@@ -188,6 +194,7 @@ export async function mergeAccounts(keepId: string, dropId: string) {
     telegram: keep.telegram ?? drop.telegram,
     capture: keep.capture ?? drop.capture,
     twilio: keep.twilio ?? drop.twilio,
+    phone: keep.phone ?? drop.phone,
     people: keep.people ?? drop.people,
     track: keep.track ?? drop.track,
     openings: keep.openings ?? drop.openings,
@@ -196,6 +203,7 @@ export async function mergeAccounts(keepId: string, dropId: string) {
   };
   await saveAccount(merged);
   if (!keep.twilio && drop.twilio) await db().set(TWNUM(drop.twilio.number), keepId);
+  if (!keep.phone && drop.phone) await db().set(phoneIndex(unseal(drop.phone.sealed)), keepId);
   const r = db();
   const sends = (await r.hgetall<Record<string, QueuedSend>>(SENDS(dropId))) ?? {};
   if (Object.keys(sends).length) await r.hset(SENDS(keepId), sends);
@@ -206,6 +214,8 @@ export async function mergeAccounts(keepId: string, dropId: string) {
   if (openings) await r.set(OPENINGS(keepId), openings, { nx: true });
   const applied = await r.get(APPLIED(dropId));
   if (applied) await r.set(APPLIED(keepId), applied, { nx: true });
+  const alerts = await r.get(REPLY_KEYS(dropId)[0]);
+  if (alerts) await r.set(REPLY_KEYS(keepId)[0], alerts, { nx: true });
   const inbox = (await r.hgetall<Record<string, unknown>>(INBOX(dropId))) ?? {};
   for (const [itemId, item] of Object.entries(inbox)) {
     const img = await r.get<string>(CAPIMG(dropId, itemId));
@@ -226,6 +236,8 @@ export const DIGEST_DAY = (id: string) => `digestday:${id}`;
 export const OPENINGS = (id: string) => `openings:${id}`;
 /** "You applied" texts: emails read, applications confirmed (lib/server/applied.ts). */
 export const APPLIED = (id: string) => `applied:${id}`;
+/** Reply alerts (lib/server/replyAlert.ts): your settings, the emails waiting on you, the Gmail cursor, the running test. */
+export const REPLY_KEYS = (id: string) => [`ra:${id}`, `rq:${id}`, `rah:${id}`, `rat:${id}`] as const;
 /** Who texted about a firm lately, "server" or "app" (7 days). `key` = openings.ts#bookKey. */
 export const appliedClaim = (id: string, key: string) => `appliedclaim:${id}:${key}`;
 /** Hash: contactId → TrackState (lib/server/gmailTrack.ts). */
@@ -287,6 +299,8 @@ export function localNow(tz: string, at = new Date()) {
 export const INBOX = (id: string) => `inbox:${id}`;
 export const CAPIMG = (id: string, itemId: string) => `capimg:${id}:${itemId}`;
 export const TWNUM = (number: string) => `twnum:${number}`;
+/** Which account a confirmed phone belongs to. Keyed by a hash made with the server's key, so the store never shows the number. */
+export const phoneIndex = (phone: string) => `phone:${createHmac("sha256", encKey()).update(phone).digest("hex").slice(0, 40)}`;
 /** Items wait this long for the dashboard to pull them. */
 export const INBOX_TTL = 14 * 86400;
 export const INBOX_MAX = 200;

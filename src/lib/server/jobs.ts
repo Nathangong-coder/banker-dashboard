@@ -33,6 +33,19 @@ export async function queueSendJob(req: Request, acct: string, draftId: string, 
   });
 }
 
+export const REPLY_PATH = "/api/server/run-reply";
+/** Ask QStash to send a reply you let go out by itself (lib/server/replyAlert.ts), unless it's stopped before then. */
+export async function queueReplyJob(req: Request, acct: string, item: string, at: string) {
+  await qstash().publishJSON({
+    url: `${appUrl(req)}${REPLY_PATH}`,
+    body: { acct, item, at },
+    notBefore: Math.floor(Date.parse(at) / 1000),
+    retries: 2,
+    deduplicationId: `reply-${acct}-${item}`.replace(/[^A-Za-z0-9_-]/g, ""),
+    label: "coverage-reply",
+  });
+}
+
 /** The hourly digest tick (created once; upserts by id). Skipped off Vercel, where QStash can't reach localhost. */
 export async function ensureTick(req: Request) {
   if (!process.env.VERCEL) return;

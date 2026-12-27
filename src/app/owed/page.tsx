@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Bell, Check, CircleCheck, ListTodo, Mail, Undo2, X } from "lucide-react";
+import { ArrowRight, Bell, Check, CircleCheck, ListTodo, Mail, Sparkles, Undo2, X } from "lucide-react";
 import Link from "@/components/Link";
 import { ObjectHeader, QueueGroup } from "@/components/crm";
 import { SmartReplyButton } from "@/components/SmartReply";
@@ -152,6 +152,11 @@ export default function OwedPage() {
             <Button size="sm" variant="secondary" icon={<Check className="size-3.5" />} onClick={() => take(`"${rem.note}" done.`, () => reminderDone(rem))}>
               Done
             </Button>
+          )}
+          {i.kind === "reply" && i.c && (
+            <Link href={`/smart-reply?id=${encodeURIComponent(i.c.id)}`} className="inline-flex h-7 items-center gap-1 rounded border border-line-2 bg-panel px-2 text-[12px] font-medium whitespace-nowrap text-brass-ink hover:bg-hover max-md:h-11 max-md:px-3" aria-label={`Write a reply to ${name}`}>
+              <Sparkles className="size-3.5" aria-hidden="true" /> Reply
+            </Link>
           )}
           {thread && i.kind !== "reminder" && (
             <a href={gmailThreadUrl(thread)} target="_blank" rel="noreferrer" title="Open the thread in Gmail" aria-label={`Open the thread with ${name} in Gmail`} className="grid size-7 place-items-center rounded text-muted hover:bg-hover hover:text-brass-ink">

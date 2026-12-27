@@ -26,6 +26,8 @@ interface Data {
   refresh: () => Promise<void>;
   saveSession: (s: InfoSession) => Promise<void>;
   saveContact: (c: Contact) => Promise<void>;
+  /** A dated reminder (`coverage.reminders` on the website, one doc each). */
+  saveReminder: (r: { id: string }) => Promise<void>;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -134,6 +136,7 @@ function DataFor({ children, mode, user }: { children: ReactNode; mode: ReturnTy
       refresh,
       saveSession: (s) => write(`is:${s.id}`, s),
       saveContact: (c) => write(`c:${c.id}`, c),
+      saveReminder: (r) => write(`cm:reminders\u0000${r.id}`, r),
     };
   }, [docs, ready, syncing, error, refresh, write]);
 

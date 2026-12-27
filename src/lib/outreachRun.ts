@@ -1,5 +1,6 @@
 "use client";
 
+import { firstEmailTemplates } from "./replyTemplate";
 import { blobs, useStore } from "./store";
 import { aiFill, tailorPickOf } from "./draftFill";
 import { putQuestion } from "./draftSlots";
@@ -96,7 +97,7 @@ export async function draftFirstEmails(
 ): Promise<DraftResult> {
   const s = useStore.getState();
   const { settings, templates } = s;
-  const initial = templates.filter((t) => t.kind === "initial");
+  const initial = firstEmailTemplates(templates);
   const chosen = s.contacts.filter((c) => ids.includes(c.id) && !opts.skip?.has(c.id) && (c.templateId || initial[0]));
   const out: DraftResult = { drafted: [], failed: [], unverified: [], senior: [], needs: [], checks: [], refused: [], unread: [] };
   out.unverified = chosen.filter((c) => !emailUsable(c));

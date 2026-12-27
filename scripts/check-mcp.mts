@@ -86,7 +86,9 @@ const today = dayIn("America/Los_Angeles", Date.now());
 const o = await run("account_overview");
 ok("overview counts people", o.people > 20 && o.today === today, o);
 const t = await run("list_todos");
-ok("to-dos: a reply owed to Maya, a reminder, overdue marked", t.items.some((x: R) => /Maya/.test(x.what)) && t.items.some((x: R) => x.type === "reminder") && t.items.every((x: R) => x.overdue === x.due < today), t.items.slice(0, 4));
+// Maya has to be on the first page (the store reviewers look for them); the sample has more than one page of to-dos.
+const all = await run("list_todos", { limit: 60 });
+ok("to-dos: a reply owed to Maya, a reminder, overdue marked", t.items.some((x: R) => /Maya/.test(x.what)) && all.items.length === t.total && all.items.some((x: R) => x.type === "reminder") && all.items.every((x: R) => x.overdue === x.due < today), t.items.slice(0, 4));
 const t0 = await run("list_todos", { within_days: 0, limit: 3 });
 ok("to-dos: today only, capped", t0.items.length === 3 && t0.items.every((x: R) => x.due <= today));
 const s = await run("search_people", { query: "goldman" });

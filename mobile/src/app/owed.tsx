@@ -2,7 +2,7 @@ import { useState } from "react";
 import { router } from "expo-router";
 import { useData } from "@/lib/data";
 import { owedItems } from "@/lib/work";
-import { Card, ComingSoon, Empty, Row, Screen, Section, Title } from "@/components/ui";
+import { Card, Empty, LinkRow, Row, Screen, Section, Title } from "@/components/ui";
 
 const ago = (at: string, now: number) => {
   const d = Math.floor((now - Date.parse(at)) / 86_400_000);
@@ -24,7 +24,7 @@ export default function Owed() {
   return (
     <Screen refreshing={syncing} onRefresh={refresh}>
       <Title sub="Replies, thank-yous and info-session emails, by when they're due">What you owe</Title>
-      <ComingSoon icon="sparkles-outline" label="Smart reply" sub="Drafts replies for you to check. Never sends." />
+      <LinkRow label="Smart reply" onPress={() => router.push("/smart-reply")} />
       {!all.length ? <Empty>You&apos;re all caught up.</Empty> : null}
       {overdue.length ? <Section title="Overdue">{list(overdue)}</Section> : null}
       {today.length ? <Section title="Today">{list(today)}</Section> : null}
