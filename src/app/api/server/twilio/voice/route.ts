@@ -1,26 +1,29 @@
-import { appUrl, loadAccount, unseal } from "@/lib/server/accounts";
+import { appUrl, loadAccount } from "@/lib/server/accounts";
 import { getItem, hushPush, loadConf, putItem, ringYou, sendItem } from "@/lib/server/replyAlert";
-import { escapeXml, validSignature } from "@/lib/server/twilio";
+import { VOICE, escapeXml, lineOf, validSignature } from "@/lib/server/twilio";
 import { callScript, type CallStep } from "@/lib/replyAlert";
 
 export const maxDuration = 60;
 
 const PATH = "/api/server/twilio/voice";
-const VOICE = "Polly.Joanna";
 
 /**
  * The phone call of a reply alert. Twilio asks what to say (?a=<account>&i=<email>), sends the key you pressed
- * (&k=<where in the call>), and says how the call ended (&s=1: no answer → one more try). Signed by Twilio with your own
- * auth token over the full address, and only ever about a call to your own phone.
+ * (&k=<where in the call>), and says how the call ended (&s=1: no answer → one more try). Signed by Twilio with the
+ * auth token of the number that rang you (Coverage's shared one or your own) over the full address, and only ever about a
+ * call to your own phone.
  */
 export async function POST(req: Request) {
   const url = new URL(req.url);
   const q = url.searchParams;
   const params = new URLSearchParams(await req.text());
-  const a = await loadAccount(q.get("a") ?? "").catch(() => null);
-  if (!a?.twilio) return new Response("Not found", { status: 404 });
-  const signed = validSignature(unseal(a.twilio.token), `${appUrl(req)}${PATH}${url.search}`, params, req.headers.get("x-twilio-signature") ?? "");
-  if (!signed || params.get("AccountSid") !== unseal(a.twilio.sid) || params.get("To") !== a.twilio.myPhone) return new Response("Bad signature", { status: 403 });
+  // Somebody rings Coverage's number back. Caller ID can be faked, so it never says who wrote or what.
+  if (!q.get("a")) return xml(["Hi, this is Coverage. This number only makes calls. Open Coverage to see who wrote to you. Goodbye."]);
+  const a = await loadAccount(q.get("a")!).catch(() => null);
+  const line = lineOf(a);
+  if (!a || !line) return new Response("Not found", { status: 404 });
+  const signed = validSignature(line.token, `${appUrl(req)}${PATH}${url.search}`, params, req.headers.get("x-twilio-signature") ?? "");
+  if (!signed || params.get("AccountSid") !== line.sid || params.get("To") !== line.myPhone) return new Response("Bad signature", { status: 403 });
   const i = await getItem(a.id, q.get("i") ?? "");
   const app = appUrl(req);
 

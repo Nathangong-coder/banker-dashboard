@@ -21,6 +21,9 @@ const shots = process.argv.includes("--shots") ? process.argv[process.argv.index
 const ME = "alex.kim@example.edu";
 const TOKEN = randomBytes(16).toString("hex");
 const SID = `AC${randomBytes(16).toString("hex")}`;
+const SHARED = "+12135550100";
+const SHARED_SID = `AC${randomBytes(16).toString("hex")}`;
+const SHARED_TOKEN = randomBytes(16).toString("hex");
 const QKEY = "sig_test";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -50,7 +53,7 @@ const received = (rawB64) => {
   const text = /^[A-Za-z0-9+/=\r\n]+$/.test(part.trim()) ? Buffer.from(part.replace(/\s/g, ""), "base64").toString() : part;
   return { to: get("To"), bcc: get("Bcc"), subject: get("Subject")?.replace(/=\?UTF-8\?B\?([^?]+)\?=\s*/gi, (_, b) => Buffer.from(b, "base64").toString()), inReplyTo: get("In-Reply-To"), text };
 };
-const HELLO = "It's great to meet you! I'm an Economics student at State University.\n\nIf you happen to be available, I would love the chance to connect for a quick call sometime. I've attached my resume for your reference.";
+const HELLO = "Hope your week is going well! I'm an Economics student at State University.\n\nI was wondering if you have some availability this week or next week for a brief call. I've also attached my resume for more on my background.";
 const SMART = "Of course! I worked on a software sell-side during my internship, and I liked how much came down to the product.\n\nI'd love to hear what drew you to it.";
 const fakes = http.createServer(async (req, res) => {
   let body = "";
@@ -156,6 +159,9 @@ const site = spawn(process.execPath, [path.resolve("node_modules/next/dist/bin/n
     COVERAGE_DEV_LOGIN: "1",
     GMAIL_PUSH_TOPIC: "projects/test/topics/test",
     GMAIL_PUSH_SECRET: PUSH_SECRET,
+    COVERAGE_TWILIO_SID: SHARED_SID,
+    COVERAGE_TWILIO_TOKEN: SHARED_TOKEN,
+    COVERAGE_TWILIO_NUMBER: SHARED,
     QSTASH_TOKEN: "test",
     QSTASH_URL: FAKES,
     QSTASH_CURRENT_SIGNING_KEY: QKEY,
@@ -293,9 +299,9 @@ try {
   banker("Hi Alex,\n\nHappy to help. Jordan is copied here and would be a great person to talk to!\n\nRosa", { headers: { Cc: "Jordan Lee <jordan.lee@pjtpartners.com>, Alex Kim <alex.kim@g.example.edu>" } });
   await knock();
   i = await newest();
-  ok("an introduction: written to Jordan, thanks Rosa, says bcc", i.draft?.kind === "intro" && i.draft.intro.length === 1 && i.draft.body.startsWith("Thank you so much for connecting us, Rosa! I'm moving you to bcc") && /\n\nHi Jordan,\n\nIt's great to meet you!/.test(i.draft.body) && /Best,\nAlex\n\nAlex Kim/.test(i.draft.body) && !i.oneTap, i.draft);
+  ok("an introduction: written to Jordan, thanks Rosa, says bcc", i.draft?.kind === "intro" && i.draft.intro.length === 1 && i.draft.body.startsWith("Thank you, Rosa, for connecting me with Jordan; I truly appreciate all your help! I'm moving you to bcc") && /\n\nHi Jordan,\n\nHope your week is going well!/.test(i.draft.body) && /Best,\nAlex\n\nAlex Kim/.test(i.draft.body) && !i.oneTap, i.draft);
   const nIntro = sent().length;
-  r = await api("/api/reply-alerts/item", { id: i.id, do: "send", subject: i.draft.subject, body: i.draft.body.replace("I've attached my resume for your reference.", ""), resume: false, intro: true });
+  r = await api("/api/reply-alerts/item", { id: i.id, do: "send", subject: i.draft.subject, body: i.draft.body.replace("I've also attached my resume for more on my background.", ""), resume: false, intro: true });
   ok("Send: To Jordan, Bcc Rosa, same thread", r.s === 200 && sent().length === nIntro + 1 && sent().at(-1).headers.To === "jordan.lee@pjtpartners.com" && sent().at(-1).headers.Bcc === "rosa.delgado@pjtpartners.com" && sent().at(-1).threadId === i.threadId, [r, sent().at(-1)?.headers]);
   banker("Hi Alex,\n\nLooping in Jordan. Send Jordan a few times that work next week.\n\nRosa", { headers: { Cc: "Jordan Lee <jordan.lee@pjtpartners.com>" } });
   await knock();
@@ -462,7 +468,53 @@ try {
   r = await api("/api/replies/suggest", { contact: { id: "try", name: "Jordan Banker", firstName: "Jordan", bank: "", region: "NY" }, text: "Can you do Tuesday at 3pm ET?", at: new Date().toISOString(), profile: docs["s:settings"].profile, busy: [] }, { "x-jev-keys": JSON.stringify(["sk"]) });
   mode.confused = false;
   ok("Jev alone against an exact time they wrote: their time, but not sure", r.j.decision.about === "availability" && !r.j.decision.sure && r.j.reply.kind === "confirm", r.j?.decision);
-  ok("nothing private in the server's log", !/Happy to chat|sk-test|Could you send/.test(log) && !log.includes(TOKEN), log.slice(-1500));
+
+  /* one number for everyone: type your phone, answer the call, type the code */
+  const phone = (o) => api("/api/reply-alerts/phone", o);
+  const codeIn = (call) => call.Twiml.match(/(?:\d, ){5}\d/)[0].replace(/\D/g, "");
+  r = await api("/api/reply-alerts");
+  ok("your own Twilio keeps ringing you until your phone is confirmed", r.j.shared === true && r.j.phone.shared === false && r.j.phone.number === "+13105550123", r.j?.phone);
+  let nc = out.calls.length;
+  r = await phone({ do: "call", phone: "+44 20 7946 0958" });
+  ok("a number abroad is refused before any call", r.s === 400 && /US and Canad/.test(r.j.error) && out.calls.length === nc, r);
+  r = await phone({ do: "call", phone: "(206) 555-0147" });
+  ok("a call from Coverage's number reads a code", r.s === 200 && out.calls.length === nc + 1 && out.calls.at(-1).To === "+12065550147" && out.calls.at(-1).From === SHARED && !JSON.stringify(r.j).includes(codeIn(out.calls.at(-1))), [r, out.calls.at(-1)]);
+  const code = codeIn(out.calls.at(-1));
+  r = await phone({ do: "confirm", code: code === "000000" ? "000001" : "000000" });
+  ok("a wrong code confirms nothing", r.s === 400 && !(await api("/api/reply-alerts")).j.phone.shared, r);
+  r = await phone({ do: "confirm", code });
+  ok("the right one: that phone, that number", r.s === 200 && r.j.phone.shared && r.j.phone.myPhone === "+12065550147" && r.j.phone.number === SHARED && !r.j.phone.texts, r);
+  ok("a code works once", (await phone({ do: "confirm", code })).s === 400);
+  ok("your phone is stored encrypted", !CMD.GET("acct:acc1").includes("2065550147"));
+  await cfg({ sms: true });
+  await knock();
+  nc = out.calls.length;
+  banker("Hi Alex,\n\nCould you send over a few times next week?\n\nRosa");
+  await knock();
+  i = await newest();
+  ok("a banker writes: the shared number rings, and doesn't text", out.calls.length === nc + 1 && out.calls.at(-1).To === "+12065550147" && out.calls.at(-1).From === SHARED && !i.alerts.some((a) => a.channel === "sms"), [out.calls.at(-1), i.alerts]);
+  const fromShared = { AccountSid: SHARED_SID, To: "+12065550147", From: SHARED };
+  c = await twilio(out.calls.at(-1).Url, fromShared, SHARED_TOKEN);
+  ok("and says who wrote", /Rosa Delgado at PJT Partners/.test(c.x), c);
+  ok("your own Twilio's key can't open that call", (await twilio(out.calls.at(-1).Url, {})).s === 403 && (await twilio(out.calls.at(-1).Url, fromShared)).s === 403);
+  c = await twilio(`${base.replace("127.0.0.1", "localhost")}/api/server/twilio/voice`, fromShared, SHARED_TOKEN);
+  ok("ringing it back says nothing about who wrote", /only makes calls/.test(c.x) && !/Rosa/.test(c.x), c);
+  CMD.SET(`calls:acc1:${new Date().toISOString().slice(0, 10)}`, "25");
+  banker("Hi Alex,\n\nCould you send a few times?\n\nRosa");
+  await knock();
+  i = await newest();
+  ok("25 calls a day at most; the push still goes", i.alerts.some((a) => a.channel === "call" && !a.ok && /25 calls today/.test(a.note)) && i.alerts.some((a) => a.channel === "pushover" && a.ok), i.alerts);
+  CMD.DEL(`calls:acc1:${new Date().toISOString().slice(0, 10)}`);
+  for (let x = 0; x < 3; x++) r = await phone({ do: "call", phone: "(206) 555-0148" });
+  const many = await phone({ do: "call", phone: "(206) 555-0148" });
+  ok("only a few codes an hour", r.s === 200 && many.s === 429, [r, many]);
+  for (let x = 0; x < 5; x++) r = await phone({ do: "confirm", code: "123123" });
+  r = await phone({ do: "confirm", code: codeIn(out.calls.at(-1)) });
+  ok("and five tries at one code", r.s === 429, r);
+  r = await phone({ do: "remove" });
+  ok("Stop calling: the phone is gone, your own Twilio is back", r.s === 200 && !r.j.phone.shared && !JSON.parse(CMD.GET("acct:acc1")).phone, r);
+  CMD.DEL(`phc:acc1:${new Date().toISOString().slice(0, 13)}`);
+  ok("nothing private in the server's log", !/Happy to chat|sk-test|Could you send|2065550147/.test(log) && !log.includes(TOKEN) && !log.includes(SHARED_TOKEN), log.slice(-1500));
 
   if (shots) {
     const { chromium } = createRequire(import.meta.url)("playwright");
@@ -498,6 +550,18 @@ try {
           await p.getByText(/Your reply went out/).waitFor({ timeout: 10_000 });
           ok("Send on the phone page works", sent().length === n + 1);
           await p.screenshot({ path: path.join(shots, "ra-sent-390.png"), fullPage: true });
+          await p.goto(`${base}/reply-alerts`);
+          await p.getByRole("button", { name: "Change", exact: true }).click();
+          await p.getByLabel("Your phone").fill("206 555 0149");
+          await p.getByRole("button", { name: "Call me with a code" }).click();
+          const input = p.getByLabel(/Code from the call to \(206\) 555-0149/);
+          await input.waitFor({ timeout: 10_000 });
+          await p.screenshot({ path: path.join(shots, "ra-phone-390.png"), fullPage: true });
+          await input.fill(out.calls.filter((x) => x.Twiml).at(-1).Twiml.match(/(?:\d, ){5}\d/)[0].replace(/\D/g, ""));
+          await p.getByRole("button", { name: "Confirm" }).click();
+          await p.getByText("(213) 555-0100 rings (206) 555-0149").waitFor({ timeout: 10_000 });
+          ok("adding your phone on the page works", (await p.evaluate(() => document.documentElement.scrollWidth)) <= w);
+          await p.screenshot({ path: path.join(shots, "ra-phone-done-390.png"), fullPage: true });
         }
       }),
     );

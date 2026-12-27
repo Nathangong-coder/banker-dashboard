@@ -115,7 +115,12 @@ export default function PrivacyPage() {
           If you connect Pushover for reply alerts: your user key and application token (encrypted).
         </li>
         <li>
-          If you connect a Twilio number: your Twilio Account SID and Auth Token (encrypted), the Twilio number, and your own phone number (only texts
+          If you add your phone for calls from Coverage&apos;s number: the phone number (encrypted) and when you confirmed it, plus a one-way hash of it so one
+          phone belongs to one account. The 6-digit code we read to you is kept for 10 minutes, and we count your calls per day. &ldquo;Stop calling this
+          phone&rdquo; on the Reply alerts page deletes the number.
+        </li>
+        <li>
+          If you connect your own Twilio number: your Twilio Account SID and Auth Token (encrypted), the Twilio number, and your own phone number (only texts
           from it are accepted, and only it is called). We set that number&apos;s incoming-message address to Coverage.
         </li>
       </ul>
@@ -255,7 +260,7 @@ export default function PrivacyPage() {
         </li>
         <li>Telegram, ntfy, CallMeBot (WhatsApp), Twilio: the reminder text, to send it to you. Twilio also delivers the texts and photos you send to your own Twilio number.</li>
         <li>
-          With reply alerts on: Twilio places the call and speaks the banker&apos;s name and bank and, after you press a key, their email and your reply; Pushover gets the name, bank and
+          With reply alerts on: Twilio, through Coverage&apos;s account or your own, gets your phone number, places the call and speaks the banker&apos;s name and bank and, after you press a key, their email and your reply; Pushover gets the name, bank and
           what it&apos;s about; Jev (TypeSafe) and your AI provider get the email, your email before it, and your name, school, major and pitch.
         </li>
       </ul>

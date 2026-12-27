@@ -11,7 +11,7 @@ import { PUSHOVER_KEY, cancelPushover, sendPushover, type PushoverKeys } from ".
 import { brainsFrom, decideReply, settingsFrom, writeReply } from "./replyDecide";
 import { applicationFrom, busyFor, isAppDoc } from "./smartReply";
 import { sendOn, textSecrets } from "./texts";
-import { ring, textPhone } from "./twilio";
+import { lineOf, ring, sharedNumber, sharedTexts, textPhone } from "./twilio";
 import { readDocs } from "./userData";
 import { channelsOf, redact } from "../nightChannels";
 import { bankDomains, bankForDomain, domainOf, nameFromAddress, personalDomain } from "../offSheet";
@@ -100,11 +100,13 @@ export async function alertStatus(a: Account | null, uid: string) {
   const settings = settingsFrom((await readDocs(uid, (k) => k === "s:settings"))["s:settings"], a?.tz ?? "America/Los_Angeles");
   const brains = brainsFrom(settings);
   const until = a && pushOn() ? await watchedUntil(a.id) : null;
+  const line = lineOf(a);
   return {
     config: conf?.cfg ?? DEFAULT_ALERTS,
     google: a?.google ? { email: a.google.email, read: !!a.google.read, calendar: !!(a.google.calendar || a.google.scopes?.some((s) => /calendar/.test(s))) } : null,
     instant: { ready: pushOn(), watching: !!until && until > Date.now() },
-    twilio: a?.twilio ? { number: a.twilio.number, myPhone: a.twilio.myPhone } : null,
+    phone: line ? { number: line.number, myPhone: line.myPhone, shared: line.shared, texts: !line.shared || sharedTexts() } : null,
+    shared: !!sharedNumber(),
     pushover: !!conf?.pushover,
     texts: a ? channelsOf(a) : [],
     jev: brains.jev.length > 0,
@@ -359,8 +361,9 @@ async function alertYou(a: Account, conf: Conf, item: ReplyItem, app: string) {
   const jobs: [AlertChannel, () => Promise<unknown>][] = [];
   // "Thanks!" or a note to 40 students is worth a push, not a phone call.
   const loud = !quiet && item.noReply !== "thanks" && item.noReply !== "group";
-  if (cfg.call && a.twilio && loud) jobs.push(["call", () => ringYou(a, item, app).then(() => void (item.callTries = 1))]);
-  if (cfg.sms && a.twilio && loud) jobs.push(["sms", () => textPhone(a, `${title}. ${body}`)]);
+  const line = lineOf(a);
+  if (cfg.call && line && loud) jobs.push(["call", () => ringYou(a, item, app).then(() => void (item.callTries = 1))]);
+  if (cfg.sms && line && (!line.shared || sharedTexts()) && loud) jobs.push(["sms", () => textPhone(a, `${title}. ${body}`)]);
   if (push) jobs.push(["pushover", () => sendPushover(push, { title, body, url, emergency: loud }).then((r) => void (item.pushReceipt = r))]);
   if (cfg.texts) for (const ch of channelsOf(a)) jobs.push([ch, () => sendOn(a, ch, title, ch === "ntfy" ? body : `*${title}*\n${body}`, { urgent: loud, click: url })]);
   item.alerts = await Promise.all(

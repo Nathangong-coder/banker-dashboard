@@ -6,10 +6,11 @@
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { replySettings, strongestModel } from "../src/lib/keys";
 import { alertText, callScript, canOneTap, decideAbout, inQuiet, middleOf, needsTieBreak, rulesAbout, skipReason, spoken, stepTimes, testNonce, testSubject, TEST_EMAILS, type About, type ReplyItem } from "../src/lib/replyAlert";
-import { INTRO_EXAMPLES, REPLY_EXAMPLES, REPLY_RULES } from "../src/lib/replyExamples";
-import { finishSuggestion, suggestPrompt, unsupported, type SuggestInput } from "../src/lib/replySuggest";
+import { INTRO_EXAMPLES, REPLY_EXAMPLES, REPLY_RULES, REPLY_VOICE } from "../src/lib/replyExamples";
+import { INTRO_SYSTEM, SUGGEST_SYSTEM, finishSuggestion, suggestPrompt, unsupported, type SuggestInput } from "../src/lib/replySuggest";
 import { buildMime } from "../src/lib/gmail";
 import { applicationFact } from "../src/lib/replyFacts";
+import { callable, codeScript, phoneLabel } from "../src/lib/phoneNumber";
 import { introDraft, introducedIn, othersOn, recipientsOf, thanksForIntro } from "../src/lib/replyIntro";
 import { composeReply, readReply, replyProblems } from "../src/lib/smartReply";
 import type { JobApplication } from "../src/lib/apply";
@@ -70,10 +71,31 @@ check("step times", stepTimes([{ step: "sent", at: "2027-01-04T17:00:00Z" }, { s
 
 /* the examples you vet */
 for (const e of [...REPLY_EXAMPLES, ...INTRO_EXAMPLES]) {
-  check(`example reads as "not about availability": ${e.situation}`, about(e.theirs) === "other", e.theirs);
-  check(`example keeps the rules: ${e.situation}`, !/—|\d\s?(?:AM|PM)\b|insights|finds you well/i.test(e.reply) && (e.reply.match(/!/g) ?? []).length <= 3 && !/^(?:Hi|Best)/m.test(e.reply), e.reply);
+  check(`example reads as "not about availability": ${e.id}`, about(e.theirs) === "other", e.theirs);
+  check(`example keeps the rules: ${e.id}`, !/[—–]|\d\s?(?:AM|PM)\b|insights|finds you well|valuable/i.test(e.reply) && (e.reply.match(/!/g) ?? []).length <= 2 && !/^(?:Hi|Best)/m.test(e.reply), e.reply);
+  const facts = [e.theirs, e.you ?? "", "Theo", INTRO_EXAMPLES.includes(e) ? "this week, next week" : "", "Hope Thank Haha Completely Congratulations Of"].join("\n");
+  check(`example invents nothing: ${e.id}`, !unsupported(e.reply, facts).length, unsupported(e.reply, facts));
 }
-check("rules and examples exist", REPLY_RULES.length > 5 && REPLY_EXAMPLES.length > 4);
+check("rules, voice and examples exist", REPLY_RULES.length > 5 && REPLY_VOICE.length > 5 && REPLY_EXAMPLES.length > 10);
+check("the model gets the thinking, not a list of cases", REPLY_EXAMPLES.every((e) => SUGGEST_SYSTEM.includes(e.thinking) && !SUGGEST_SYSTEM.includes(`\n${e.id}\n`)) && INTRO_EXAMPLES.every((e) => INTRO_SYSTEM.includes(e.thinking)));
+
+/* the shared number: which phones it may ring */
+for (const [typed, want] of [
+  ["(425) 555-0123", "+14255550123"],
+  ["1 425 555 0123", "+14255550123"],
+  ["+1 604-555-0199", "+16045550199"],
+  ["555-0123", ""],
+  ["+44 20 7946 0958", ""],
+  ["876 555 0123", ""],
+  ["+1 (809) 555-0123", ""],
+  ["900-555-0123", ""],
+  ["800 555 0123", ""],
+  ["125-555-0123", ""],
+  ["911 555 0123", ""],
+])
+  check(`may Coverage call ${typed}? ${want ? "yes" : "no"}`, ("phone" in callable(typed) ? (callable(typed) as { phone: string }).phone : "") === want, callable(typed));
+check("a code is read digit by digit, twice", codeScript("042917").filter((l) => l === "0, 4, 2, 9, 1, 7.").length === 2);
+check("a phone as people write it", phoneLabel("+14255550123") === "(425) 555-0123" && phoneLabel("+442079460958") === "+442079460958");
 
 /* what the model writes */
 const profile = { ...DEFAULT_SETTINGS.profile, name: "Alex Kim", school: "State University", major: "Economics" } as Settings["profile"];
@@ -109,7 +131,7 @@ const T = { id: "t", name: "Theo Lindgren", firstName: "Theo", bank: "Lazard", r
 const now = new Date("2027-01-04T17:00:00Z");
 const intro = (text: string, written?: string) => introDraft({ c: T, people: [jordan], fromEmail: theo, read: readReply({ text, said: now, c: T, myTz: "America/Los_Angeles" }), settings: { ...DEFAULT_SETTINGS, profile }, busy: [], now, written });
 const plainIntro = intro("Jordan is copied here and is the right person to ask about our group.");
-check("thanks Theo and says bcc, then speaks to Jordan", plainIntro.body.startsWith("Thank you so much for connecting us, Theo! I'm moving you to bcc to save your inbox.\n\nHi Jordan,\n\nIt's great to meet you! I'm an Economics student at State University") && plainIntro.body.endsWith("Best,\nAlex") && plainIntro.resume && !replyProblems(plainIntro.body, true).length, plainIntro.body);
+check("thanks Theo and says bcc, then speaks to Jordan", plainIntro.body.startsWith("Thank you, Theo, for connecting me with Jordan; I truly appreciate all your help! I'm moving you to bcc to spare your inbox.\n\nHi Jordan,\n\nHope your week is going well! My name is Alex Kim, and I'm an Economics student at State University") && plainIntro.body.endsWith("Best,\nAlex") && plainIntro.resume && !replyProblems(plainIntro.body, true).length, plainIntro.body);
 check("no times unless they asked for some", !/\d\s?(?:AM|PM)/.test(plainIntro.body));
 const timedIntro = intro("Copying Jordan. Send Jordan a few times that work next week!", "I made this up.");
 check("asked for times: real ones, never the model's text", / ET\b/.test(timedIntro.body) && !/made this up/.test(timedIntro.body) && timedIntro.notes.some((n) => /Check that Jordan is there/.test(n)), timedIntro);

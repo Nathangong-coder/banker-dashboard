@@ -36,7 +36,7 @@ export function demoReplies(contacts: Contact[], settings: Settings): ReplyItem[
     });
   }
   const m = contacts.find((c) => c.name === "Theo Lindgren") ?? contacts[1];
-  const e = REPLY_EXAMPLES.find((x) => /specific advice/.test(x.situation))!;
+  const e = REPLY_EXAMPLES.find((x) => x.id === "No time, sharp advice")!;
   if (m)
     out.push({
       ...base,

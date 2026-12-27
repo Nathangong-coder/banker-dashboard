@@ -9,6 +9,7 @@ import { busyTimes, calendarConnected } from "@/lib/gcal";
 import { googleClientId, modelOptions, replySettings, strongestModel, usableKeys } from "@/lib/keys";
 import { AUTO_CHOICES, DEFAULT_ALERTS, TEST_BANKER, TEST_EMAILS, stepTimes, type AlertConfig, type Decision, type ReplyItem, type TestKind } from "@/lib/replyAlert";
 import { introWhy } from "@/lib/replyIntro";
+import { phoneLabel } from "@/lib/phoneNumber";
 import { alertsApi, type AlertStatus } from "@/lib/replyAlertsClient";
 import { askSignIn, useSession } from "@/lib/session";
 import { serverCall } from "@/lib/serverSync";
@@ -18,7 +19,7 @@ import { cn } from "@/lib/util";
 import { since } from "./ReplyWaiting";
 import { Button, Card, CardHeader, Field, Input, PageHeader, Segmented, Select, Switch, Textarea, toast } from "./ui";
 
-const DEMO_STATUS: AlertStatus = { config: DEFAULT_ALERTS, google: null, instant: { ready: false, watching: false }, twilio: null, pushover: false, texts: [], jev: false, ai: null };
+const DEMO_STATUS: AlertStatus = { config: DEFAULT_ALERTS, google: null, instant: { ready: false, watching: false }, phone: null, shared: true, pushover: false, texts: [], jev: false, ai: null };
 const STATE: Record<ReplyItem["state"], string> = { waiting: "Waiting on you", sent: "Sent", drafted: "In Gmail drafts", answered: "Answered in Gmail", dismissed: "Dismissed" };
 const CHANNEL: Record<string, string> = { call: "phone call", sms: "text message", pushover: "Pushover", telegram: "Telegram", ntfy: "ntfy", whatsapp: "WhatsApp" };
 const hour = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
@@ -136,7 +137,7 @@ export function ReplyAlerts() {
           <TryIt />
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-          <HowYoureTold st={st} saving={saving} save={save} reload={load} />
+          <HowYoureTold st={st} saving={saving} save={save} reload={load} onStatus={setSt} />
           <Setup st={st} />
           <Sending cfg={cfg} saving={saving} save={save} />
         </div>
@@ -169,11 +170,98 @@ function ItemRow({ i }: { i: ReplyItem }) {
 
 /* ---------------- how you're told ---------------- */
 
+/** Coverage's shared number: type your phone, answer the call, type the code it reads. */
+function YourPhone({ st, onStatus, done, own, turnOn }: { st: AlertStatus; onStatus: (s: AlertStatus) => void; done: () => void; own: () => void; turnOn: () => Promise<boolean> }) {
+  const mine = useStore((s) => s.settings.profile.phone);
+  const [phone, setPhone] = useState(st.phone?.shared ? phoneLabel(st.phone.myPhone) : mine);
+  const [calling, setCalling] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    if (askSignIn("add your phone")) return;
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast.err((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const call = () =>
+    run(async () => {
+      setCalling((await alertsApi<{ calling: string }>("/phone", { do: "call", phone })).calling);
+      setCode("");
+    });
+  const confirm = () =>
+    run(async () => {
+      onStatus(await alertsApi<AlertStatus>("/phone", { do: "confirm", code: code.trim() }));
+      if (!st.config.call) await turnOn();
+      done();
+      toast.ok("That's your phone. Now save Coverage's number as a contact, so it gets past silent mode.");
+    });
+  const remove = () =>
+    run(async () => {
+      onStatus(await alertsApi<AlertStatus>("/phone", { do: "remove" }));
+      done();
+      toast.ok("Removed. Coverage won't call you.");
+    });
+  return (
+    <div className="mt-2 grid gap-2">
+      {calling ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void confirm();
+          }}
+        >
+          <Field label={`Code from the call to ${phoneLabel(calling)}`}>
+            <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="6 digits" autoFocus />
+          </Field>
+          <Button size="sm" variant="brass" type="submit" loading={busy} disabled={code.length !== 6}>
+            Confirm
+          </Button>
+          <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => setCalling("")}>
+            Didn&apos;t get it
+          </Button>
+        </form>
+      ) : (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void call();
+          }}
+        >
+          <Field label="Your phone">
+            <Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" placeholder="(425) 555-0123" />
+          </Field>
+          <Button size="sm" variant="brass" type="submit" loading={busy} disabled={!phone.trim()}>
+            Call me with a code
+          </Button>
+          {st.phone?.shared && (
+            <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => void remove()}>
+              Stop calling this phone
+            </Button>
+          )}
+        </form>
+      )}
+      <p className="text-[12px] text-muted">
+        Free. By adding it you agree to automated calls from Coverage when a banker writes. Turn them off here any time. US and Canada.{" "}
+        <button type="button" onClick={own} className="font-medium text-brass-ink underline">
+          Use my own Twilio number
+        </button>
+      </p>
+    </div>
+  );
+}
+
 type Save = (patch: Partial<AlertConfig>, pushover?: { user: string; token: string } | null) => Promise<boolean>;
 
-function HowYoureTold({ st, saving, save, reload }: { st: AlertStatus; saving: boolean; save: Save; reload: () => Promise<unknown> }) {
+function HowYoureTold({ st, saving, save, reload, onStatus }: { st: AlertStatus; saving: boolean; save: Save; reload: () => Promise<unknown>; onStatus: (s: AlertStatus) => void }) {
   const cfg = st.config;
-  const [open, setOpen] = useState<"twilio" | "pushover" | null>(null);
+  const [open, setOpen] = useState<"phone" | "twilio" | "pushover" | null>(null);
   const keys = useStore((s) => s.settings.keys);
   const [tw, setTw] = useState({ sid: keys.twilioSid ?? "", token: keys.twilioToken ?? "", number: keys.twilioFrom ?? "", myPhone: keys.twilioTo ?? "" });
   const [po, setPo] = useState({ user: "", token: "" });
@@ -183,6 +271,8 @@ function HowYoureTold({ st, saving, save, reload }: { st: AlertStatus; saving: b
     setBusy(true);
     try {
       await serverCall("/api/server/twilio/setup", tw);
+      // Picked your own number: Coverage's stops ringing you.
+      if (st.phone?.shared) await alertsApi("/phone", { do: "remove" });
       await reload();
       setOpen(null);
       toast.ok("Connected. Now save that number as a contact and turn on Emergency Bypass for it.");
@@ -201,45 +291,49 @@ function HowYoureTold({ st, saving, save, reload }: { st: AlertStatus; saving: b
     }
     setBusy(false);
   };
+  const ownNumber = (
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <Field label="Account SID">
+        <Input value={tw.sid} onChange={(e) => setTw({ ...tw, sid: e.target.value })} placeholder="AC…" autoComplete="off" />
+      </Field>
+      <Field label="Auth Token">
+        <Input type="password" value={tw.token} onChange={(e) => setTw({ ...tw, token: e.target.value })} autoComplete="off" />
+      </Field>
+      <Field label="Twilio number">
+        <Input value={tw.number} onChange={(e) => setTw({ ...tw, number: e.target.value })} placeholder="+13105550123" />
+      </Field>
+      <Field label="Your phone">
+        <Input value={tw.myPhone} onChange={(e) => setTw({ ...tw, myPhone: e.target.value })} placeholder="+14255550123" />
+      </Field>
+      <div className="sm:col-span-2">
+        <Button size="sm" variant="brass" loading={busy} onClick={() => void saveTwilio()}>
+          Connect number
+        </Button>
+      </div>
+    </div>
+  );
   return (
     <Card>
       <CardHeader title="How you're told" />
       <div className="divide-y divide-line">
         <Way
           title="Phone call"
-          line={st.twilio ? `${st.twilio.number} rings ${st.twilio.myPhone}. It rings again if you miss it.` : "Rings your phone from your own Twilio number. The surest way past silent mode."}
+          line={st.phone ? `${phoneLabel(st.phone.number)} rings ${phoneLabel(st.phone.myPhone)}. It rings again if you miss it.` : "Rings your phone when a banker writes. The surest way past silent mode."}
           on={cfg.call}
-          ready={!!st.twilio}
+          ready={!!st.phone}
           saving={saving}
           onChange={(call) => void save({ call })}
-          setUp={() => setOpen(open === "twilio" ? null : "twilio")}
-          setUpLabel={st.twilio ? "Change number" : "Set up"}
+          setUp={() => setOpen(open === "phone" ? null : "phone")}
+          setUpLabel={st.phone ? "Change" : "Add your phone"}
         >
-          <Help label="Get past silent mode">
-            <li>Save the Twilio number as a contact called Coverage.</li>
-            <li>iPhone: open that contact → Edit → Ringtone → turn on Emergency Bypass.</li>
-            <li>Android: star the contact, then let starred contacts through Do Not Disturb.</li>
-          </Help>
-          {open === "twilio" && (
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <Field label="Account SID">
-                <Input value={tw.sid} onChange={(e) => setTw({ ...tw, sid: e.target.value })} placeholder="AC…" autoComplete="off" />
-              </Field>
-              <Field label="Auth Token">
-                <Input type="password" value={tw.token} onChange={(e) => setTw({ ...tw, token: e.target.value })} autoComplete="off" />
-              </Field>
-              <Field label="Twilio number">
-                <Input value={tw.number} onChange={(e) => setTw({ ...tw, number: e.target.value })} placeholder="+13105550123" />
-              </Field>
-              <Field label="Your phone">
-                <Input value={tw.myPhone} onChange={(e) => setTw({ ...tw, myPhone: e.target.value })} placeholder="+14255550123" />
-              </Field>
-              <div className="sm:col-span-2">
-                <Button size="sm" variant="brass" loading={busy} onClick={() => void saveTwilio()}>
-                  Connect number
-                </Button>
-              </div>
-            </div>
+          {open === "phone" && (st.shared ? <YourPhone st={st} onStatus={onStatus} done={() => setOpen(null)} own={() => setOpen("twilio")} turnOn={() => save({ call: true })} /> : ownNumber)}
+          {open === "twilio" && ownNumber}
+          {st.phone && (
+            <Help label="Get past silent mode">
+              <li>Save {phoneLabel(st.phone.number)} as a contact called Coverage.</li>
+              <li>iPhone: open that contact → Edit → Ringtone → turn on Emergency Bypass.</li>
+              <li>Android: star the contact, then let starred contacts through Do Not Disturb.</li>
+            </Help>
           )}
         </Way>
         <Way
@@ -278,14 +372,16 @@ function HowYoureTold({ st, saving, save, reload }: { st: AlertStatus; saving: b
             </div>
           )}
         </Way>
-        <Way
-          title="Text message"
-          line="From the same Twilio number. US carriers block these until you register the number, so keep the call on."
-          on={cfg.sms}
-          ready={!!st.twilio}
-          saving={saving}
-          onChange={(sms) => void save({ sms })}
-        />
+        {st.phone?.texts && (
+          <Way
+            title="Text message"
+            line={st.phone.shared ? "From the same number." : "From your Twilio number. US carriers block these until you register it, so keep the call on."}
+            on={cfg.sms}
+            ready
+            saving={saving}
+            onChange={(sms) => void save({ sms })}
+          />
+        )}
         <Way
           title="Your other channels"
           line={st.texts.length ? `${st.texts.map((c) => CHANNEL[c]).join(", ")}. A backup: these stay quiet in silent mode.` : "Telegram, ntfy or WhatsApp, set up on the Reminders page. They stay quiet in silent mode."}

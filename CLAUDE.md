@@ -2857,8 +2857,7 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   Fixed opening, then the model's note; asked for times = the template with real ones. Never one press / timer. The routes take a yes / no and use the people stored with the email,
   never an address from the page. Old app builds don't send `canBcc`, so they only get a reply to the sender.
 - **"Have you applied?"** = `replyFacts.ts#applicationFact` (Applications list, Process board, `coverage.opened`) for that bank's SA in your summer; nothing on file or a no = `[Your answer: …]`.
-- **Replies end "Best,"** (`emailFormat.ts#REPLY_SIGN_OFF`, from the owner's own replies); first emails and follow-ups keep theirs. "They forwarded your resume" in
-  `replyExamples.ts` is the owner's own sent reply, without the names. Advice replies pick up THAT email's advice; vague advice gets a general answer.
+- **Replies end "Best,"** (`emailFormat.ts#REPLY_SIGN_OFF`, from the owner's own replies); first emails and follow-ups keep theirs. Advice replies pick up THAT email's advice; vague advice gets a general answer.
 - **Channels:** Twilio call (`server/twilio.ts`, `/api/server/twilio/voice`, signature + own phone checked; second ring on no answer, which also gets past Focus), Pushover emergency
   (`server/pushover.ts`), Twilio SMS (off: US carriers block unregistered numbers), and the 9 PM text's channels (`server/texts.ts#sendOn`, moved out of the tick). Push / text never quote the email.
 - **Your keys on the server:** `brainsFrom(settings)` reads the synced vault for alerts and the phone's Smart reply only; never logged or returned. That usage isn't in Analytics.
@@ -2866,3 +2865,11 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **Your test:** Reply alerts → Run the test = a made-up email from your Gmail to you (`Coverage test <nonce>`, 30 min), then the real path; only ever writes to your own address.
 - `check:connect` and the live check share `scripts/memory-store.mjs`. Locally `appUrl` is `http://localhost:<port>` even when opened on 127.0.0.1 (Twilio signatures cover the full address).
 - **Tested 2026-12-27:** the live check (about 50 steps, 1400 / 390 px, no page errors). **Not run:** real Gmail push, a real call / push on a phone, real Jev / model answers, a deployed server.
+- **One number for everyone (owner, 2026-12-27: "one shared number through all users"):** `COVERAGE_TWILIO_SID` / `_TOKEN` / `_NUMBER` in the environment (docs/reply-alerts.md § 2). A
+  user types their phone and the 6-digit code a call reads out (`api/reply-alerts/phone`, `account.phone` sealed, index `phone:<hash>`, one account per phone). `server/twilio.ts#lineOf` = which
+  number rings someone: the shared one once confirmed, else their own Twilio; use it, never `a.twilio`, for calls. The site pays: 25 calls a day per person, a monthly cap, codes
+  limited, US / Canada numbers only (`lib/phoneNumber.ts`; +1 Caribbean numbers are refused). Ringing the number back never says who wrote (caller ID can be faked). No texts until it's
+  registered (`COVERAGE_TWILIO_TEXTS=1`). Photos by text still need your own Twilio number.
+- **Suggested replies learn a voice, not cases (owner, same day: "don't make it so hard-coded but analyze the vibe, warmth, and words used"):** `replyExamples.ts` = how to think about the email, the voice (written from
+  how the owner really answers bankers), what must be true, and made-up emails with `thinking` + `reply`. The model never sees the examples' names. This replaces the word-for-word "forwarded your resume"
+  example. An introduction opens with the owner's own line ("Thank you, Theo, for connecting me with Jordan; … I'm moving you to bcc to spare your inbox.").

@@ -104,7 +104,7 @@ export const isCalendarMail = (subject: string) => CALENDAR.test(subject);
 
 export interface AlertConfig {
   on: boolean;
-  /** Phone call from your own Twilio number. */
+  /** Phone call, from Coverage's shared number or your own Twilio one. */
   call: boolean;
   /** Text messages from it too (US carriers block them until the number is registered). */
   sms: boolean;

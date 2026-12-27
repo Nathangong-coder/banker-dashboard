@@ -86,26 +86,27 @@ export function introDraft(o: IntroInput): { body: string; resume: boolean; note
   const same = !!o.c.bank && o.people.every((x) => !o.fromEmail || site(x.email) === site(o.fromEmail));
   const study = [p.major, "student"].filter(Boolean).join(" ");
   const who = `${/^[aeiou]/i.test(study) ? "an" : "a"} ${study}${p.school ? ` at ${p.school}` : ""}`;
-  const hello = `It's great to meet you! I'm ${who} interested in ${fieldForPerson(o.c.bank, o.settings.recruiting?.sectors ?? ["ib"])}, and I'd love to hear about your experience${same ? ` at ${o.c.bank}` : ""}.`;
+  const hello = `Hope your week is going well! ${p.name.trim() ? `My name is ${p.name.trim()}, and I'm` : "I'm"} ${who} interested in ${fieldForPerson(o.c.bank, o.settings.recruiting?.sectors ?? ["ib"])}. I'd love to hear about your experience${same ? ` at ${o.c.bank}` : ""} and what drew you to it.`;
   let at: string | undefined;
   let mid = o.written?.trim() ?? "";
   if (introHasTimes(r)) {
     at = r.times.find((t) => freeAt(new Date(t.at), o.settings, o.busy, now))?.at;
-    if (at) mid = `${hello}\n\n${dateTimeLabel(new Date(at), r.tz)} works great for me, and I'll send over a calendar invite shortly. I've attached my resume for your reference.`;
+    if (at) mid = `${hello}\n\n${dateTimeLabel(new Date(at), r.tz)} works great for me, and I'll send over a calendar invite shortly. I've also attached my resume for more on my background.`;
     else {
       const t = freeLines({ c: o.c, text: "", read: r, settings: o.settings, templates: [], busy: o.busy, now });
       if (t.note) notes.push(t.note);
       const lines = t.lines.length ? t.lines.map((l) => `- ${l}`).join("\n") : "[Your free times]";
-      mid = `${hello}\n\nIf you happen to be available, I would love the chance to connect for a quick call. Here's when I'm free:\n\n${lines}\n\nIf none of those work, I'm happy to work around your schedule. I've attached my resume for your reference.`;
+      mid = `${hello}\n\nI understand your schedule is likely quite busy, but if you're open to a brief call, here's when I'm free:\n\n${lines}\n\nIf none of those work, I'm happy to work around your schedule. I've also attached my resume for more on my background.`;
     }
     if (!o.busy) notes.push("Your calendar wasn't checked, only your hours in Settings.");
     notes.push(`Times are in ${tzLabel(r.tz, now)}, from ${from}'s office. Check that ${names} ${o.people.length > 1 ? "are" : "is"} there too.`);
   }
-  if (!mid) mid = `${hello}\n\nIf you happen to be available, I would love the chance to connect for a quick call sometime. I can send my availability, and I've attached my resume for your reference.`;
-  return { body: `${introOpening(from)}\n\nHi ${names},\n\n${mid}\n\n${REPLY_SIGN_OFF}\n${me(p)}`, resume: true, notes, at, tz: r.tz };
+  if (!mid) mid = `${hello}\n\nI understand your schedule is likely quite busy, but I was wondering if you have some availability this week or next week for a brief call. I've also attached my resume for more on my background.\n\nThank you for your time, and I look forward to hearing from you!`;
+  return { body: `${introOpening(from, names)}\n\nHi ${names},\n\n${mid}\n\n${REPLY_SIGN_OFF}\n${me(p)}`, resume: true, notes, at, tz: r.tz };
 }
 const me = (p: Settings["profile"]) => p.name.trim().split(/\s+/)[0] ?? "";
-export const introOpening = (from: string) => `Thank you so much for connecting us, ${from}! I'm moving you to bcc to save your inbox.`;
+/** The owner's own line, the same in every introduction they've answered. */
+export const introOpening = (from: string, names: string) => `Thank you, ${from}, for connecting me with ${names}; I truly appreciate all your help! I'm moving you to bcc to spare your inbox.`;
 
 /** "They introduced you to Jordan". */
 export const introWhy = (people: Person[]) => `They introduced you to ${firstNames(people)}`;
