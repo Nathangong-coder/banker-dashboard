@@ -182,13 +182,14 @@ export default function PrivacyPage() {
         If you use <b>Smart reply</b>, your browser reads the newest email from the person you picked and writes a draft answer for you to check.
         If you check your calendar for it, it reads your free/busy times the same way. The email&apos;s text stays with that contact in your account. If an AI
         model or a Jev key is set up, they get that email&apos;s text to tell whether it&apos;s about when you&apos;re free, and the AI model gets it with your
-        name, school, major and pitch to suggest an answer. In the phone app our server asks them with the keys saved in your account. Nothing is written until you
+        name, school, major and pitch, and whether you&apos;ve applied at that bank, to suggest an answer. In the phone app our server asks them with the keys saved in your account. Nothing is written until you
         ask, and it only ever makes a Gmail draft: it never sends or schedules one.
       </p>
       <p>
         If you turn on <b>Reply alerts</b> (off by default), our server looks at who each new email in your Gmail is from, and reads the ones from people in your tracker or at
         a bank, with the thread they&apos;re in, even while {SITE.name} is closed. The text goes to Jev and your own AI model, with the keys saved in your account, to
-        decide what it&apos;s about and to write a reply; your Google Calendar free/busy times are read for the times it offers. The email, the reply and what
+        decide what it&apos;s about and to write a reply, along with whether you&apos;ve applied at their bank when it&apos;s in your Applications. If they introduce you to
+        someone copied on the email, the reply is addressed to that person; your Google Calendar free/busy times are read for the times it offers. The email, the reply and what
         happened to it are kept encrypted for 14 days. You&apos;re told by the ways you set up: a push or text names the person and what it&apos;s about, never what they
         wrote; a phone call reads the email and your reply aloud only after you press a key. A reply is sent through your Gmail when you press Send, when you press the key on that
         call, or by itself after the minutes you chose (off unless you choose it, and only for replies about your availability).

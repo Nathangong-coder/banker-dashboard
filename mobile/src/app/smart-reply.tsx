@@ -35,7 +35,7 @@ export default function SmartReply() {
   const [search, setSearch] = useState("");
   const [pasted, setPasted] = useState("");
   const [reply, setReply] = useState<ReplyDraft | null>(null);
-  const [email, setEmail] = useState({ to: "", subject: "", body: "", resume: false });
+  const [email, setEmail] = useState({ to: "", bcc: "", subject: "", body: "", resume: false });
   const [remind, setRemind] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +78,7 @@ export default function SmartReply() {
       }
       setNotice("");
       setRemind(true);
-      setEmail((e) => ({ to: step === "draft" && e.to ? e.to : (who.email ?? ""), subject: r.draft.subject, body: r.draft.body, resume: r.draft.resume }));
+      setEmail((e) => ({ to: r.draft.to ?? (step === "draft" && e.to && !e.bcc ? e.to : (who.email ?? "")), bcc: r.draft.bcc ?? "", subject: r.draft.subject, body: r.draft.body, resume: r.draft.resume }));
       setStep("draft");
     } catch (e) {
       if (run.current === mine) setError((e as Error).message);
@@ -90,7 +90,7 @@ export default function SmartReply() {
   const put = async () => {
     if (!who || !reply) return;
     if (problems.length) return setError(problems[0]);
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.to.trim())) return setError(`Add ${first || "their"}'s email address first.`);
+    if (!email.to.split(",").every((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x.trim()))) return setError(`Add ${first || "their"}'s email address first.`);
     if (!email.subject.trim()) return setError("Add a subject first.");
     setBusy(true);
     setError(null);
@@ -103,6 +103,7 @@ export default function SmartReply() {
           : await api<{ id: string; url: string; resume: boolean }>("/api/mobile/draft", {
               body: {
                 to: email.to.trim(),
+                ...(email.bcc.trim() ? { bcc: email.bcc.trim() } : {}),
                 subject: email.subject,
                 body: email.body,
                 resume: email.resume,
@@ -160,7 +161,7 @@ export default function SmartReply() {
             <Ionicons name="checkmark" size={34} color={c.accent} />
           </View>
           <Text style={{ fontSize: 15, color: c.muted, textAlign: "center" }}>
-            {`To ${who.name}, in your thread with them. ${done.resume ? "Your resume is attached. " : ""}Give it a last read in Gmail and press Send.${reply?.reminder && remind ? ` You'll be reminded on ${dayOf(reply.reminder.due)}.` : ""}`}
+            {`To ${email.bcc ? `${email.to}, with ${first} in bcc` : who.name}, in your thread with them. ${done.resume ? "Your resume is attached. " : ""}Give it a last read in Gmail and press Send.${reply?.reminder && remind ? ` You'll be reminded on ${dayOf(reply.reminder.due)}.` : ""}`}
           </Text>
         </View>
         {mode === "demo" ? <Note>Sample data: nothing was put in Gmail.</Note> : null}
@@ -177,7 +178,7 @@ export default function SmartReply() {
   return (
     <Screen>
       <View style={{ gap: 12 }}>
-        <Heading title={step === "who" || !who ? "Who are you answering?" : step === "read" ? `What ${first} said` : `Reply to ${first}`} sub={step !== "who" && who ? [who.name, who.bank, who.position].filter(Boolean).join(" · ") : undefined} onBack={back} />
+        <Heading title={step === "who" || !who ? "Who are you answering?" : step === "read" ? `What ${first} said` : email.bcc ? "Your introduction" : `Reply to ${first}`} sub={step !== "who" && who ? [who.name, who.bank, who.position].filter(Boolean).join(" · ") : undefined} onBack={back} />
         <Steps count={3} at={step === "who" ? 0 : step === "read" ? 1 : 2} />
       </View>
 
@@ -229,7 +230,7 @@ export default function SmartReply() {
               <Text style={{ fontSize: 14.5, fontWeight: "600", color: c.ink }}>{`${reply.draft.why}.`}</Text>
               {reply.draft.quote ? <Text style={{ fontSize: 13, fontStyle: "italic", color: c.muted }}>{`“${reply.draft.quote.slice(0, 180)}”`}</Text> : null}
             </View>
-            {reply.kinds.length > 1 ? <Chips label={reply.draft.suggestedBy ? "Written by AI: read it first. Or pick a kind" : "Kind of reply"} value={reply.draft.suggestedBy ? "" : reply.draft.kind} options={reply.kinds} disabled={busy} onPick={(kind) => write({ kind })} /> : null}
+            {reply.kinds.length > 1 ? <Chips label={reply.draft.suggestedBy ? "Written by AI: read it first. Or pick a kind" : "Kind of reply"} value={reply.draft.suggestedBy && reply.draft.kind !== "intro" ? "" : reply.draft.kind} options={reply.kinds} disabled={busy} onPick={(kind) => write({ kind })} /> : null}
             {reply.draft.kind === "confirm" && reply.times.length > 1 ? <Chips label="Which time" value={reply.draft.at ?? ""} options={reply.times.map((x) => ({ id: x.at, label: x.label }))} disabled={busy} onPick={(at) => write({ kind: "confirm", at })} /> : null}
             {reply.draft.notes.map((n) => (
               <Text key={n} style={{ fontSize: 13, lineHeight: 18, color: c.amber }}>
@@ -238,6 +239,7 @@ export default function SmartReply() {
             ))}
           </Card>
           <Field label="To" value={email.to} onChangeText={(to) => setEmail({ ...email, to })} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="their email address" />
+          {email.bcc ? <Field label="Bcc" value={email.bcc} onChangeText={(bcc) => setEmail({ ...email, bcc })} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} /> : null}
           <Field label="Subject" value={email.subject} onChangeText={(subject) => setEmail({ ...email, subject })} />
           <Field label="Email" value={email.body} onChangeText={(body) => setEmail({ ...email, body })} multiline style={{ minHeight: 360, fontSize: 15, lineHeight: 22 }} />
           <Tick label="Attach my resume" on={email.resume} onPress={() => setEmail({ ...email, resume: !email.resume })} />

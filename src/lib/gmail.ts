@@ -129,7 +129,9 @@ const wrap76 = (s: string) => s.replace(/.{1,76}/g, "$&\r\n");
 const toUrlSafe = (s: string) => s.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 export interface DraftInput {
+  /** One address, or several with commas. */
   to: string;
+  bcc?: string;
   subject: string;
   body: string;
   attachment?: { name: string; type: string; data: ArrayBuffer };
@@ -177,6 +179,7 @@ export function buildMime(d: DraftInput): string {
   const body = d.body;
   const headers = [
     `To: ${d.to}`,
+    ...(d.bcc ? [`Bcc: ${d.bcc}`] : []),
     `Subject: =?UTF-8?B?${b64Text(normalizeSubject(d.subject))}?=`,
     "MIME-Version: 1.0",
     ...(d.inReplyTo ? [`In-Reply-To: ${d.inReplyTo}`, `References: ${d.inReplyTo}`] : []),
@@ -554,6 +557,8 @@ export interface TheirMessage {
   /** Their new text (quoted history removed), plus the full text for finding a phone number in the signature. */
   text: string;
   full: string;
+  /** Everyone on it (To and Cc). */
+  people: { name: string; email: string }[];
 }
 
 /** The most recent email from this address (needs the Gmail read permission the app already has). */
@@ -571,6 +576,7 @@ export async function latestFrom(clientId: string, email: string): Promise<Their
     date: new Date(when(m)).toISOString(),
     text: stripQuoted(full).slice(0, 6000),
     full: full.slice(0, 20000),
+    people: ["To", "Cc"].flatMap((h) => parseAddresses(header(m, h) ?? "")),
   };
 }
 

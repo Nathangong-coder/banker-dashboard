@@ -6,9 +6,13 @@
 import { DEFAULT_SETTINGS } from "../src/lib/defaults";
 import { replySettings, strongestModel } from "../src/lib/keys";
 import { alertText, callScript, canOneTap, decideAbout, inQuiet, middleOf, needsTieBreak, rulesAbout, skipReason, spoken, stepTimes, testNonce, testSubject, TEST_EMAILS, type About, type ReplyItem } from "../src/lib/replyAlert";
-import { REPLY_EXAMPLES, REPLY_RULES } from "../src/lib/replyExamples";
+import { INTRO_EXAMPLES, REPLY_EXAMPLES, REPLY_RULES } from "../src/lib/replyExamples";
 import { finishSuggestion, suggestPrompt, unsupported, type SuggestInput } from "../src/lib/replySuggest";
-import { readReply } from "../src/lib/smartReply";
+import { buildMime } from "../src/lib/gmail";
+import { applicationFact } from "../src/lib/replyFacts";
+import { introDraft, introducedIn, othersOn, recipientsOf, thanksForIntro } from "../src/lib/replyIntro";
+import { composeReply, readReply, replyProblems } from "../src/lib/smartReply";
+import type { JobApplication } from "../src/lib/apply";
 import type { Contact, Settings } from "../src/lib/types";
 
 let failed = 0;
@@ -65,7 +69,7 @@ check("the test emails read as what they say", about(TEST_EMAILS.availability) =
 check("step times", stepTimes([{ step: "sent", at: "2027-01-04T17:00:00Z" }, { step: "alerted", at: "2027-01-04T17:00:04.2Z" }])[1].after === 4.2);
 
 /* the examples you vet */
-for (const e of REPLY_EXAMPLES) {
+for (const e of [...REPLY_EXAMPLES, ...INTRO_EXAMPLES]) {
   check(`example reads as "not about availability": ${e.situation}`, about(e.theirs) === "other", e.theirs);
   check(`example keeps the rules: ${e.situation}`, !/—|\d\s?(?:AM|PM)\b|insights|finds you well/i.test(e.reply) && (e.reply.match(/!/g) ?? []).length <= 3 && !/^(?:Hi|Best)/m.test(e.reply), e.reply);
 }
@@ -75,11 +79,58 @@ check("rules and examples exist", REPLY_RULES.length > 5 && REPLY_EXAMPLES.lengt
 const profile = { ...DEFAULT_SETTINGS.profile, name: "Alex Kim", school: "State University", major: "Economics" } as Settings["profile"];
 const o: SuggestInput = { c: { name: "Rosa Delgado", firstName: "Rosa", bank: "PJT Partners" }, text: "Why are you interested in tech banking?", profile, resume: false };
 const f = finishSuggestion("Hi Rosa,\n\nGood question — I like software.\n\nBest regards,\nAlex", o);
-check("its greeting, sign-off and dashes are replaced by yours", f.body === "Hi Rosa,\n\nGood question, I like software.\n\nSincerely,\nAlex", f);
+check("its greeting, sign-off and dashes are replaced by yours", f.body === "Hi Rosa,\n\nGood question, I like software.\n\nBest,\nAlex", f);
 check("a made-up firm is named once", unsupported("I like software. I also interned at Goldman Sachs.", "I like software").join() === "Goldman Sachs", unsupported("I like software. I also interned at Goldman Sachs.", "I like software"));
 check("a made-up number is named", finishSuggestion("I have a 3.9 GPA.", o).notes.some((n) => /3\.9/.test(n)), finishSuggestion("I have a 3.9 GPA.", o));
 check("a promised attachment that isn't there", finishSuggestion("I've attached my resume.", o).notes.some((n) => /attachment/.test(n)));
 check("your phone number and email never go to the model", !suggestPrompt({ ...o, profile: { ...profile, phone: "555-010-0199", email: "alex@example.com" } }).match(/555-010|alex@example/));
+
+/* an introduction: To the colleague, whoever introduced you in Bcc */
+const theo = "theo.lindgren@lazard.com";
+const jordan = { name: "Jordan Lee", email: "jordan.lee@lazard.com" };
+const casey = { name: "Moore, Casey", email: "casey.moore@lazard.com" };
+const on = othersOn([{ name: "ALEX KIM", email: "akim@g.example.edu" }, { name: "Theo", email: theo }, jordan, { name: "", email: "Casey.Moore@lazard.com" }, { name: "x", email: "bad@lazard.com\nBcc: z@z.com" }], theo, { name: "Alex Kim", emails: ["akim@example.edu"] });
+check("you, they and broken addresses aren't on the list", on.map((x) => x.name).join() === "Jordan Lee,Casey Moore", on);
+const who = (text: string, people = [jordan]) => introducedIn(text, people).map((x) => x.email.split(".")[0]).join();
+for (const [t, want, people] of [
+  ["Sure thing! Jordan is copied here and would be a great next conversation!", "jordan"],
+  ["Adding Jordan from our team, who covers tech.", "jordan"],
+  ["+Jordan, who just went through this.", "jordan"],
+  ["Jordan, meet Alex. Alex is a sophomore at State.", "jordan"],
+  ["Copying my colleague here, who knows the group better.", "jordan"],
+  ["Looping in Jordan and Casey, both happy to chat.", "jordan,casey", [jordan, { name: "Casey Moore", email: casey.email }]],
+  ["Copying my assistant Jordan to find a time for us.", ""],
+  ["Jordan and I would love to speak with you next week.", ""],
+  ["Thanks for the note, good luck with recruiting!", ""],
+  ["Copying our recruiting inbox, they can help.", "", [{ name: "Recruiting", email: "campusrecruiting@lazard.com" }]],
+] as [string, string, (typeof jordan)[]?][])
+  check(`introduced: ${t}`, who(t, people) === want, who(t, people));
+const T = { id: "t", name: "Theo Lindgren", firstName: "Theo", bank: "Lazard", region: "NY", location: "New York", email: theo } as unknown as Contact;
+const now = new Date("2027-01-04T17:00:00Z");
+const intro = (text: string, written?: string) => introDraft({ c: T, people: [jordan], fromEmail: theo, read: readReply({ text, said: now, c: T, myTz: "America/Los_Angeles" }), settings: { ...DEFAULT_SETTINGS, profile }, busy: [], now, written });
+const plainIntro = intro("Jordan is copied here and is the right person to ask about our group.");
+check("thanks Theo and says bcc, then speaks to Jordan", plainIntro.body.startsWith("Thank you so much for connecting us, Theo! I'm moving you to bcc to save your inbox.\n\nHi Jordan,\n\nIt's great to meet you! I'm an Economics student at State University") && plainIntro.body.endsWith("Best,\nAlex") && plainIntro.resume && !replyProblems(plainIntro.body, true).length, plainIntro.body);
+check("no times unless they asked for some", !/\d\s?(?:AM|PM)/.test(plainIntro.body));
+const timedIntro = intro("Copying Jordan. Send Jordan a few times that work next week!", "I made this up.");
+check("asked for times: real ones, never the model's text", / ET\b/.test(timedIntro.body) && !/made this up/.test(timedIntro.body) && timedIntro.notes.some((n) => /Check that Jordan is there/.test(n)), timedIntro);
+check("the model's paragraphs go under the same opening", /Hi Jordan,\n\nI like tech\.\n\nBest,/.test(intro("Jordan is copied here, happy to help.", "I like tech.").body));
+const mimeOf = buildMime({ ...recipientsOf(theo, [jordan]), subject: "Re: Hi", body: "Hi" });
+check("the email's headers", /^To: jordan\.lee@lazard\.com\r\nBcc: theo\.lindgren@lazard\.com\r\n/.test(mimeOf) && !/Bcc/.test(buildMime({ ...recipientsOf(theo), subject: "Re: Hi", body: "Hi" })), mimeOf.slice(0, 200));
+check("or only a thank-you to Theo", thanksForIntro("Theo", [jordan], profile).startsWith("Hi Theo,\n\nThank you so much for connecting me with Jordan"));
+check("never one press", !canOneTap({ ...tap, draft: { kind: "intro", writtenBy: "template" } }));
+check("the call says who", /introduced you to Jordan/.test(callScript("hear", item({ oneTap: false, draft: { ...item().draft!, kind: "intro", intro: [jordan] } })).say.join(" ")));
+
+/* have you applied? */
+const job = (o: Partial<JobApplication>) => ({ id: "j", company: "Lazard", role: "2028 Summer Analyst", url: "", status: "saved", createdAt: "", ...o }) as JobApplication;
+const fact = (jobs: JobApplication[], more = {}) => applicationFact({ bank: "Lazard", jobs, year: "Class of 2029", tz: "America/Los_Angeles", now, ...more });
+check("applied: with the date", fact([job({ status: "submitted", submittedAt: "2026-12-04T02:00:00Z" })])?.answer === "Yes, I submitted my application for the 2028 Summer Analyst program on December 3.", fact([job({ status: "submitted", submittedAt: "2026-12-04T02:00:00Z" })]));
+check("on your list but not sent: not yet, and check it", /haven't applied yet/.test(fact([job({})])?.answer ?? "") && !!fact([job({})])?.note);
+check("open, and nothing on your list: not yet, and check it", /which is open/.test(fact([], { opened: { lazard: { at: "2026-12-01", source: "manual" } } })?.line ?? ""), fact([], { opened: { lazard: { at: "2026-12-01", source: "manual" } } }));
+check("nothing on file, another summer, another bank: you answer", !fact([]) && !fact([job({ role: "2027 Summer Analyst", status: "submitted" })]) && !fact([job({ company: "Evercore", status: "submitted" })]));
+check("a rejection is never volunteered", !fact([job({ status: "rejected" })])?.answer);
+const applied = (application?: ReturnType<typeof fact>) => composeReply({ c: T, text: "", read: readReply({ text: "Send me your resume and I'll forward it. Have you applied yet?", said: now, c: T, myTz: "America/Los_Angeles" }), settings: { ...DEFAULT_SETTINGS, profile }, templates: [], now, application });
+check("without a model: the fact, or a blank for you", /Yes, I submitted/.test(applied(fact([job({ status: "confirmed" })])).body) && replyProblems(applied().body, true).length > 0 && /my resume/.test(applied().body), applied().body);
+check("the model is told, and told when nothing is on file", /APPLICATION: already applied/.test(suggestPrompt({ ...o, application: fact([job({ status: "submitted" })]) })) && /APPLICATION: nothing on file/.test(suggestPrompt(o)));
 
 /* which model */
 const s = (ai: Partial<Settings["ai"]>, keys: [string, string[]][]) => ({ ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, ...ai }, vault: { ...DEFAULT_SETTINGS.vault, ai: keys.map(([provider, models], n) => ({ id: `${n}`, value: "k", ok: true, provider, models })) } }) as unknown as Settings;

@@ -61,12 +61,12 @@ interface Attachment {
 export const MESSAGE_ID = /^<[^<>\s]{1,300}>$/;
 
 /** RFC 2822 message like the dashboard's (gmail.ts#buildMime): plain text + Gmail-style HTML, the resume attached. */
-export function mime(d: { to: string; subject: string; body: string; font?: string; attachment?: Attachment; inReplyTo?: string }) {
+export function mime(d: { to: string; bcc?: string; subject: string; body: string; font?: string; attachment?: Attachment; inReplyTo?: string }) {
   const id = randomBytes(8).toString("hex");
   const alt = `alt_${id}`;
   const mixed = `mix_${id}`;
   const part = (type: string, content: string) => [`Content-Type: ${type}; charset="UTF-8"`, "Content-Transfer-Encoding: base64", "", wrap76(b64(content))].join("\r\n");
-  const headers = [`To: ${d.to}`, `Subject: =?UTF-8?B?${b64(normalizeSubject(d.subject))}?=`, "MIME-Version: 1.0"];
+  const headers = [`To: ${d.to}`, ...(d.bcc ? [`Bcc: ${d.bcc}`] : []), `Subject: =?UTF-8?B?${b64(normalizeSubject(d.subject))}?=`, "MIME-Version: 1.0"];
   if (d.inReplyTo && MESSAGE_ID.test(d.inReplyTo)) headers.push(`In-Reply-To: ${d.inReplyTo}`, `References: ${d.inReplyTo}`);
   const alternative = [
     `Content-Type: multipart/alternative; boundary="${alt}"`,
@@ -133,7 +133,7 @@ async function draftDocs(uid: string) {
 }
 
 /** The finished message, base64url, with your font and (when asked and saved) your resume. */
-export async function rawEmail(uid: string, d: { to: string; subject: string; body: string; resume: boolean; inReplyTo?: string }) {
+export async function rawEmail(uid: string, d: { to: string; bcc?: string; subject: string; body: string; resume: boolean; inReplyTo?: string }) {
   const docs = await draftDocs(uid);
   const attachment = d.resume && docs.resume ? await readResume(uid, docs.resume) : null;
   return { raw: Buffer.from(mime({ ...d, font: docs.font, attachment: attachment ?? undefined })).toString("base64url"), attached: !!attachment };
@@ -144,7 +144,7 @@ export async function rawEmail(uid: string, d: { to: string; subject: string; bo
  * holds a Google token. Nothing is sent: they open Gmail to send or schedule it. With `threadId` + `inReplyTo` it's a
  * reply in that thread; `draftId` writes over the draft made for the same email before (a new one if it's gone).
  */
-export async function draftFromPhone(u: User, d: { to: string; subject: string; body: string; resume: boolean; threadId?: string; inReplyTo?: string; draftId?: string }) {
+export async function draftFromPhone(u: User, d: { to: string; bcc?: string; subject: string; body: string; resume: boolean; threadId?: string; inReplyTo?: string; draftId?: string }) {
   const a = u.accountId ? await loadAccount(u.accountId) : null;
   if (!a?.google) throw new HttpError(409, "Connect Google on the Coverage website first (Settings → Account), then try again.");
   const { raw, attached } = await rawEmail(u.id, d);

@@ -48,8 +48,9 @@ const received = (rawB64) => {
   const get = (n) => s.match(new RegExp(`^${n}: (.*)$`, "mi"))?.[1]?.trim();
   const part = s.match(/Content-Type: text\/plain[\s\S]*?\r?\n\r?\n([\s\S]*?)(?:\r?\n--|$)/i)?.[1] ?? s;
   const text = /^[A-Za-z0-9+/=\r\n]+$/.test(part.trim()) ? Buffer.from(part.replace(/\s/g, ""), "base64").toString() : part;
-  return { to: get("To"), subject: get("Subject")?.replace(/=\?UTF-8\?B\?([^?]+)\?=\s*/gi, (_, b) => Buffer.from(b, "base64").toString()), inReplyTo: get("In-Reply-To"), text };
+  return { to: get("To"), bcc: get("Bcc"), subject: get("Subject")?.replace(/=\?UTF-8\?B\?([^?]+)\?=\s*/gi, (_, b) => Buffer.from(b, "base64").toString()), inReplyTo: get("In-Reply-To"), text };
 };
+const HELLO = "It's great to meet you! I'm an Economics student at State University.\n\nIf you happen to be available, I would love the chance to connect for a quick call sometime. I've attached my resume for your reference.";
 const SMART = "Of course! I worked on a software sell-side during my internship, and I liked how much came down to the product.\n\nI'd love to hear what drew you to it.";
 const fakes = http.createServer(async (req, res) => {
   let body = "";
@@ -71,16 +72,19 @@ const fakes = http.createServer(async (req, res) => {
       const b = JSON.parse(body);
       const r = received(b.raw);
       const self = r.to === ME;
-      const m = mail({ threadId: b.threadId, labels: self ? ["SENT", "INBOX"] : ["SENT"], headers: { From: ME, To: r.to, Subject: r.subject, ...(r.inReplyTo ? { "In-Reply-To": r.inReplyTo } : {}) }, text: r.text });
+      const m = mail({ threadId: b.threadId, labels: self ? ["SENT", "INBOX"] : ["SENT"], headers: { From: ME, To: r.to, ...(r.bcc ? { Bcc: r.bcc } : {}), Subject: r.subject, ...(r.inReplyTo ? { "In-Reply-To": r.inReplyTo } : {}) }, text: r.text });
       return J({ id: m.id, threadId: m.threadId });
     }
     if (p === "/drafts") {
       const b = JSON.parse(body).message;
       const r = received(b.raw);
-      const m = mail({ threadId: b.threadId, labels: ["DRAFT"], headers: { To: r.to, Subject: r.subject }, text: r.text });
+      const m = mail({ threadId: b.threadId, labels: ["DRAFT"], headers: { To: r.to, ...(r.bcc ? { Bcc: r.bcc } : {}), Subject: r.subject }, text: r.text });
       return J({ id: `r-${m.id}`, message: { id: m.id, threadId: m.threadId } });
     }
-    if (p === "/messages") return J({});
+    if (p === "/messages") {
+      const from = u.searchParams.get("q")?.match(/from:\{([^}]+)\}/)?.[1].split(" ") ?? [];
+      return J({ messages: box.filter((m) => m.labels.includes("INBOX") && from.some((f) => m.headers.From?.includes(f))).reverse().slice(0, 1).map((m) => ({ id: m.id })) });
+    }
     let k = p.match(/^\/messages\/(\w+)$/);
     if (k) {
       const m = box.find((x) => x.id === k[1]);
@@ -116,7 +120,7 @@ const fakes = http.createServer(async (req, res) => {
     if (mode.ai === "down") return J({ error: { message: "overloaded" } }, 503);
     const reading = all.includes("say what it needs");
     const about = /few times|works|free next/i.test(all.split("NEWEST EMAIL")[1] ?? "") ? "availability" : "other";
-    return J({ id: "1", object: "chat.completion", created: 1, model: b.model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: reading ? JSON.stringify({ about, reason: "test", proposed: [] }) : mode.ai === "invents" ? `${SMART} I also interned at Goldman Sachs.` : SMART } }], usage: { prompt_tokens: 900, completion_tokens: 60, total_tokens: 960 } });
+    return J({ id: "1", object: "chat.completion", created: 1, model: b.model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: reading ? JSON.stringify({ about, reason: "test", proposed: [] }) : mode.ai === "invents" ? `${SMART} I also interned at Goldman Sachs.` : all.includes("WRITE TO:") ? HELLO : SMART } }], usage: { prompt_tokens: 900, completion_tokens: 60, total_tokens: 960 } });
   }
   if (u.pathname.startsWith("/v2/publish/")) {
     out.jobs.push({ url: decodeURIComponent(u.pathname.slice(12)), body, notBefore: Number(req.headers["upstash-not-before"]) * 1000 });
@@ -212,6 +216,7 @@ try {
       onboarding: { doneAt: new Date().toISOString() },
     },
     "s:templates": [],
+    "aj:j1": { id: "j1", company: "PJT Partners", role: "2028 Summer Analyst", url: "", status: "submitted", createdAt: "2026-12-01T00:00:00Z", submittedAt: "2026-12-03T20:00:00Z" },
     "c:a": { id: "a", name: "Rosa Delgado", firstName: "Rosa", lastName: "Delgado", bank: "PJT Partners", region: "NY", location: "New York", email: "rosa.delgado@pjtpartners.com", status: "replied", history: [], followUps: 0 },
   };
   await api("/api/sync/push", { changed: Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, JSON.stringify(v)])), removed: [] });
@@ -278,6 +283,32 @@ try {
   r = await api("/api/reply-alerts/item", { id: i.id, do: "send", subject: i.draft.subject, body: i.draft.body.replace("Of course!", "Sure thing!"), resume: false });
   ok("you edit it and press Send: your version goes out", r.s === 200 && sent().length === 2 && sent()[1].text.includes("Sure thing!"), r);
 
+  /* have you applied? → what your Applications list says */
+  out.ai.length = 0;
+  banker("Hi Alex,\n\nHave you applied yet?\n\nRosa");
+  await knock();
+  ok("the model is told you applied, and when", out.ai.some((x) => /APPLICATION: already applied to the 2028 Summer Analyst program on December 3/.test(x)), out.ai.map((x) => x.match(/APPLICATION: [^"]{0,80}/g)));
+
+  /* an introduction → To the colleague, whoever introduced you in Bcc */
+  banker("Hi Alex,\n\nHappy to help. Jordan is copied here and would be a great person to talk to!\n\nRosa", { headers: { Cc: "Jordan Lee <jordan.lee@pjtpartners.com>, Alex Kim <alex.kim@g.example.edu>" } });
+  await knock();
+  i = await newest();
+  ok("an introduction: written to Jordan, thanks Rosa, says bcc", i.draft?.kind === "intro" && i.draft.intro.length === 1 && i.draft.body.startsWith("Thank you so much for connecting us, Rosa! I'm moving you to bcc") && /\n\nHi Jordan,\n\nIt's great to meet you!/.test(i.draft.body) && /Best,\nAlex\n\nAlex Kim/.test(i.draft.body) && !i.oneTap, i.draft);
+  const nIntro = sent().length;
+  r = await api("/api/reply-alerts/item", { id: i.id, do: "send", subject: i.draft.subject, body: i.draft.body.replace("I've attached my resume for your reference.", ""), resume: false, intro: true });
+  ok("Send: To Jordan, Bcc Rosa, same thread", r.s === 200 && sent().length === nIntro + 1 && sent().at(-1).headers.To === "jordan.lee@pjtpartners.com" && sent().at(-1).headers.Bcc === "rosa.delgado@pjtpartners.com" && sent().at(-1).threadId === i.threadId, [r, sent().at(-1)?.headers]);
+  banker("Hi Alex,\n\nLooping in Jordan. Send Jordan a few times that work next week.\n\nRosa", { headers: { Cc: "Jordan Lee <jordan.lee@pjtpartners.com>" } });
+  await knock();
+  i = await newest();
+  ok("an introduction that asks for times: real ones, to Jordan", i.draft?.kind === "intro" && i.draft.writtenBy === "template" && /AM ET|PM ET/.test(i.draft.body), i.draft);
+  r = await api("/api/reply-alerts/item", { id: i.id, do: "send", subject: i.draft.subject, body: "Hi Rosa,\n\nThank you!", resume: false });
+  ok("or only to Rosa, no bcc", r.s === 200 && sent().at(-1).headers.To === "rosa.delgado@pjtpartners.com" && !sent().at(-1).headers.Bcc, sent().at(-1)?.headers);
+  banker("Hi Alex,\n\nHappy to stay in touch.\n\nRosa");
+  await knock();
+  i = await newest();
+  r = await api("/api/reply-alerts/item", { id: i.id, do: "send", subject: "Re: hi", body: "Hi,\n\nHello.", resume: false, intro: true });
+  ok("nobody else on the email: can't be sent to anyone else", r.s === 400, r);
+
   /* judges disagree, services down */
   mode.confused = true;
   banker("Hi Alex,\n\nCould you send a few times for next week?\n\nRosa");
@@ -285,11 +316,12 @@ try {
   i = await newest();
   ok("Jev disagrees: the model breaks the tie", i.by.join() === "rules,jev,ai" && i.about === "availability" && i.sure, i);
   mode.confused = false;
+  const callsDown = out.calls.length;
   mode.jev = mode.ai = "down";
   banker("Hi Alex,\n\nCould you send a few times for next week?\n\nRosa");
   await knock();
   i = await newest();
-  ok("Jev and the model both down: you're still rung, but it needs a look", !i.sure && !i.oneTap && i.draft && out.calls.length === 4, i);
+  ok("Jev and the model both down: you're still rung, but it needs a look", !i.sure && !i.oneTap && i.draft && out.calls.length === callsDown + 1, i);
   mode.jev = "ok";
   mode.ai = "invents";
   banker("Hi Alex,\n\nWhy banking?\n\nRosa");
@@ -397,12 +429,33 @@ try {
   await twilio(next(c.x), { Digits: "2" });
   i = (await items()).find((x) => x.test?.nonce === r.j.nonce);
   ok("the reply only goes to you", i.state === "sent" && sent().at(-1).headers.To === ME && i.steps.at(-1).step === "delivered", i);
+  r = await api("/api/reply-alerts/test", { do: "start", kind: "intro" });
+  await knock();
+  i = (await items()).find((x) => x.test?.nonce === r.j.nonce);
+  await api("/api/reply-alerts/item", { id: i.id, do: "send", subject: i.draft.subject, body: "Hi Casey,\n\nHello.", resume: false, intro: true });
+  ok("the introduction test: to Casey and bcc Jordan, both of them you", i.draft.kind === "intro" && /Hi Casey,/.test(i.draft.body) && sent().at(-1).headers.To === ME && sent().at(-1).headers.Bcc === ME, [i.draft, sent().at(-1).headers]);
   mail({ labels: ["INBOX"], headers: { From: ME, To: ME, Subject: "Coverage test zzzzzzzz" }, text: "Could you send a few times?" });
   const n3 = (await items()).length;
   await knock();
   ok("a test you didn't start is ignored", (await items()).length === n3);
 
   /* try an email: nothing kept */
+  const cc = [{ name: "Jordan Lee", email: "jordan.lee@pjtpartners.com" }];
+  const introBody = { contact: { id: "try", name: "Rosa Delgado", firstName: "Rosa", bank: "PJT Partners", region: "NY", email: "rosa.delgado@pjtpartners.com" }, text: "Jordan is copied here and would be a great person to talk to!", at: new Date().toISOString(), profile: docs["s:settings"].profile, busy: [] };
+  r = await api("/api/replies/suggest", { ...introBody, copied: cc });
+  ok("Smart reply on the website: an introduction goes to Jordan", r.s === 200 && r.j.reply.kind === "intro" && r.j.reply.intro[0].email === cc[0].email && /Hi Jordan,/.test(r.j.reply.body), r);
+  r = await api("/api/replies/suggest", { ...introBody, copied: [{ name: "x", email: "a@b.com\r\nBcc: z@z.com" }] });
+  ok("and a broken address is refused", r.s === 400, r);
+  banker("Hi Alex,\n\nHappy to help. Jordan is copied here and would be a great person to talk to!\n\nRosa", { headers: { Cc: "Jordan Lee <jordan.lee@pjtpartners.com>" } });
+  r = await api("/api/mobile/reply", { id: "a", canBcc: true });
+  const fromApp = r.j;
+  ok("Smart reply in the app: To Jordan, Bcc Rosa", r.s === 200 && r.j.draft.kind === "intro" && r.j.draft.to === cc[0].email && r.j.draft.bcc === "rosa.delgado@pjtpartners.com" && r.j.kinds[0].label === "Write to Jordan", r);
+  r = await api("/api/mobile/reply", { id: "a" });
+  ok("an older copy of the app only answers Rosa", r.s === 200 && r.j.draft.kind !== "intro" && !r.j.draft.bcc, r);
+  r = await api("/api/mobile/draft", { to: fromApp.draft.to, bcc: fromApp.draft.bcc, subject: fromApp.draft.subject, body: fromApp.draft.body, threadId: fromApp.theirs.threadId, inReplyTo: fromApp.theirs.inReplyTo });
+  ok("its Gmail draft: To Jordan, Bcc Rosa", r.s === 200 && box.at(-1).labels[0] === "DRAFT" && box.at(-1).headers.To === cc[0].email && box.at(-1).headers.Bcc === "rosa.delgado@pjtpartners.com", [r, box.at(-1)]);
+  r = await api("/api/mobile/draft", { to: "a@b.com, nope", subject: "x", body: "x" });
+  ok("and checks every address", r.s === 400, r);
   r = await api("/api/replies/suggest", { contact: { id: "try", name: "Jordan Banker", firstName: "Jordan", bank: "", region: "NY" }, text: "Can you do Tuesday at 3pm ET?", at: new Date().toISOString(), profile: docs["s:settings"].profile, busy: [] }, { "x-jev-keys": JSON.stringify(["sk"]) });
   ok("Try an email: a decision and a reply, nothing stored or sent", r.s === 200 && r.j.decision.about === "availability" && r.j.reply.kind === "confirm" && (await items()).length === n3, r);
   mode.confused = true;
@@ -416,6 +469,7 @@ try {
     const b = await chromium.launch();
     const waitingOther = (banker("Hi Alex,\n\nBefore we find time, why tech banking?\n\nRosa"), await knock(), await newest());
     const waitingTimes = (banker("Hi Alex,\n\nHappy to chat. Could you send over a few times next week?\n\nBest,\nRosa"), await knock(), await newest());
+    const waitingIntro = (banker("Hi Alex,\n\nHappy to help. Jordan is copied here and would be a great person to talk to!\n\nRosa", { headers: { Cc: "Jordan Lee <jordan.lee@pjtpartners.com>" } }), await knock(), await newest());
     const errors = [];
     await Promise.all(
       [1400, 390].map(async (w) => {
@@ -425,7 +479,7 @@ try {
         const p = await ctx.newPage();
         p.on("pageerror", (e) => errors.push(`${w}: ${e.message}`));
         p.on("console", (m) => m.type() === "error" && errors.push(`${w}: ${m.text()}`));
-        for (const [n, to] of [["alerts", "/reply-alerts"], ["times", `/reply?i=${waitingTimes.id}`], ["question", `/reply?i=${waitingOther.id}`]]) {
+        for (const [n, to] of [["alerts", "/reply-alerts"], ["times", `/reply?i=${waitingTimes.id}`], ["question", `/reply?i=${waitingOther.id}`], ["intro", `/reply?i=${waitingIntro.id}`]]) {
           await p.goto(base + to);
           await p.getByText(n === "alerts" ? "How you're told" : "Your reply to").first().waitFor({ timeout: 20_000 });
           await p.waitForTimeout(400);
@@ -433,6 +487,11 @@ try {
           await p.screenshot({ path: path.join(shots, `ra-${n}-${w}.png`), fullPage: true });
         }
         if (w === 390) {
+          const box = p.locator("textarea");
+          await p.getByLabel("Who it goes to").selectOption("them");
+          ok("Only Rosa: a thank-you to Rosa", /^Hi Rosa,\n\nThank you so much for connecting me with Jordan/.test(await box.inputValue()) && (await p.getByRole("button", { name: "Send to Rosa now" }).count()) === 1);
+          await p.getByLabel("Who it goes to").selectOption("intro");
+          ok("and back to Jordan, as it was", /Hi Jordan,/.test(await box.inputValue()) && (await p.getByRole("button", { name: "Send to Jordan now" }).count()) === 1);
           const n = sent().length;
           await p.goto(`${base}/reply?i=${waitingTimes.id}`);
           await p.getByRole("button", { name: /Send to Rosa now/ }).click();

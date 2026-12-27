@@ -1,4 +1,5 @@
 import { AUTO_REPLY, CALENDAR } from "./replyTracking";
+import { firstNames, type Person } from "./replyIntro";
 import type { ReplyDraft, ReplyRead } from "./smartReply";
 
 /**
@@ -140,6 +141,8 @@ export interface ReplyItem {
   subject: string;
   from: { name: string; email: string };
   cc: string[];
+  /** The same people with their addresses, so a reply can go to them. */
+  copied?: Person[];
   contactId?: string;
   bank: string;
   text: string;
@@ -153,7 +156,7 @@ export interface ReplyItem {
   quote?: string;
   /** "calendar" = an invite or a change to one; "thanks" = only thanks; "group" = not written to you alone: no reply is drafted. */
   noReply?: "calendar" | "thanks" | "group";
-  draft?: { subject: string; body: string; kind: ReplyDraft["kind"] | "suggested"; resume: boolean; at?: string; tz: string; notes: string[]; writtenBy: "template" | "ai"; model?: string };
+  draft?: { subject: string; body: string; kind: ReplyDraft["kind"] | "suggested" | "intro"; /** They introduced you: it goes to these people, with the sender in Bcc. */ intro?: Person[]; resume: boolean; at?: string; tz: string; notes: string[]; writtenBy: "template" | "ai"; model?: string };
   /** May be sent in one tap (canOneTap). */
   oneTap: boolean;
   state: ReplyState;
@@ -181,7 +184,7 @@ export const canOneTap = (o: { about: About; sure: boolean; busyRead: boolean; d
 
 const nameOf = (i: Pick<ReplyItem, "from" | "bank">) => `${i.from.name || i.from.email}${i.bank ? ` at ${i.bank}` : ""}`;
 const need = (i: Pick<ReplyItem, "about" | "sure" | "noReply" | "draft">) =>
-  i.noReply === "calendar" ? "a calendar change" : i.noReply === "thanks" ? "just thanks, no reply needed" : i.noReply === "group" ? "a group email" : i.about === "availability" ? (i.draft?.kind === "confirm" ? "about a time for a call" : "about when you're free") : "not about your availability";
+  i.noReply === "calendar" ? "a calendar change" : i.noReply === "thanks" ? "just thanks, no reply needed" : i.noReply === "group" ? "a group email" : i.draft?.intro?.length ? "an introduction to someone" : i.about === "availability" ? (i.draft?.kind === "confirm" ? "about a time for a call" : "about when you're free") : "not about your availability";
 
 /** The push / text: who, what it needs, what's ready. Never the email itself (it can show on a locked screen). */
 export function alertText(i: ReplyItem, url: string): { title: string; body: string } {
@@ -194,7 +197,7 @@ export function alertText(i: ReplyItem, url: string): { title: string; body: str
       : i.draft
         ? "A suggested reply is waiting for you to check."
         : "No reply written yet.";
-  const about = `${i.sure ? "" : "not sure, but looks like "}${need(i)}`;
+  const about = `${i.sure || i.draft?.intro ? "" : "not sure, but looks like "}${need(i)}`;
   return { title: `${i.test ? "TEST: " : ""}${nameOf(i)} emailed you`, body: `${about[0].toUpperCase()}${about.slice(1)}. ${ready}\n${url}` };
 }
 
@@ -240,6 +243,7 @@ export function callScript(step: CallStep, i: ReplyItem): { say: string[]; keys:
   const say = [`They wrote: ${spoken(i.text)}`];
   if (i.noReply) say.push(`${i.noReply === "calendar" ? "It's a calendar change" : "It's only a note"}, so there is no reply to send. Goodbye.`);
   else if (i.oneTap && i.draft) say.push(`Your reply says: ${spoken(middleOf(i.draft.body))}`, `Press 2 to send it now. Press 1 to hear it again. ${i.autoAt ? "It goes out by itself soon unless you press 3." : "Press 3 to leave it for later."}`);
+  else if (i.draft?.intro?.length) say.push(`They introduced you to ${firstNames(i.draft.intro)}. A reply to ${firstNames(i.draft.intro)} is in Coverage for you to check. Goodbye.`);
   else if (i.about === "availability") say.push("It looks like it's about when you're free, but the reply needs a look first. Open Coverage to check it and send. Goodbye.");
   else say.push("This one isn't about your availability, so nothing will be sent. A suggested reply is in Coverage for you to check. Goodbye.");
   return { say, keys: i.oneTap };
@@ -247,12 +251,15 @@ export function callScript(step: CallStep, i: ReplyItem): { say: string[]; keys:
 
 /* ---------------- the test you can run ---------------- */
 
-export type TestKind = "availability" | "other" | "custom";
+export type TestKind = "availability" | "other" | "intro" | "custom";
 /** A made-up banker: the test emails are from you, to you. */
 export const TEST_BANKER = { name: "Jordan Ellis", firstName: "Jordan", lastName: "Ellis", bank: "Example Partners", region: "NY" as const, location: "New York" };
+/** The colleague in the introduction test. Their address is your own, so that reply comes to you too. */
+export const TEST_INTRO = "Casey Moore";
 export const TEST_EMAILS: Record<Exclude<TestKind, "custom">, string> = {
   availability: "Thanks for reaching out, happy to chat. Could you send over a few times that work for you next week? Afternoons are best on my end.\n\nBest,\nJordan\n\nJordan Ellis\nAssociate, Example Partners\nNew York, NY",
   other: "Thanks for reaching out. Before we find time, can you tell me a bit about why you're interested in investment banking, and which groups you're looking at?\n\nBest,\nJordan\n\nJordan Ellis\nAssociate, Example Partners\nNew York, NY",
+  intro: "Thanks for reaching out! I'm copying my colleague Casey, who went through this process two years ago and would be a great person to talk to.\n\nBest,\nJordan\n\nJordan Ellis\nAssociate, Example Partners\nNew York, NY",
 };
 export const testSubject = (nonce: string) => `Coverage test ${nonce}`;
 /** The nonce of a test email (never of a reply to one). */

@@ -7,13 +7,16 @@ import { ArrowLeft, CalendarPlus, Check, ExternalLink, TriangleAlert } from "luc
 import { demoReplies } from "@/lib/demoReplies";
 import { gmailThreadUrl } from "@/lib/gmailLinks";
 import type { ReplyItem } from "@/lib/replyAlert";
+import { firstNames, introDraft, introWhy, recipientsOf, thanksForIntro } from "@/lib/replyIntro";
+import { withSignature } from "@/lib/emailFormat";
 import { alertsApi } from "@/lib/replyAlertsClient";
 import { askSignIn, signInHref, useSession } from "@/lib/session";
-import { replyProblems } from "@/lib/smartReply";
+import { readReply, replyProblems } from "@/lib/smartReply";
+import { schedulingOf } from "@/lib/scheduling";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { BigButton, Field } from "./QuickEmail";
-import { Input, toast } from "./ui";
+import { Input, Select, toast } from "./ui";
 
 /** "3 min ago", "2 h ago". */
 export const since = (iso: string) => {
@@ -35,12 +38,14 @@ export function ReplyWaiting() {
   const settings = useStore((s) => s.settings);
   const [item, setItem] = useState<ReplyItem | null>(null);
   const [gone, setGone] = useState("");
-  const [email, setEmail] = useState({ subject: "", body: "", resume: false });
+  const [email, setEmail] = useState({ subject: "", body: "", resume: false, intro: false });
+  /** The other version's text (to the colleague / to who introduced them), kept while you switch. */
+  const [other, setOther] = useState<{ body: string; resume: boolean } | null>(null);
   const [busy, setBusy] = useState("");
   const [draftUrl, setDraftUrl] = useState("");
   const show = (i: ReplyItem) => {
     setItem(i);
-    setEmail({ subject: i.draft?.subject ?? `Re: ${i.subject.replace(/^re:\s*/i, "")}`, body: i.draft?.body ?? "", resume: !!i.draft?.resume });
+    setEmail({ subject: i.draft?.subject ?? `Re: ${i.subject.replace(/^re:\s*/i, "")}`, body: i.draft?.body ?? "", resume: !!i.draft?.resume, intro: !!i.draft?.intro?.length });
   };
 
   useEffect(() => {
@@ -91,11 +96,30 @@ export function ReplyWaiting() {
       setBusy("");
     }
   };
+  // The people they introduced you to, or whoever else was on their email.
+  const people = item.draft?.intro ?? item.copied?.slice(0, 3) ?? [];
+  const names = firstNames(people);
+  const goes = recipientsOf(item.from.email, email.intro ? people : undefined);
+  const switchTo = (intro: boolean) => {
+    if (intro === email.intro) return;
+    const c = contacts.find((x) => x.id === item.contactId) ?? { firstName: first, name: item.from.name, bank: item.bank, phone: "", region: "NY" as const, location: "" };
+    const fresh = () => {
+      if (!intro) return { body: withSignature(thanksForIntro(first, people, settings.profile), settings.profile), resume: false };
+      const read = readReply({ text: item.text, said: new Date(item.receivedAt), c, myTz: schedulingOf(settings).availability.tz, tz: item.draft?.tz });
+      const d = introDraft({ c, people, fromEmail: item.from.email, read: { ...read, asksTimes: false, times: [] }, settings, now: new Date() });
+      return { body: withSignature(d.body, settings.profile), resume: d.resume };
+    };
+    const next = other ?? fresh();
+    setOther({ body: email.body, resume: email.resume });
+    setEmail({ ...email, ...next, intro });
+  };
   const problems = replyProblems(email.body, email.resume);
   const done = item.state !== "waiting" && item.state !== "drafted";
   const about = item.noReply
     ? item.why
-    : item.about === "availability"
+    : item.draft?.intro?.length
+      ? introWhy(item.draft.intro)
+      : item.about === "availability"
       ? item.sure
         ? "About your availability"
         : "Maybe about your availability"
@@ -114,13 +138,13 @@ export function ReplyWaiting() {
             <Check className="mt-0.5 size-5 shrink-0 text-green" aria-hidden="true" />
             <span>
               {item.state === "sent"
-                ? `Your reply went out ${item.doneBy === "call" ? "from the call" : item.doneBy === "auto" ? "by itself" : ""} ${item.doneAt ? since(item.doneAt) : ""}, in your thread with ${first}.`.replace(/\s+/g, " ").replace(" ,", ",")
+                ? `Your reply went out ${item.doneBy === "call" ? "from the call" : item.doneBy === "auto" ? "by itself" : ""} ${item.doneAt ? since(item.doneAt) : ""}, ${item.draft?.intro?.length ? `to ${firstNames(item.draft.intro)} with ${first} in bcc, in the same thread` : `in your thread with ${first}`}.`.replace(/\s+/g, " ").replace(" ,", ",")
                 : item.state === "answered"
                   ? "You answered this one in Gmail."
                   : "Nothing was sent."}
             </span>
           </p>
-          {item.state === "sent" && item.draft?.kind === "confirm" && item.draft.at && item.contactId && (
+          {item.state === "sent" && item.draft?.kind === "confirm" && !item.draft.intro?.length && item.draft.at && item.contactId && (
             <Link href={`/invite?id=${encodeURIComponent(item.contactId)}&at=${encodeURIComponent(item.draft.at)}&tz=${encodeURIComponent(item.draft.tz)}`} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brass-strong text-[16px] font-semibold text-white">
               <CalendarPlus className="size-4" aria-hidden="true" /> Send the calendar invite
             </Link>
@@ -130,10 +154,10 @@ export function ReplyWaiting() {
         <>
           <div className="text-[14px] text-ink">
             <span className="flex items-center gap-2 font-semibold">
-              <span className={cn("size-2 shrink-0 rounded-full", !item.sure ? "bg-amber" : item.about === "availability" ? "bg-green" : "bg-blue")} aria-hidden="true" />
+              <span className={cn("size-2 shrink-0 rounded-full", !item.sure && !item.draft?.intro ? "bg-amber" : item.about === "availability" ? "bg-green" : "bg-blue")} aria-hidden="true" />
               {about}
             </span>
-            {!item.noReply && <span className="mt-0.5 block text-[13px] text-muted">{reason(item.why)}.</span>}
+            {!item.noReply && !item.draft?.intro?.length && <span className="mt-0.5 block text-[13px] text-muted">{reason(item.why)}.</span>}
           </div>
           {item.error && <p className="rounded-lg bg-red-soft px-3 py-2 text-[13.5px] text-red">{item.error}</p>}
           {item.autoAt && (
@@ -157,7 +181,17 @@ export function ReplyWaiting() {
                   ))}
                 </ul>
               )}
-              <Field label={`Your reply to ${item.from.email}${item.draft?.writtenBy === "ai" ? " (written by AI: read it first)" : ""}`}>
+              {people.length > 0 && (
+                <Field label="Who it goes to">
+                  <Select className="h-11 w-full text-[16px] md:h-9 md:text-[14px]" value={email.intro ? "intro" : "them"} onChange={(e) => switchTo(e.target.value === "intro")}>
+                    <option value="intro">
+                      {names}, with {first} in bcc
+                    </option>
+                    <option value="them">Only {first}</option>
+                  </Select>
+                </Field>
+              )}
+              <Field label={`Your reply to ${goes.to}${goes.bcc ? `, bcc ${goes.bcc}` : ""}${item.draft?.writtenBy === "ai" ? " (written by AI: read it first)" : ""}`}>
                 <textarea value={email.body} onChange={(e) => setEmail({ ...email, body: e.target.value })} rows={16} className="rounded-lg border border-line-2 bg-panel p-3 text-[16px] leading-relaxed text-ink focus:border-brass-strong focus:outline-none md:text-[15px]" />
               </Field>
               <details className="text-[14px]">
@@ -180,7 +214,7 @@ export function ReplyWaiting() {
                 </ul>
               )}
               <BigButton onClick={() => (problems.length ? toast.err(problems[0]) : void act("send"))} busy={!!busy}>
-                {busy === "send" ? "Sending…" : `Send to ${first} now`}
+                {busy === "send" ? "Sending…" : `Send to ${email.intro ? names : first} now`}
               </BigButton>
               <button type="button" onClick={() => (problems.length ? toast.err(problems[0]) : void act("draft"))} disabled={!!busy} className="min-h-12 rounded-xl border border-line-2 bg-panel text-[15px] font-medium text-ink disabled:opacity-60">
                 {item.state === "drafted" ? "Put this version in Gmail drafts too" : "Put in Gmail drafts instead"}

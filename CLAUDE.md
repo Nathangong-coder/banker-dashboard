@@ -2852,6 +2852,13 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **What may go out without opening the page** (`canOneTap`): sure + availability + calendar read + template-written + nothing to fill in + someone tracked. Then: 2 on the call, only after
   hearing it (1), or the timer (`autoAfter`, default never, QStash `run-reply`, only when an alert reached you). Every send: one claim (`rqs:`), only to `item.from.email`, only
   while their email is still the newest in the thread, calendar checked again for a keypress / timer.
+- **Introductions (owner, 2026-12-27: "it should bcc the original and direct message the other person"):** `replyIntro.ts` (pure): `introducedIn` = copied AND named as someone
+  to talk to (not an assistant booking a call, not a shared inbox) → To them, Bcc whoever introduced you, same thread (`recipientsOf`; every surface: alerts, website, phone app).
+  Fixed opening, then the model's note; asked for times = the template with real ones. Never one press / timer. The routes take a yes / no and use the people stored with the email,
+  never an address from the page. Old app builds don't send `canBcc`, so they only get a reply to the sender.
+- **"Have you applied?"** = `replyFacts.ts#applicationFact` (Applications list, Process board, `coverage.opened`) for that bank's SA in your summer; nothing on file or a no = `[Your answer: …]`.
+- **Replies end "Best,"** (`emailFormat.ts#REPLY_SIGN_OFF`, from the owner's own replies); first emails and follow-ups keep theirs. "They forwarded your resume" in
+  `replyExamples.ts` is the owner's own sent reply, without the names. Advice replies pick up THAT email's advice; vague advice gets a general answer.
 - **Channels:** Twilio call (`server/twilio.ts`, `/api/server/twilio/voice`, signature + own phone checked; second ring on no answer, which also gets past Focus), Pushover emergency
   (`server/pushover.ts`), Twilio SMS (off: US carriers block unregistered numbers), and the 9 PM text's channels (`server/texts.ts#sendOn`, moved out of the tick). Push / text never quote the email.
 - **Your keys on the server:** `brainsFrom(settings)` reads the synced vault for alerts and the phone's Smart reply only; never logged or returned. That usage isn't in Analytics.

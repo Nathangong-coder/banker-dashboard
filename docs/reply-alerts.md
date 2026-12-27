@@ -7,6 +7,10 @@ A banker emails you → Coverage reads it within seconds → your phone rings, t
   press 1 then 2 on the call.
 - **Anything else**: flagged as "Not about your availability". Your strongest AI model suggests a reply from the rules and
   examples in `src/lib/replyExamples.ts`. You read it and press Send; the call can't send it.
+- **They introduce you to a colleague** (copied and named in the email): the reply goes **To the colleague, with the banker
+  who introduced you in Bcc**, in the same thread. It thanks them, says they're moved to bcc, then talks to the colleague. "Who it goes to" on the page
+  switches it to a thank-you to the banker only. Never sent from the call or by the timer.
+- **"Have you applied?"** is answered from your Applications list for that bank and summer. Nothing on file = a blank you fill in.
 - Nothing goes to a banker by itself, unless you choose "After 5 / 10 / 15 minutes" on the page (availability only).
 
 Page: **Replies → Reply alerts** (`/reply-alerts`).

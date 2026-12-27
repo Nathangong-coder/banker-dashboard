@@ -8,6 +8,7 @@ import { demoReplies } from "@/lib/demoReplies";
 import { busyTimes, calendarConnected } from "@/lib/gcal";
 import { googleClientId, modelOptions, replySettings, strongestModel, usableKeys } from "@/lib/keys";
 import { AUTO_CHOICES, DEFAULT_ALERTS, TEST_BANKER, TEST_EMAILS, stepTimes, type AlertConfig, type Decision, type ReplyItem, type TestKind } from "@/lib/replyAlert";
+import { introWhy } from "@/lib/replyIntro";
 import { alertsApi, type AlertStatus } from "@/lib/replyAlertsClient";
 import { askSignIn, useSession } from "@/lib/session";
 import { serverCall } from "@/lib/serverSync";
@@ -145,7 +146,7 @@ export function ReplyAlerts() {
 }
 
 function ItemRow({ i }: { i: ReplyItem }) {
-  const about = i.noReply ? i.why : `${i.sure ? "" : "Not sure: "}${i.about === "availability" ? "about your availability" : "not about your availability"}`;
+  const about = i.noReply ? i.why : i.draft?.intro?.length ? introWhy(i.draft.intro) : `${i.sure ? "" : "Not sure: "}${i.about === "availability" ? "about your availability" : "not about your availability"}`;
   return (
     <li>
       <Link href={`/reply?i=${i.id}`} className="flex min-h-14 items-center gap-3 px-4 py-2.5 hover:bg-subtle">
@@ -457,6 +458,7 @@ function Sending({ cfg, saving, save }: { cfg: AlertConfig; saving: boolean; sav
 const KINDS: readonly (readonly [TestKind, string])[] = [
   ["availability", "Asks for times"],
   ["other", "Asks a question"],
+  ["intro", "Introduces a colleague"],
   ["custom", "Your own"],
 ];
 

@@ -9,7 +9,9 @@ import { extractSlots } from "../draftSlots";
 import { withSignature } from "../emailFormat";
 import { aiHeader, replySettings, usableKeys } from "../keys";
 import { ABOUT_QUESTION, decideAbout, needsTieBreak, rulesAbout, type About, type Decision } from "../replyAlert";
-import { SUGGEST_SYSTEM, finishSuggestion, suggestPrompt } from "../replySuggest";
+import type { AppFact } from "../replyFacts";
+import { introDraft, introHasTimes, type Person } from "../replyIntro";
+import { INTRO_SYSTEM, SUGGEST_SYSTEM, cleanSuggestion, finishSuggestion, suggestPrompt, type SuggestInput } from "../replySuggest";
 import { schedulingOf } from "../scheduling";
 import { composeReply, factsFor, finishReply, readReply, senderFor, withParsed, type ReplyDraft, type ReplyKind, type ReplyRead } from "../smartReply";
 import type { Contact, Settings, Template } from "../types";
@@ -115,7 +117,9 @@ export async function decideReply(o: { c: Contact; email: Incoming; settings: Se
 }
 
 export interface Written {
-  kind: ReplyKind | "suggested";
+  /** "intro" = written to the colleague they introduced you to (`intro`), with them in Bcc. */
+  kind: ReplyKind | "suggested" | "intro";
+  intro?: Person[];
   body: string;
   resume: boolean;
   notes: string[];
@@ -140,31 +144,60 @@ export interface WriteInput {
   /** You picked a kind of reply or one of their times yourself: always the template for it. */
   kind?: ReplyKind;
   at?: string;
+  /** The colleagues they introduced you to (replyIntro.ts#introducedIn). */
+  intro?: Person[];
+  /** What your Applications list says about their bank. */
+  application?: AppFact;
 }
 
 const modelOf = (req: Request) => aiUsageOf(req).at(-1)?.model;
+
+const PLAIN = (e: unknown) => `The AI didn't answer (${(e as Error).message.slice(0, 100)}), so this is the plain wording.`;
+
+/** To the colleague they introduced you to. Real times when they asked for some; else the model's note, or the plain one. */
+async function writeIntro(o: WriteInput, people: Person[]): Promise<Written> {
+  const { c, email, read, settings, brains } = o;
+  const base = { c, people, fromEmail: c.email, read, settings, busy: o.busy, now: o.now };
+  const extra: string[] = [];
+  let written: string | undefined;
+  if (brains.ai && !introHasTimes(read)) {
+    const input: SuggestInput = { c, text: email.text, prior: email.prior?.text, profile: settings.profile, resume: true, intro: people };
+    try {
+      const { text } = await within(WRITE_MS, (abortSignal) => withAi(brains.ai!, (model, opts) => generateText({ ...opts, abortSignal, model, system: INTRO_SYSTEM, prompt: suggestPrompt(input) })));
+      const s = cleanSuggestion(text, input);
+      if (!s.mid) throw new Error("an empty answer");
+      written = s.mid;
+      extra.push(...s.notes);
+    } catch (e) {
+      extra.push(PLAIN(e));
+    }
+  }
+  const d = introDraft({ ...base, written });
+  return { kind: "intro", intro: people, body: withSignature(d.body, settings.profile), resume: d.resume, notes: [...extra, ...d.notes], writtenBy: written ? "ai" : "template", model: written ? modelOf(brains.ai!) : undefined, at: d.at, tz: d.tz };
+}
 
 /** About your availability → your template with your real free times. Anything else → a suggested reply. */
 export async function writeReply(o: WriteInput): Promise<Written> {
   const { c, email, read, settings, brains } = o;
   const p = settings.profile;
+  if (o.intro?.length && !o.kind) return writeIntro(o, o.intro);
   const resume = read.resume || read.referral;
   let failed = "";
   if (o.about === "other" && !o.kind && brains.ai) {
     try {
-      const input = { c, text: email.text, prior: email.prior?.text, cc: email.cc, profile: p, resume };
+      const input = { c, text: email.text, prior: email.prior?.text, cc: email.cc, profile: p, resume, application: o.application };
       const { text } = await within(WRITE_MS, (abortSignal) => withAi(brains.ai!, (model, opts) => generateText({ ...opts, abortSignal, model, system: SUGGEST_SYSTEM, prompt: suggestPrompt(input) })));
       if (!text.trim()) throw new Error("an empty answer");
       const s = finishSuggestion(text, input);
       const d = composeReply({ c, text: email.text, read, kind: undefined, settings, templates: o.templates, busy: o.busy, now: o.now });
       return { kind: "suggested", body: withSignature(s.body, p), resume, notes: s.notes, writtenBy: "ai", model: modelOf(brains.ai), tz: read.tz, phone: read.phone, reminder: d.reminder };
     } catch (e) {
-      failed = `The AI didn't answer (${(e as Error).message.slice(0, 100)}), so this is the plain wording.`;
+      failed = PLAIN(e);
     }
   }
   // Everyone else says it's about your times: offer them even when the rules read it as something else.
   const kind = o.kind ?? (o.about === "availability" && read.kind !== "confirm" && read.kind !== "offer" ? "offer" : o.about === "other" && (read.kind === "confirm" || read.kind === "offer") ? "answer" : undefined);
-  const input = { c, text: email.text, read, kind, at: o.at, settings, templates: o.templates, busy: o.busy, now: o.now };
+  const input = { c, text: email.text, read, kind, at: o.at, settings, templates: o.templates, busy: o.busy, now: o.now, application: o.application };
   const d = composeReply(input);
   let fills: Record<string, string> | undefined;
   if (d.plain.length && brains.ai) {

@@ -7,7 +7,7 @@ import type { Contact } from "./types";
  */
 export interface ReplyDraft {
   theirs: { text: string; at?: string; subject: string; threadId?: string; inReplyTo?: string; id?: string };
-  draft: { kind: string; why: string; quote?: string; subject: string; body: string; resume: boolean; notes: string[]; at?: string; tz: string; theyInvite: boolean; phone?: string; suggestedBy?: string };
+  draft: { /** Written to the colleague they introduced you to; `bcc` = who introduced you. */ to?: string; bcc?: string; kind: string; why: string; quote?: string; subject: string; body: string; resume: boolean; notes: string[]; at?: string; tz: string; theyInvite: boolean; phone?: string; suggestedBy?: string };
   times: { at: string; label: string }[];
   kinds: { id: string; label: string }[];
   reminder?: { id: string; due: string; note: string; [k: string]: unknown };
@@ -27,7 +27,7 @@ export function savedText(c: Contact): string | undefined {
 }
 
 export const writeReply = (body: { id: string; text?: string; kind?: string; at?: string; tz?: string }) =>
-  api<ReplyDraft>("/api/mobile/reply", { body: { ...body, myTz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
+  api<ReplyDraft>("/api/mobile/reply", { body: { ...body, canBcc: true, myTz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
 
 /** What still has to be fixed before it can go into Gmail (the website's smartReply.ts#replyProblems). */
 export function problemsIn(body: string, resume: boolean): string[] {
@@ -48,7 +48,7 @@ export const DEMO_REPLIES: Record<string, { text: string; subject: string; kind:
     kind: "resume",
     why: "They asked for your resume",
     quote: "Can you send me your resume?",
-    body: "Hi Daniel,\n\nThank you so much for offering to help, it really means a lot to me! I've attached my resume, and please let me know if anything else would be helpful.\n\n[Your answer: What got you interested in banking?]\n\nThank you again for your time!\n\nSincerely,\nSample",
+    body: "Hi Daniel,\n\nThank you so much for offering to help, it really means a lot to me! I've attached my resume, and please let me know if anything else would be helpful.\n\n[Your answer: What got you interested in banking?]\n\nThank you again for your time!\n\nBest,\nSample",
     resume: true,
   },
   d15: {
@@ -57,7 +57,7 @@ export const DEMO_REPLIES: Record<string, { text: string; subject: string; kind:
     kind: "answer",
     why: "They shared advice",
     quote: "My advice is to get comfortable with accounting early and to practice walking through a deal out loud.",
-    body: "Hi Ruby,\n\nThank you so much for getting back to me! I really appreciate you taking the time to share your advice.\n\nThank you again for your time, and I hope we can stay in touch!\n\nSincerely,\nSample",
+    body: "Hi Ruby,\n\nThank you so much for getting back to me! I really appreciate you taking the time to share your advice.\n\nThank you again for your time, and I hope we can stay in touch!\n\nBest,\nSample",
     resume: false,
   },
 };

@@ -102,7 +102,7 @@ check("reach out in February → Feb 1", read(KINDS[22][1]).later?.due === "2027
   check("confirm: asks for a number it doesn't have", body.includes("best number to reach you"), body);
   check("confirm: the time goes to Send invite", d.at === "2027-01-07T19:00:00.000Z");
   check("confirm: says the calendar wasn't checked", d.notes.some((n) => /calendar wasn't checked/.test(n)), d.notes);
-  check("ends Sincerely, first name, blank line, signature", /Sincerely,\nAlex\n\nAlex Kim\n/.test(withSignature(body, profile)), withSignature(body, profile));
+  check("ends Best, first name, blank line, signature", /Best,\nAlex\n\nAlex Kim\n/.test(withSignature(body, profile)), withSignature(body, profile));
 }
 check("confirm: they send the invite", write(KINDS[4][1]).body.includes("keep an eye out for your invite"), write(KINDS[4][1]).body);
 check("confirm: asks for yours → your number", write("Thursday at 2pm works. What's your number?").body.includes("The best number to reach me is 555-010-0199."), write("Thursday at 2pm works. What's your number?").body);
@@ -123,7 +123,7 @@ check("confirm: asks for yours → your number", write("Thursday at 2pm works. W
   check("offer: next week's free hours in their zone", body.includes("(ET)") && body.includes("- Monday, Jan 11: 12 PM – 8 PM ET") && !/Jan [4-9]\b/.test(body), body);
   const aft = write(KINDS[8][1]).body;
   check("offer: Thursday afternoon only", aft.includes("- Thursday, Jan 7: 12 PM – 5 PM ET") && (aft.match(/^- /gm) ?? []).length === 1, aft);
-  check("offer: default template gets the sign-off", /Sincerely,\nAlex$/.test(body), body);
+  check("offer: default template gets the sign-off", /Best,\nAlex$/.test(body), body);
   const mine = write(KINDS[6][1], { settings: { ...settings, scheduling: { availability: DEFAULT_AVAILABILITY(PT), replyTemplate: "Hey {{first_name}}, free:\n\n{{availability}}\n\nBest,\n{{my_first_name}}" } } as Settings });
   check("offer: your own reply template word for word", mine.body.startsWith("Hey Maya, free:") && mine.body.endsWith("Best,\nAlex"), mine.body);
   const none = write(KINDS[6][1], { settings: { ...settings, scheduling: { availability: { ...DEFAULT_AVAILABILITY(PT), weekly: {} } } } as Settings });
@@ -192,7 +192,7 @@ check("decline: thanks them for recruiting", write(KINDS[26][1]).body.includes("
 }
 {
   // Every draft above, as written without the AI: each clock time, weekday and capitalized word comes from somewhere.
-  const starters = "Hi Thank I'm I'd I've I'll Here's Could Please Looking The Let Your Sincerely PM AM Fill Alex Maya ET PT If What";
+  const starters = "Hi Thank I'm I'd I've I'll Here's Could Please Looking The Let Your Sincerely Best PM AM Fill Alex Maya ET PT If What";
   for (const [, text] of KINDS)
     for (const kind of [undefined, "confirm", "offer", "resume", "answer", "later", "decline"] as (ReplyKind | undefined)[]) {
       const { d, r, body, facts } = write(text, { kind });

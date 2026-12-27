@@ -9,7 +9,7 @@ import { queueReplyJob } from "./jobs";
 import { mime, rawEmail } from "./mobile";
 import { PUSHOVER_KEY, cancelPushover, sendPushover, type PushoverKeys } from "./pushover";
 import { brainsFrom, decideReply, settingsFrom, writeReply } from "./replyDecide";
-import { busyFor } from "./smartReply";
+import { applicationFrom, busyFor, isAppDoc } from "./smartReply";
 import { sendOn, textSecrets } from "./texts";
 import { ring, textPhone } from "./twilio";
 import { readDocs } from "./userData";
@@ -20,6 +20,7 @@ import {
   DEFAULT_ALERTS,
   TEST_BANKER,
   TEST_EMAILS,
+  TEST_INTRO,
   alertText,
   canOneTap,
   inQuiet,
@@ -33,6 +34,7 @@ import {
   type StepName,
   type TestKind,
 } from "../replyAlert";
+import { introducedIn, othersOn, recipientsOf, type Person } from "../replyIntro";
 import { stripQuotedText } from "../replyTracking";
 import { freeAt, reSubject, replyProblems } from "../smartReply";
 import type { Contact, Settings, Template } from "../types";
@@ -300,15 +302,16 @@ async function readAndWrite(a: Account, conf: Conf, access: string, item: ReplyI
   item.text = text.slice(0, 4000);
   item.inReplyTo = raw.payload?.headers?.find((h) => h.name.toLowerCase() === "message-id")?.value;
   const me = a.google!.email.toLowerCase();
-  item.cc = item.test ? [] : [...toMsg(raw).to, ...toMsg(raw).cc].filter((x) => x.email && x.email !== item.from.email && x.email.toLowerCase() !== me).map((x) => personName(x.name) || nameFromAddress(x.email) || x.email).slice(0, 5);
   step(item, "read");
   if (isCalendarMail(item.subject)) {
     Object.assign(item, { noReply: "calendar", sure: true, why: "A calendar message: an invite, a new time, or a no" });
     return;
   }
   const mine = item.test ? undefined : msgs.slice(0, at).findLast((m) => m.labelIds?.includes("SENT"));
-  const docs = await readDocs(conf.uid, (k) => k === "s:settings" || k === "s:templates");
+  const docs = await readDocs(conf.uid, (k) => k === "s:settings" || k === "s:templates" || isAppDoc(k));
   const settings: Settings = settingsFrom(docs["s:settings"], a.tz);
+  item.copied = item.test ? (item.test.kind === "intro" ? [{ name: TEST_INTRO, email: me }] : []) : othersOn([...toMsg(raw).to, ...toMsg(raw).cc], item.from.email, { name: settings.profile.name, emails: [me, settings.profile.email] });
+  item.cc = item.copied.map((x) => x.name).slice(0, 5);
   const to = [...toMsg(raw).to, ...toMsg(raw).cc].map((x) => x.email.toLowerCase());
   if (!item.test && !mine && (to.length > 8 || ![me, settings.profile.email.toLowerCase()].some((x) => x && to.includes(x)))) {
     Object.assign(item, { noReply: "group", sure: true, why: "Sent to a group, not to you alone" });
@@ -322,15 +325,16 @@ async function readAndWrite(a: Account, conf: Conf, access: string, item: ReplyI
   const [{ read, decision }, busy] = await Promise.all([decideReply({ c, email, settings, brains }), busyFor(a, access, now)]);
   Object.assign(item, { about: decision.about, sure: decision.sure, why: decision.why, by: decision.by, quote: read.quote });
   step(item, "decided");
-  if (decision.about === "other" && read.ackOnly) {
+  const intro = introducedIn(text, item.copied);
+  if (decision.about === "other" && read.ackOnly && !intro.length) {
     item.noReply = "thanks";
     item.why = "They only said thanks, so there's nothing to answer";
     return;
   }
-  const w = await writeReply({ c, email, read, about: decision.about, settings, templates, busy, now, brains });
+  const w = await writeReply({ c, email, read, about: decision.about, settings, templates, busy, now, brains, intro, application: applicationFrom(docs, c.bank, settings, a.tz) });
   const subject = reSubject(item.subject);
   const notes = [...w.notes, ...(!who.contactId && !item.test ? [`${who.name} isn't in your tracker${w.kind === "offer" || w.kind === "confirm" ? ", so check the time zone" : ""}.`] : [])];
-  item.draft = { subject, body: w.body, kind: w.kind, resume: w.resume, at: w.at, tz: w.tz, notes, writtenBy: w.writtenBy, model: w.model };
+  item.draft = { subject, body: w.body, kind: w.kind, intro: w.intro, resume: w.resume, at: w.at, tz: w.tz, notes, writtenBy: w.writtenBy, model: w.model };
   item.oneTap = canOneTap({ about: decision.about, sure: decision.sure, busyRead: !!busy, draft: item.draft, problems: replyProblems(w.body, w.resume) }) && (!!who.contactId || !!item.test);
   step(item, "drafted");
 }
@@ -386,7 +390,7 @@ async function stillNewest(a: Account, access: string, i: ReplyItem) {
 }
 
 /** Send the reply in their thread, once. `edited` = what the page has in its boxes; a keypress or the timer sends only the stored one. */
-export async function sendItem(a: Account, uid: string, i: ReplyItem, by: NonNullable<ReplyItem["doneBy"]>, edited?: { subject: string; body: string; resume: boolean }) {
+export async function sendItem(a: Account, uid: string, i: ReplyItem, by: NonNullable<ReplyItem["doneBy"]>, edited?: { subject: string; body: string; resume: boolean; intro?: Person[] }) {
   const d = edited ?? i.draft;
   if (i.state !== "waiting" && i.state !== "drafted") throw new HttpError(409, i.state === "sent" ? "This reply was already sent." : "This one is already taken care of.");
   if (!d) throw new HttpError(409, "There's no reply to send yet.");
@@ -402,12 +406,12 @@ export async function sendItem(a: Account, uid: string, i: ReplyItem, by: NonNul
       const busy = await busyFor(a, access, new Date());
       if (!busy || !freeAt(new Date(i.draft.at), settings, busy, new Date())) throw new HttpError(409, "Your calendar has changed since this was written. Check the time first.");
     }
-    const { raw, attached } = await rawEmail(uid, { to: i.from.email, subject: d.subject, body: d.body, resume: d.resume, inReplyTo: i.inReplyTo });
+    const { raw, attached } = await rawEmail(uid, { ...recipientsOf(i.from.email, d.intro), subject: d.subject, body: d.body, resume: d.resume, inReplyTo: i.inReplyTo });
     if (d.resume && !attached) throw new HttpError(409, "There's no resume in your account. Add it in Settings → Profile, or untick it.");
     step(i, "approved");
     await gmail(access, "/messages/send", { method: "POST", body: JSON.stringify({ raw, threadId: i.threadId }) });
     step(i, "delivered");
-    if (i.draft) i.draft = { ...i.draft, subject: d.subject, body: d.body, resume: d.resume };
+    if (i.draft) i.draft = { ...i.draft, subject: d.subject, body: d.body, resume: d.resume, intro: d.intro };
     await settle(a, i, "sent", by);
   } catch (e) {
     await db().del(SENDING(a.id, i.id));
