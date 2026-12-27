@@ -209,6 +209,7 @@ export const MORE: NavCategory[] = [
     label: "Reports",
     icon: BarChart3,
     pages: [{ href: "/analytics", label: "Analytics", icon: BarChart3, hint: "What gets replies, email opens, AI usage and cost" }],
+    also: ["/compare"], // a preview on made-up numbers: linked from Analytics for the owner and in the demo only
   },
   // No Agent tab (owner, 2026-12-03: "don't make an agent tab, make things use agents as a default"): the browser
   // agent backs up the fixed steps where they run; its settings are Settings → Data → AI backup.

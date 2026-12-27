@@ -2960,10 +2960,25 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 ## No split pies; the page fills itself in (owner, 2026-12-27; `check:tags`)
 
 - **Why:** "i don't know if i like split pie charts… you can try stacked bar charts like with deepseek usage", "generate 3 mockups for me to choose from", "make sure that this can auto-apply to my data".
-- **Three chart styles** (`components/EmailCharts.tsx`, icon switch at the top, `?chart=`, localStorage `coverage:analytics:chart`): `results` (default: one stacked bar per group, length = emails sent,
-  replied / opened / nothing seen; two cards a row), `weeks` (stacked columns per week, one color per group, plain groups gray, ordered ones one hue), `range` (two dots with their likely range).
-  They are there for the owner to choose from: once they pick, delete the other two and the switch. No split or filling pies, no progress rings on this page.
+- **Two chart styles, both kept** (owner, 2026-12-27: "both styles 1 & 2 are helpful… 3rd display is a bit weird"; `components/EmailCharts.tsx`, switch at the top, `?chart=`, localStorage `coverage:analytics:chart`):
+  `results` "Totals" (default: one stacked bar per group, length = emails sent, replied / opened / nothing seen; two cards a row), `weeks` "By week" (stacked columns per week, one color per group, plain
+  groups gray, ordered ones one hue). No split or filling pies, no progress rings, no dot-and-range charts on this page.
 - **Nothing to press:** opening Analytics (`TagNow`) or a background sync reads and tags everyone not read yet, until done (`emailTagsRun.ts#tagSentEmails` → `emailTags.ts#readInTurns`: 10 people a
   call, waits when Gmail asks to slow down, stops after 3 tries in a row). Only "sync by hand" still shows a link to press. A raised `TAGGER` or a new wording re-reads by itself the same way.
 - Needs Connect Google with "View your email messages"; without it the page says so and links there. Opens only exist for emails sent with open tracking on.
 - Tested 2026-12-27: 34 made-up people in a browser with a stand-in for the server route (one "slow down", and one run without access). **Not run:** the owner's real Gmail (needs a deploy).
+
+## Comparison with other students: a preview (owner, 2026-12-27; `check:compare`)
+
+- **Why:** "how do your response rates compare to others? what might be the reasons why?… same people, same subject but diff time, or you just go to different schools… fellow wolverine vs bruin… diff hook same person".
+  "please start to build that and mock up what it'd look like". So: the rules are real, the numbers are not.
+- **`/compare`** (`components/Compare.tsx`; linked from Analytics in the demo and for owner / admins only, not in the menus): **every number is made up** (`lib/compareExample.ts`), your side too. Never
+  put someone's real emails next to the invented students. The "Example numbers" bar stays until the data is real.
+- **`lib/compare.ts`** (pure): `compare` = the gap split into reasons that add up exactly (a model learned from the OTHER students' emails × how much more of each thing you do; the rest = "Everything else").
+  `bySchool` = what naming the school ADDS over a plain email to the same kind of people: never rank schools by raw rates; `schoolNote` only calls a school different when it clearly is. `sameBanker` = two
+  students, one banker, one thing different, one pair per banker. `lib/logit.ts` is the shared model (also behind the "Fellow …" tab).
+- **Privacy rules already in the code:** `toShared` is all one email would share (kinds, never names, addresses, bank names or text; school from the fixed list in `lib/schools.ts`). Groups under 5 students
+  are never shown (`MIN_STUDENTS`); the chart of students needs 20 (`MIN_CROWD`).
+- **To go live (not built, the owner decides):** opt-in switch (off by default), a server store of `SharedEmail`s with the banker scrambled by a server secret, delete on opt-out / account delete, privacy page. It
+  needs at least 5 students, and 5 per school for the school rows; the sign-up cap is 80.
+- Checked 2026-12-27 on the 127.0.0.1 demo at 1440 / 390 px, light and dark.

@@ -1,22 +1,19 @@
 "use client";
 
 import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { ChartBarStacked, ChartCandlestick, ChartColumnStacked } from "lucide-react";
+import { ChartBarStacked, ChartColumnStacked } from "lucide-react";
 import { StackedBars, Swatch } from "@/components/charts";
-import { IconToggleGroup } from "@/components/crm";
 import { MIN_EMAILS, fates, weeklyGroups, type Group, type Lens, type Measure, type Rate } from "@/lib/emailInsights";
 import type { Contact } from "@/lib/types";
 import { cn, dateFormat } from "@/lib/util";
 
 /**
- * Three ways to draw the same groups on Analytics → Replies & opens (owner, 2026-12-27: no split pies; "you can try
- * stacked bar charts like with deepseek usage"). Same groups, same numbers, same clicks; `components/EmailAnalytics.tsx`
- * keeps the one you picked.
+ * Two ways to draw the same groups on Analytics → Replies & opens (owner, 2026-12-27: "both styles 1 & 2 are helpful…
+ * see volume of what type of email sent + what % of response rate"). Same groups, same numbers, same clicks.
  *  - weeks: stacked columns over time, one color per group, with the rates as rows beside it.
  *  - results: one stacked bar per group, as long as the emails you sent, split into replied / opened / nothing yet.
- *  - range: opened and replied as two dots on one line, with how sure the number is around them.
  */
-export type ChartView = "weeks" | "results" | "range";
+export type ChartView = "weeks" | "results";
 
 export const OPENED = "var(--chart-1)";
 export const REPLIED = "var(--chart-3)";
@@ -195,74 +192,9 @@ function Bar({ r, color, best, expect, none }: { r: Rate; color: string; best: n
   );
 }
 
-/* ---------------- range: two dots on one line ---------------- */
-
-export function RangeView({ lens, groups, todo, onPick }: ViewProps) {
-  // The line ends where the numbers do: 25, 50, 75 or 100%.
-  const top = Math.min(1, Math.ceil(Math.max(0.25, ...groups.flatMap((g) => [g.opened.of ? Math.min(g.opened.hi, g.opened.rate + 0.15) : 0, g.replied.rate])) * 4) / 4);
-  const x = (v: number) => `${Math.min(100, (v / top) * 100)}%`;
-  const [bo, br] = [bestOf(groups, "opened"), bestOf(groups, "replied")];
-  const cols = todo ? "grid-cols-[minmax(0,1fr)_40px_52px_52px] sm:grid-cols-[180px_40px_minmax(0,1fr)_60px_60px_84px]" : "grid-cols-[minmax(0,1fr)_40px_52px_52px] sm:grid-cols-[180px_40px_minmax(0,1fr)_60px_60px]";
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * top);
-  return (
-    <div className="-mx-2">
-      <div className={cn("grid items-end gap-x-3 px-2 pb-1.5 text-[12px] text-muted", cols)}>
-        <span>{lens.label}</span>
-        <span className="text-right">Sent</span>
-        <span className="relative mx-3 hidden h-4 text-[11px] sm:block" aria-hidden>
-          {ticks.map((t) => (
-            <span key={t} className="num absolute -translate-x-1/2" style={{ left: x(t) }}>
-              {Math.round(t * 100)}%
-            </span>
-          ))}
-        </span>
-        <span className="text-right">Opened</span>
-        <span className="text-right">Replied</span>
-        {todo && <span className="hidden text-right sm:block">Not emailed</span>}
-      </div>
-      {groups.map((g, i) => (
-        <Fragment key={g.key}>
-          <Under g={g} prev={groups[i - 1]} span="px-2" />
-          <button type="button" onClick={() => onPick(g)} className={cn(rowClass, cols, "min-h-11 py-1.5 sm:min-h-10")}>
-            <span className="min-w-0 truncate text-ink group-hover/row:underline">{g.label}</span>
-            <span className="num text-right text-ink-2">{g.sent}</span>
-            <span className="relative mx-3 h-6 max-sm:order-last max-sm:col-span-full" aria-hidden>
-              {ticks.map((t) => (
-                <span key={t} className="absolute inset-y-0 w-px bg-line" style={{ left: x(t) }} />
-              ))}
-              <Dot r={g.opened} color={OPENED} x={x} expect={g.expected?.opened} />
-              <Dot r={g.replied} color={REPLIED} x={x} expect={g.expected?.replied} />
-            </span>
-            <span className="text-right">
-              <Rated r={g.opened} best={bo} none="—" />
-            </span>
-            <span className="text-right">
-              <Rated r={g.replied} best={br} none="new" />
-            </span>
-            {todo && <span className="num hidden text-right text-ink-2 sm:block">{todo.get(g.key)?.length ?? 0}</span>}
-          </button>
-        </Fragment>
-      ))}
-    </div>
-  );
-}
-
-/** One rate: a dot, and a soft band for where the real number probably is. `expect` = the fair line for a tie. */
-function Dot({ r, color, x, expect }: { r: Rate; color: string; x: (v: number) => string; expect?: number }) {
-  if (!r.of) return null;
-  return (
-    <span className={cn("absolute inset-0", few(r) && "opacity-45")}>
-      <span className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full opacity-30" style={{ left: x(r.lo), width: `calc(${x(r.hi)} - ${x(r.lo)})`, background: color }} />
-      {expect !== undefined && <span className="absolute top-1/2 h-4 w-[2px] -translate-x-1/2 -translate-y-1/2 ring-2 ring-panel" style={{ left: x(expect), background: `color-mix(in oklab, ${color} 55%, var(--ink))` }} />}
-      <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-panel" style={{ left: x(r.rate), background: color }} />
-    </span>
-  );
-}
-
-const VIEWS: { id: ChartView; label: string; icon: ReactNode }[] = [
-  { id: "results", label: "What came of them", icon: <ChartBarStacked className="size-4" /> },
-  { id: "weeks", label: "Week by week", icon: <ChartColumnStacked className="size-4" /> },
-  { id: "range", label: "How sure it is", icon: <ChartCandlestick className="size-4 rotate-90" /> },
+const VIEWS: { id: ChartView; label: string; hint: string; icon: ReactNode }[] = [
+  { id: "results", label: "Totals", hint: "One bar per kind of email: how many you sent, and what came of them", icon: <ChartBarStacked className="size-4" /> },
+  { id: "weeks", label: "By week", hint: "A column per week, one color per kind of email", icon: <ChartColumnStacked className="size-4" /> },
 ];
 const KEY = "coverage:analytics:chart";
 /** The one you picked last, in this browser (`?chart=` wins). */
@@ -284,20 +216,25 @@ export function useChartView(): [ChartView, (v: ChartView) => void] {
     },
   ];
 }
-export const ChartPicker = ({ value, onChange }: { value: ChartView; onChange: (v: ChartView) => void }) => <IconToggleGroup label="Show as" value={value} onChange={onChange} options={VIEWS} />;
+export const ChartPicker = ({ value, onChange }: { value: ChartView; onChange: (v: ChartView) => void }) => (
+  <div role="group" aria-label="Show as" className="inline-flex h-8 overflow-hidden rounded border border-line-2 bg-panel text-[13px] max-sm:h-11">
+    {VIEWS.map((v) => (
+      <button key={v.id} type="button" title={v.hint} aria-pressed={value === v.id} onClick={() => onChange(v.id)} className={cn("flex items-center gap-1.5 border-l border-line-2 px-2.5 first:border-l-0", value === v.id ? "bg-brass-soft font-semibold text-brass-ink" : "text-ink-2 hover:bg-hover")}>
+        {v.icon} {v.label}
+      </button>
+    ))}
+  </div>
+);
 
-/** What the colors mean, once per page view that needs it. */
-export function Legend({ view, className }: { view: ChartView; className?: string }): ReactNode {
-  if (view === "weeks") return null;
-  const items = view === "results" ? [["Replied", REPLIED], ["Opened, no reply", OPENED], ["Nothing seen yet", SILENT]] : [["Opened", OPENED], ["Replied", REPLIED]];
+/** What the colors mean. */
+export function Legend({ className }: { className?: string }): ReactNode {
   return (
     <ul className={cn("flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-2", className)}>
-      {items.map(([l, c]) => (
+      {[["Replied", REPLIED], ["Opened, no reply", OPENED], ["Nothing seen yet", SILENT]].map(([l, c]) => (
         <li key={l} className="flex items-center gap-1.5">
           <Swatch color={c} /> {l}
         </li>
       ))}
-      {view === "range" && <li className="text-muted">Soft band = where the real number probably is</li>}
     </ul>
   );
 }

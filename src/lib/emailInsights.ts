@@ -200,7 +200,7 @@ export function sections(kind: RowKind, ctx: InsightCtx): Section[] {
       {
         id: "tie",
         label: "Fellow …",
-        help: "Each tie on its own. You can only name a tie someone really has, so comparing them head to head isn't fair: they go to different people. The number after “vs” (the upright line in the other two charts) fixes that. It is how similar people (same kind of bank, title and tailored or not) reacted when no tie was named. Above it = naming the tie helped.",
+        help: "Each tie on its own. You can only name a tie someone really has, so comparing them head to head isn't fair: they go to different people. The number after “vs” (the upright line in By week) fixes that. It is how similar people (same kind of bank, title and tailored or not) reacted when no tie was named. Above it = naming the tie helped.",
         of: pick(of("connection").map((t) => (t.id === "tie-none" ? { ...t, label: NO_TIE } : t)), undefined, tie),
         ties: true,
         notes: (g) => [tieNote(g, "opened"), tieNote(g, "replied")],
@@ -428,10 +428,9 @@ export const HELP: { id: string; q: string; a: string[] }[] = [
     id: "chart",
     q: "How do I read the charts?",
     a: [
-      "Every row is a group of emails, with the share they opened and the share they answered on the right. Press a row to see the emails behind it. The three buttons at the top show the same emails three ways.",
-      "What came of them: one bar per group, longer when you sent more. Green is answered, blue is opened with no answer, gray is nothing seen yet (not opened, or not tracked).",
-      "Week by week: a column per week, one color per group. Pick whether it counts emails sent, opened or answered.",
-      "How sure it is: blue is opened, green is answered. The soft band around each dot is where the real number probably is, and it gets shorter as you send more.",
+      "Every row is a group of emails, with the share they opened and the share they answered on the right. Press a row to see the emails behind it. The two buttons at the top show the same emails two ways.",
+      "Totals: one bar per group, longer when you sent more. Green is answered, blue is opened with no answer, gray is nothing seen yet (not opened, or not tracked).",
+      "By week: a column per week, one color per group. Pick whether it counts emails sent, opened or answered.",
     ],
   },
   { id: "replied", q: "What counts as replied?", a: ["They wrote back at least once, or you had a call. Out-of-office messages and bounces don't count.", `“Then went quiet” is part of it: they answered, you wrote back, and nothing came for ${QUIET_AFTER_DAYS} days.`, "A reply counts for the first email and for the follow-up it came after."] },

@@ -15,6 +15,7 @@ import type { Group, Key } from "./emailInsights";
 import { affinityOf, rulesOf, seniorSkipReason, type Affinity, type OutreachRules, type SchoolGroup } from "./outreach";
 import { seniorityOf } from "./peopleSearch";
 import { wasSent } from "./experiments";
+import { fitLogit } from "./logit";
 
 export const NO_TIE = "no tie named";
 /** Emails with nothing shared needed before a line is drawn. */
@@ -29,24 +30,6 @@ const kindsOf = (r: EmailRow, tiers: (c: Contact) => string): string[] => {
   return [`bank:${tiers(r.contact)}`, `level:${seniorityOf(r.contact.position ?? "") ?? "?"}`, `tailored:${tags.some((t) => /^tailored/.test(t))}`, `step:${r.step}`];
 };
 
-/** Solves A x = b (small, symmetric, positive definite here). */
-function solve(A: number[][], b: number[]): number[] {
-  const n = b.length;
-  const m = A.map((row, i) => [...row, b[i]]);
-  for (let i = 0; i < n; i++) {
-    let p = i;
-    for (let k = i + 1; k < n; k++) if (Math.abs(m[k][i]) > Math.abs(m[p][i])) p = k;
-    [m[i], m[p]] = [m[p], m[i]];
-    for (let k = i + 1; k < n; k++) {
-      const f = m[k][i] / m[i][i];
-      for (let j = i; j <= n; j++) m[k][j] -= f * m[i][j];
-    }
-  }
-  const x = new Array<number>(n).fill(0);
-  for (let i = n - 1; i >= 0; i--) x[i] = (m[i][n] - x.reduce((a, v, j) => (j > i ? a + m[i][j] * v : a), 0)) / m[i][i];
-  return x;
-}
-
 /** How strongly a kind of person is pulled to the average: about this many emails' worth of doubt. */
 const PULL = 2;
 
@@ -54,35 +37,11 @@ const PULL = 2;
 export function learnPlain(rows: EmailRow[], yes: Yes, tiers: (c: Contact) => string): { of: number; chance: (r: EmailRow) => number } | undefined {
   const list = rows.flatMap((r) => {
     const y = (r.first ?? r.tags).includes("tie-none") ? yes(r) : undefined;
-    return y === undefined ? [] : [{ y: y ? 1 : 0, k: kindsOf(r, tiers) }];
+    return y === undefined ? [] : [{ yes: y, traits: kindsOf(r, tiers) }];
   });
   if (list.length < BASE_EMAILS) return undefined;
-  const names = [...new Set(list.flatMap((x) => x.k))];
-  const at = new Map(names.map((n, i) => [n, i + 1]));
-  const d = names.length + 1;
-  const cols = (k: string[]) => [0, ...k.flatMap((n) => at.get(n) ?? [])];
-  // Half a yes and half a no on top, so 0% or 100% stays finite.
-  const mean = (list.reduce((a, x) => a + x.y, 0) + 0.5) / (list.length + 1);
-  const w = new Array<number>(d).fill(0);
-  w[0] = Math.log(mean / (1 - mean));
-  const base = w[0];
-  const p = (c: number[], v: number[]) => 1 / (1 + Math.exp(-c.reduce((a, i) => a + v[i], 0)));
-  for (let step = 0; step < 15; step++) {
-    const H = Array.from({ length: d }, (_, i) => Array.from({ length: d }, (_, j) => (i === j ? (i ? PULL : 0.25) : 0)));
-    const g = w.map((v, i) => (i ? -PULL * v : -0.25 * (v - base)));
-    for (const x of list) {
-      const c = cols(x.k);
-      const q = p(c, w);
-      for (const i of c) {
-        g[i] += x.y - q;
-        for (const j of c) H[i][j] += q * (1 - q);
-      }
-    }
-    const move = solve(H, g);
-    move.forEach((v, i) => (w[i] += Math.max(-2, Math.min(2, v))));
-    if (move.every((v) => Math.abs(v) < 1e-6)) break;
-  }
-  return { of: list.length, chance: (r) => p(cols(kindsOf(r, tiers)), w) };
+  const fit = fitLogit(list, () => PULL);
+  return { of: fit.of, chance: (r) => fit.chance(kindsOf(r, tiers)) };
 }
 
 /** Adds the line to each tie: what these same people would have done with nothing shared. */

@@ -33,6 +33,10 @@
 - The owner will rewrite the tailored email: add "tailored-v2" to `emailTags.ts#TAILORED`, keep v1.
 - `npm run bench:draft` with real keys: which cheap models write a good question (only used when you turn one on).
 
+## Comparison with other students: preview built 2026-12-27 (CLAUDE.md), left to do
+
+- [ ] Owner: decide if students may share their numbers (opt-in). Then: switch in Settings, server store, delete on opt-out, privacy page, swap `compareExample.ts` for the real pool.
+
 ## UI polish, second pass (owner, 2026-12-02: "remind me to have us polish the UI again… second-pass")
 
 The CRM redesign (docs/DESIGN.md) is in, and the 12-01 accessibility tour fixed labels / hidden pages. Next pass:

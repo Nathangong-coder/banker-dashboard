@@ -5,7 +5,7 @@ import { ChevronDown, CircleHelp, Loader2, Plus, Trash2, X } from "lucide-react"
 import Link from "@/components/Link";
 import { StackedBars, Swatch } from "@/components/charts";
 import { Tabs } from "@/components/crm";
-import { ChartPicker, Legend, OPENED, REPLIED, RangeView, ResultsView, SILENT, WeeksView, day, pct, useChartView, type ChartView } from "@/components/EmailCharts";
+import { ChartPicker, Legend, OPENED, REPLIED, ResultsView, SILENT, WeeksView, day, pct, useChartView, type ChartView } from "@/components/EmailCharts";
 import { Button, Card, Input, Modal, Select, toast } from "@/components/ui";
 import { funnel } from "@/lib/analytics";
 import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeksOf, type Group, type Rate, type Section } from "@/lib/emailInsights";
@@ -169,7 +169,7 @@ function Overview({ rows, opens, kind, now, onHelp }: { rows: EmailRow[]; opens:
         <div className="min-w-0 p-5">
           <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-1">
             <h3 className="text-[14px] font-semibold">Emails sent each week</h3>
-            <Legend view="results" className="sm:ml-auto" />
+            <Legend className="sm:ml-auto" />
           </div>
           <StackedBars buckets={weeks.map((w) => w.week)} series={series} format={(v) => String(Math.round(v))} tick={day} title={(w) => `Week of ${day(w)}`} height={200} label="Emails sent each week" />
         </div>
@@ -219,7 +219,7 @@ function SectionCard({ section, view, now, rows, opens, tags, tiers, waiting, on
   const restRows = useMemo(() => rest.flatMap((g) => g.rows), [rest]);
   const shown: Group[] = rest.length ? [...top, { key: "rest", label: `${rest.length} more`, ...numbersOf(restRows, opens), rows: restRows }] : top;
   const enough = shown.filter((g) => g.replied.of >= MIN_EMAILS).length > 1;
-  const View = view === "weeks" ? WeeksView : view === "range" ? RangeView : ResultsView;
+  const View = view === "weeks" ? WeeksView : ResultsView;
 
   return (
     <Card className={className}>
@@ -238,7 +238,7 @@ function SectionCard({ section, view, now, rows, opens, tags, tiers, waiting, on
           <View key={lens.id} lens={lens} groups={shown} opens={opens} now={now} todo={todo} onPick={(g) => (g.key === "rest" ? setEvery(true) : setOpen(g))} />
           <div>
             {shown.some((g) => g.expected?.replied !== undefined || g.expected?.opened !== undefined) && (
-              <p className="mt-3 text-[12px] text-muted">{view === "results" ? "“vs”" : "The upright line"} is what similar people did when no tie was named.</p>
+              <p className={cn("mt-3 text-[12px] text-muted", view === "weeks" && "max-sm:hidden")}>{view === "results" ? "“vs”" : "The upright line"} is what similar people did when no tie was named.</p>
             )}
             {unused.length > 0 && (
               <p className="mt-2 text-[12px] text-muted">
