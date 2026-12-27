@@ -235,17 +235,19 @@ export function demoState() {
   const UA = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
   const messages = contacts
     .filter((c) => c.sentAt && c.email)
-    .map((c, i) => {
-      const sent = Date.parse(c.sentAt!);
+    .flatMap((c) => [{ c, step: 0, at: c.sentAt! }, ...(c.mail?.messages.filter((m) => m.dir === "out").map((m) => m.at) ?? [c.sentAt!, ...(c.followUps && c.lastTouchAt ? [c.lastTouchAt] : [])]).slice(1).map((at, n) => ({ c, step: n + 1, at }))])
+    .map(({ c, step, at }, i) => {
+      const sent = Date.parse(at);
       const opens = i % 3 === 2 ? 0 : 1 + (i % 4);
       return {
         id: `demo_tm_${i}`,
         to: [c.email.toLowerCase()],
         subject: c.mail?.messages?.[0]?.subject ?? "UCLA Student Seeking to Connect",
-        kind: "first" as const,
+        kind: step ? ("follow-up" as const) : ("first" as const),
+        step,
         contactId: c.id,
         createdAt: new Date(sent - 3_600_000).toISOString(),
-        sentAt: c.sentAt,
+        sentAt: at,
         source: "coverage" as const,
         hits: Array.from({ length: opens }, (_, k) => ({ id: `demo_h_${i}_${k}`, at: new Date(sent + (2 + k * 19 + (i % 5)) * 3_600_000).toISOString(), ua: UA, city: ["New York", "San Francisco", "Los Angeles"][i % 3], country: "US", ipHash: `demo${i}`, net: "google-proxy" as const })),
         seen: [],

@@ -2859,7 +2859,22 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   - About to be sent: read live from the draft (Drafts step 2 shows them; Analytics' "Going out" column).
 - **When the owner changes the tailored email:** add "tailored-v2" at the top of `TAILORED` with words only the new text has, keep v1. `check:tags` fails while the app writes a tailored
   email no version matches. They can also do it themselves: Analytics → Your own tags (`settings.emailTagRules`; "…" = anything in between).
-- **Analytics → Outreach** is built on tags (`components/EmailTagAnalytics.tsx`): numbers per tag and group with the likely range, a tag filter that also narrows "Engaged-reply rate by", click a tag = its
-  emails. Under 3 days old with no answer isn't counted. An answer counts for the first email and for the follow-up it came after. The Email lab can compare by Approach / Connection too.
+- **Analytics** is built on tags (see the next section). Under 3 days old with no answer isn't counted. An answer counts for the first email and for the follow-up it came after. The Email lab can compare by Approach / Connection too.
 - Traps: v1 covers October's path emails too (older opener and ask), so compare the Opener / Ask tags as well. Privacy page §3 says sent emails are read for this.
 - Tested 2026-12-27: the 127.0.0.1 demo at 1440 / 390 px, the route + tagging against a fake Gmail (28 people, a rate limit, HTML-only mail). **Not run:** the owner's real Gmail (needs a deploy), real LinkedIn profiles.
+
+## Analytics = one card per question, opened and replied alike (owner, 2026-12-27; `check:tags`)
+
+- **Why:** "the current UI is very dubious… % opened and % replied should look similar… separated by section but very similar… a way to expand and see what these mean".
+  Before the tags, Analytics compared what the dashboard had *recorded* on the contact (`draftMeta`, `trial`, `followUpLog`), so mail written or changed in Gmail was missing or guessed.
+- **`lib/emailInsights.ts`** (pure): `sections(kind, ctx)` → lenses (`of(row)` = the ONE group an email is in, so the pies add up) → `groupsOf` → `Numbers` (sent, replied, opened, each
+  a rate with its likely range). First emails: Tailored or template, The hook, Who you're writing to, When you send, Where they work. Follow-ups: Which follow-up, When you send, Who, Where
+  (a follow-up takes its tie from the first email, `EmailRow.first`). To add a comparison, add a lens with a `help` sentence; nothing else.
+- **Rules:** opened = tracked emails only, per email (`emailOpens`), and one they answered was opened. Under 8 emails (`MIN_EMAILS`) = pale row and slice, never named as best. `takeaway` says "unlikely to be
+  luck" only with 30+ on both sides and p < 0.05. Not counted: under 3 days old without an answer, bounced, met / introduced / known first, test contacts with a personal address.
+- **`components/EmailAnalytics.tsx`**: two rings (Opened, Replied), then one `SectionCard` per section: `charts.tsx#FillPie` (slice width = emails, filled AREA = rate, blue opened, green replied) beside the same
+  numbers as rows; click = its emails. Help = a side panel (`HELP` + each lens' help + `emailTags.ts#tagHelp` per tag); the "?" on a card opens it there. Keep both numbers drawn the same way.
+- **Tagger 2** (tested on 82 of the owner's real sent emails, read only, nothing kept in the repo): new tags "tailored - by hand", "something else you share", older tech and opener lines, "says you applied", "other follow-up";
+  "known" people (introduced, met before) aren't cold. A new personalised wording that reads as template = add it to `TAILORED`, raise `TAGGER`.
+- The Email opens tab is gone (numbers in the rings; every open is on /tracking).
+- Click-tested 2026-12-27 on the 127.0.0.1 demo at 1440 / 390 px, light and dark. **Not run:** the page with the owner's real contacts and opens (needs a deploy).

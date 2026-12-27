@@ -75,7 +75,7 @@ export const TIME_BUCKETS = [
   { id: "t17", label: "5–8pm", from: 17, to: 20 },
   { id: "t20", label: "After 8pm", from: 20, to: 24 },
 ];
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Windows offered for send-time experiments (recipient's local time). */
 export const TIME_WINDOWS = [

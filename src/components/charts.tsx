@@ -32,7 +32,7 @@ function niceMax(max: number) {
  * Stacked columns: one per bucket, one segment per series (2 px gaps, 4 px rounded top), tooltip per column. `tick` =
  * the short axis label, `title` = the tooltip's; axis labels are spaced by the chart's own width (one per ~72 px).
  */
-export function StackedBars({ buckets, series, format, tick, title, height = 200 }: { buckets: string[]; series: Series[]; format: (v: number) => string; tick: (bucket: string) => string; title: (bucket: string) => string; height?: number }) {
+export function StackedBars({ buckets, series, format, tick, title, height = 200, label = "Usage by period" }: { buckets: string[]; series: Series[]; format: (v: number) => string; tick: (bucket: string) => string; title: (bucket: string) => string; height?: number; label?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
@@ -61,7 +61,7 @@ export function StackedBars({ buckets, series, format, tick, title, height = 200
           {lines.map((f) => (
             <div key={f} className={cn("absolute inset-x-0 border-t", f === 0 ? "border-line-2" : "border-dashed border-line")} style={{ top: `${(1 - f) * 100}%` }} aria-hidden />
           ))}
-          <div className="absolute inset-0 flex items-end gap-px" role="list" aria-label="Usage by period">
+          <div className="absolute inset-0 flex items-end gap-px" role="list" aria-label={label}>
             {buckets.map((b, i) => {
               const parts = series.filter((s) => (s.values[i] ?? 0) > 0);
               const label = `${title(b)}: ${format(totals[i])}${parts.length > 1 ? ` (${parts.map((s) => `${s.label} ${format(s.values[i])}`).join(", ")})` : ""}`;
@@ -80,7 +80,7 @@ export function StackedBars({ buckets, series, format, tick, title, height = 200
                   {parts.map((s, j) => (
                     <div
                       key={s.key}
-                      className={cn("w-full", j === parts.length - 1 && "rounded-t-[4px]")}
+                      className={cn("mx-auto w-full max-w-6", j === parts.length - 1 && "rounded-t-[4px]")}
                       style={{ height: `${((s.values[i] ?? 0) / top) * 100}%`, minHeight: 2, background: s.color, opacity: s.opacity ?? 1 }}
                     />
                   ))}
@@ -131,7 +131,7 @@ export function Pie({ slices, format, center, size = 168 }: { slices: { key: str
   const shown = hover ? slices.find((s) => s.key === hover) : undefined;
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg viewBox="0 0 36 36" className="size-full -rotate-90" role="img" aria-label={slices.map((s) => `${s.label} ${format(s.value)}`).join(", ")}>
+      <svg viewBox="-1 -1 38 38" className="size-full -rotate-90" role="img" aria-label={slices.map((s) => `${s.label} ${format(s.value)}`).join(", ")}>
         <circle cx="18" cy="18" r={r} fill="none" stroke="var(--track)" strokeWidth="5" />
         {total > 0 &&
           slices.map((s) => {
@@ -184,6 +184,55 @@ export function Sparkline({ values, color = "var(--chart-1)", height = 36 }: { v
     <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="w-full" style={{ height }} aria-hidden>
       <polygon points={`0,30 ${pts.join(" ")} 100,30`} fill={color} opacity={0.18} />
       <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/* ---------------- the pie that fills ---------------- */
+
+export interface FillSlice {
+  key: string;
+  label: string;
+  /** How wide: how many there are. */
+  value: number;
+  /** How full (0 to 1), one per layer, drawn in order. */
+  fills: (number | undefined)[];
+  /** Too few to trust: drawn pale, like its row. */
+  pale?: boolean;
+}
+const spot = (turn: number, r: number) => `${(Math.sin(turn * 2 * Math.PI) * r).toFixed(3)},${(-Math.cos(turn * 2 * Math.PI) * r).toFixed(3)}`;
+const wedge = (from: number, to: number, r: number) => (to - from >= 0.9999 ? `M0,${-r}A${r},${r} 0 1 1 0,${r}A${r},${r} 0 1 1 0,${-r}Z` : `M0,0L${spot(from, r)}A${r},${r} 0 ${to - from > 0.5 ? 1 : 0} 1 ${spot(to, r)}Z`);
+
+/**
+ * A pie whose slices fill from the middle: width = how many, colored AREA = the rate (radius is the square root, so a
+ * slice that looks half full is 50%). Two layers at most, always next to a table with the same rows, which is also
+ * what a keyboard or a screen reader uses; pointing at a slice tells the parent (`onHover`), which lights up the row.
+ */
+export function FillPie({ slices, colors, hover, onHover, onPick, size = 220, label }: { slices: FillSlice[]; colors: string[]; hover: string | null; onHover: (key: string | null) => void; onPick?: (key: string) => void; size?: number; label: string }) {
+  const total = sum(slices.map((s) => s.value)) || 1;
+  const arcs = slices.map((s, i) => {
+    const from = sum(slices.slice(0, i).map((x) => x.value)) / total;
+    return { s, from, to: from + s.value / total };
+  });
+  return (
+    <svg viewBox="-104 -104 208 208" className="max-w-full" style={{ width: size, height: size }} role="img" aria-label={label}>
+      {arcs.map(({ s, from, to }) => (
+        <g key={s.key} onMouseEnter={() => onHover(s.key)} onMouseLeave={() => onHover(null)} onClick={() => onPick?.(s.key)} className={cn("transition-opacity duration-150", onPick && "cursor-pointer", hover && hover !== s.key && "opacity-35")}>
+          <path d={wedge(from, to, 100)} fill="var(--track)" />
+          <g className="pie-fill" fillOpacity={s.pale ? 0.45 : 1}>{s.fills.map((f, i) => (f ? <path key={i} d={wedge(from, to, 100 * Math.sqrt(Math.min(1, f)))} fill={colors[i]} /> : null))}</g>
+          {arcs.length > 1 && <path d={wedge(from, to, 104)} fill="none" stroke="var(--panel)" strokeWidth="2.5" strokeLinejoin="round" />}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** The same pie as a small key: which slice a row is. */
+export function SliceMark({ from, to, on }: { from: number; to: number; on?: boolean }) {
+  return (
+    <svg viewBox="-10 -10 20 20" className="size-[18px] shrink-0" aria-hidden>
+      <circle r="9.5" fill="var(--track)" />
+      <path d={wedge(from, to, 9.5)} fill={on ? "var(--ink)" : "var(--muted)"} />
     </svg>
   );
 }

@@ -4,12 +4,14 @@
  * are recognized, your own tags win, follow-ups and answers are counted on the right email, and the numbers add up.
  */
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, FOLLOW_UP_NEW, ORIGINAL_BASE, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "../src/lib/defaults";
-import { TAILORED, emailRows, groupStats, tagDue, tagFirst, tagFollowUp, tagList, tagSent, tagStats, taggerKey, validRule, withTag, type SentEmail } from "../src/lib/emailTags";
+import { TAILORED, emailRows, tagDue, tagFirst, tagFollowUp, tagList, tagHelp, tagSent, taggerKey, validRule, withTag, type SentEmail } from "../src/lib/emailTags";
 import { OUTREACH_EXPERIMENT_IDS as X, composeOutreach, tailorCandidates } from "../src/lib/outreach";
 import { putQuestion } from "../src/lib/draftSlots";
 import { plainQuestion } from "../src/lib/tailorFacts";
 import { withSignature } from "../src/lib/emailFormat";
 import { fillPlaceholders } from "../src/lib/template";
+import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, sections, takeaway, weeksOf } from "../src/lib/emailInsights";
+import type { TrackedMessage } from "../src/lib/opens";
 import type { Contact, Settings } from "../src/lib/types";
 
 let failed = 0;
@@ -75,6 +77,23 @@ const v0 = "Hi Ana,\n\nI hope this email finds you well! My name is Alex Rivera.
 ok(tagFirst("Fellow UC Student Seeking to Connect", v0, S).join() === "tailored-v1,tie-system,ask-short,opener-well", "a path sentence from October, curly quotes and a line break in it", tagFirst("Fellow UC Student Seeking to Connect", v0, S));
 ok(tagFirst("Quick question", "Hi Ana, are you free on Friday? Best, Alex\n\nAlex Rivera\nUCLA Class of 2029", S).join() === "other-wording,tie-none", "an email of your own wording, and a signature isn't a tie", tagFirst("Quick question", "Hi Ana, are you free on Friday? Best, Alex\n\nAlex Rivera\nUCLA Class of 2029", S));
 
+// Wordings the owner sent by hand (found in their sent mail, 2026-12-27); names and firms made up.
+const hand = (subject: string, line: string) => tagFirst(subject, `Hi Ana,\n\nI hope your week is going well! ${line}`, S);
+const byHand: [string, string, string, string][] = [
+  ["Fellow UC Student Seeking to Connect", "As a fellow UC student, I'd love to hear how your time at UC Davis shaped your path to Northgate.", "tailored-other", "tie-system"],
+  ["UCLA Student Seeking to Connect", "I'm really interested in your journey from consulting to investment banking at Northgate.", "tailored-other", "tie-none"],
+  ["UCLA Student Seeking to Connect", "Your path through Alder Row's generalist program stood out to me.", "tailored-v1", "tie-none"],
+  ["UCLA Student Seeking to Connect", "I would love to learn more about your work in the healthcare group at Northgate.", "tailored-other", "tie-none"],
+  ["UCLA Student Seeking to Connect", "Seeing as how you attended USC, I know there is a close relationship between our schools. I am interested in learning more about investment banking at Northgate.", "template", "tie-city"],
+  ["Fellow CFA Member Seeking to Connect", "I noticed you were a CFA charterholder; I recently joined the program.", "tailored-other", "tie-other"],
+];
+for (const [subject, line, approach, tie] of byHand) ok(hand(subject, line).includes(approach) && hand(subject, line).includes(tie), `"${line.slice(0, 52)}…" is ${approach}, ${tie}`, hand(subject, line));
+ok(hand("x", "I recently had a great conversation with Maya about Northgate.").includes("chat-mention") && !hand("x", "I had a great conversation with a few people.").includes("chat-mention"), "naming someone you talked to there; not \"a few people\"");
+const kindOf = (text: string) => tagSent({ id: "k", at: "2026-10-01T00:00:00Z", subject: "Fellow Bruin Seeking to Connect", text }, S).kind;
+ok(kindOf("Hi Ana, I don't know if you remember, but I chatted with you in October.") === "known" && kindOf("Thank you Maya for connecting me with Ana!") === "known" && kindOf(v0) === "cold", "someone you already know isn't a cold email");
+const fuTags = tagFollowUp("Re: x", "Hi Ana, I just wanted to follow up on my last email. Since then I talked to Maya at Northgate and I've applied for the summer program.", S);
+ok(fuTags.includes("chat-mention") && fuTags.includes("applied-line"), "a follow-up's extra lines", fuTags);
+
 console.log("\n— Your own tags");
 const own: Settings = { ...S, emailTagRules: [{ id: "own-2", label: "tailored - v2", phrase: "Your move from … to … caught my eye", category: "approach" }, { id: "own-x", label: "mentions golf", phrase: "you golf", category: "yours" }] };
 const v2 = "Hi Ana, Your move from Alder Row to  Northgate caught my eye, and I saw you golf.";
@@ -113,11 +132,40 @@ const uc = write(person({ school: "UC Davis" }));
 const list = [engaged(read([sent(20, first.body)], {})), read([sent(20, first.body)], {}), read([sent(1, first.body)], {}), read([sent(20, uc.body, uc.subject)], {}), engaged(read([sent(20, write(person({ comment: "Chinese, UCLA" })).body, "Fellow Chinese Bruin Seeking to Connect")], {})), person({ draft: { subject: first.subject, body: first.body, createdAt: "" } })];
 const all = emailRows(list, S, NOW);
 const T = tagList(S);
-const st = (id: string) => tagStats(all, T, new Map([[list[0].id, true], [list[1].id, false]])).find((x) => x.tag.id === id)!;
-ok(st("tailored-v1").sent === 3 && st("tailored-v1").counted === 2 && st("tailored-v1").engaged === 1 && st("tailored-v1").rate === 0.5 && st("tailored-v1").upcoming === 1, "tailored - v1: 3 sent, 2 old enough to count, 1 answered, 1 going out", st("tailored-v1"));
-ok(st("tailored-v1").tracked === 2 && st("tailored-v1").opened === 1, "opens only for tracked emails");
-const g = groupStats(all, T);
-ok(g.map((x) => `${x.tag.label}:${x.sent}`).join() === "Same uni:4,Other uni:1,Background:1", "Same uni against Other uni; an email counts once per group", g.map((x) => [x.tag.label, x.sent]));
+const track = (c: Contact, open: boolean, step = 0): TrackedMessage => ({ id: `${c.id}-${step}`, to: [c.email], subject: "", kind: step ? "follow-up" : "first", step, contactId: c.id, createdAt: day(20), sentAt: day(20), source: "coverage", seen: [], hits: open ? [{ id: "h", at: day(18), ua: "Mozilla/5.0 (via ggpht.com GoogleImageProxy)", ipHash: "x", net: "google-proxy" }] as never : [] });
+const mx = { "example.com": "google" as const };
+const opens = emailOpens([track(list[0], false), track(list[1], true), track(list[3], false), track(list[2], true), track(list[1], true, 1)], mx);
+ok(opens.size === 5 && opens.get(`${list[1].id}:0`) === true && opens.get(`${list[1].id}:1`) === true && opens.get(`${list[3].id}:0`) === false, "opens are kept per email, not per person", [...opens]);
+const ctx = { settings: S, templates: DEFAULT_TEMPLATES, tiers: new Map<string, string>() };
+const lens = (id: string, kind: "first" | "followup" = "first") => sections(kind, ctx).flatMap((x) => x.lenses).find((l) => l.id === id)!;
+const N = numbersOf(all, opens);
+ok(N.sent === 5 && N.waiting === 1 && N.upcoming === 1 && N.replied.of === 4 && N.replied.n === 2, "5 sent: 1 too new, 4 count, 2 answered, 1 going out", N);
+ok(N.opened.of === 3 && N.opened.n === 2, "opened: only tracked emails old enough to count; one they answered was opened", N.opened);
+const v1 = groupsOf(lens("approach"), all, opens).groups.find((x) => x.key === "tailored-v1")!;
+ok(v1.sent === 3 && v1.replied.of === 2 && v1.replied.rate === 0.5 && v1.replied.lo < 0.5 && v1.replied.hi > 0.5, "tailored - v1: 3 sent, 1 of 2 answered, with a likely range", { ...v1, rows: 0 });
+const g = groupsOf(lens("connection"), all, opens).groups;
+ok(g.map((x) => `${x.label}:${x.sent}`).join() === "Same uni:4,Other uni:1", "what you share: each email once, same uni before background", g.map((x) => [x.label, x.sent]));
+let odd = 0;
+for (const kind of ["first", "followup"] as const)
+  for (const s of sections(kind, ctx))
+    for (const l of s.lenses) {
+      const list2 = all.concat(silent).filter((r) => r.kind === kind);
+      const { groups, left } = groupsOf(l, list2, opens);
+      const sentN = list2.filter((r) => r.outcome !== "upcoming").length;
+      if (groups.reduce((a, x) => a + x.sent, 0) + left !== sentN || !l.help || new Set(groups.map((x) => x.key)).size !== groups.length) odd++;
+    }
+ok(!odd, "every comparison puts each email in one group (a pie of them adds up) and explains itself", odd);
+ok(groupsOf(lens("gap", "followup"), silent.filter((r) => r.kind === "followup"), opens).groups.map((x) => x.label).join() === "6 to 8 days", "days waited before a follow-up", silent.map((r) => r.gap));
+const fake = (label: string, n: number, of: number) => ({ ...v1, key: label, label, sent: of, replied: { n, of, rate: n / of, lo: 0, hi: 1 } });
+ok(/too few emails/.test(takeaway([fake("A", 1, 2), fake("B", 3, 20)], "replied")) && MIN_EMAILS === 8, "under 8 emails: no winner");
+const sure = [fake("A", 40, 100), fake("B", 10, 100)];
+ok(/could still be luck/.test(takeaway([fake("A", 4, 20), fake("B", 2, 20)], "replied")) && takeaway(sure, "replied") === "Most replies: A, 40% against 10% for B. That gap is unlikely to be luck.", "a lead is only called real when it is", takeaway(sure, "replied"));
+ok(rows(read([sent(20, first.body), sent(13, fu(1))], {}))[1].first?.includes("tie-school"), "a follow-up keeps the tie its first email named");
+const weeks = weeksOf(all, opens, 12, NOW);
+ok(weeks.length === 12 && weeks.reduce((a, w) => a + w.replied + w.opened + w.silent, 0) === 5, "week by week adds up to the emails sent", weeks);
+const unexplained = T.filter((x) => x.category !== "opener" && !tagHelp(x.id, S));
+ok(!unexplained.length && HELP.every((h) => h.a.length), "the help explains every tag", unexplained.map((x) => x.id));
+ok(!rows(read([sent(20, first.body)], { email: "someone@gmail.com" })).length, "a test contact (personal address) isn't counted");
 ok(withTag(all, "group:Same uni", T).length === 5 && withTag(all, "tie-system", T).length === 1 && withTag(all, "", T).length === 6, "the filter narrows to a tag or a group");
 
 console.log(failed ? `\n${failed} failed` : "\nAll email-tag checks passed.");
