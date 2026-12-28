@@ -10,6 +10,8 @@ export const maxDuration = 60;
 
 const Body = z.object({
   contact: z.object({ id: z.string().max(200), name: z.string().max(200), firstName: z.string().max(100), bank: z.string().max(200), region: z.string().max(20), location: z.string().max(200).default(""), position: z.string().max(300).default(""), email: z.string().max(200).optional(), phone: z.string().max(40).optional() }),
+  /** Your notes from the last chat with them, for the note to a colleague they introduced you to. */
+  talked: z.string().max(800).optional(),
   text: z.string().trim().min(1).max(6000),
   signature: z.string().max(4000).optional(),
   at: z.iso.datetime(),
@@ -38,7 +40,7 @@ export async function POST(req: Request) {
     if (!parsed.success) throw new HttpError(400, "Paste the email first.");
     const b = parsed.data;
     const settings = settingsFrom(JSON.stringify({ profile: b.profile, scheduling: b.scheduling }), "America/Los_Angeles");
-    const c = b.contact as unknown as Contact;
+    const c = { ...b.contact, chats: b.talked ? [{ id: "talked", at: b.at, notes: b.talked }] : [] } as unknown as Contact;
     const email = { text: b.text, signature: b.signature, at: new Date(b.at), prior: b.prior && { text: b.prior.text, at: new Date(b.prior.at) }, cc: b.copied.map((p) => p.name).slice(0, 5) };
     const intro = b.intro ? b.copied.slice(0, 3) : introducedIn(b.text, b.copied);
     const brains = { jev: jevKeys(req), ai: req.headers.get("x-ai") ? req : null };

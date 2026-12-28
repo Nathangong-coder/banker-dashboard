@@ -35,7 +35,7 @@ gcloud pubsub topics add-iam-policy-binding coverage-gmail --member=serviceAccou
 Make up a long random secret (`openssl rand -hex 24`), then, with your site's address and that secret:
 
 ```bash
-gcloud pubsub subscriptions create coverage-gmail-push --topic=coverage-gmail --push-endpoint="https://YOUR-SITE/api/gmail/push?k=YOUR-SECRET" --ack-deadline=100
+gcloud pubsub subscriptions create coverage-gmail-push --topic=coverage-gmail --push-endpoint="https://YOUR-SITE/api/gmail/push?k=YOUR-SECRET" --ack-deadline=100 --expiration-period=never
 ```
 
 In Vercel → Settings → Environment Variables (Production), then redeploy:
