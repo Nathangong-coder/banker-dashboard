@@ -2376,6 +2376,7 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   ink-2, muted, line, line-2, subtle, hover, track, navy, brass = accent, brass-strong = accent that carries text / button fill,
   brass-hover, brass-ink = accent text on brass-soft, top-*, side-*, chart, chart-soft). `npm run check:contrast` checks every theme.
   The accent fills are deeper than HubSpot's #ff7a59 so white button text passes AA.
+- **Font files live in `src/app/fonts/`** (`next/font/local`). Never `next/font/google`: it downloads during the build, and Google's answer broke two Vercel builds (2026-12-27).
 - **Font:** Lexend Deca everywhere, headings included (`--font-serif` maps to the sans; no serif). IBM Plex Mono only for code-ish text.
 - **Page pattern:** PageHeader (title, one muted line, ≤1 primary Button + a `Menu` "⋯" for the rest) → a row of `Kpi` tiles →
   one table-style Card with a toolbar (Segmented tabs left, filter right), uppercase muted column headers on bg-subtle, Badge pills
