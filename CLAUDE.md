@@ -2877,6 +2877,9 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **Suggested replies learn a voice, not cases (owner, same day: "don't make it so hard-coded but analyze the vibe, warmth, and words used"):** `replyExamples.ts` = how to think about the email, the voice (written from
   how the owner really answers bankers), what must be true, and made-up emails with `thinking` + `reply`. The model never sees the examples' names. This replaces the word-for-word "forwarded your resume"
   example. An introduction opens with the owner's own line ("Thank you, Theo, for connecting me with Jordan; … I'm moving you to bcc to spare your inbox.").
+- **Marked up by the owner (2026-12-27, 19 replies):** shorter; no last line that asks for or shows interest in one more thing; "Completely understand" / "No worries" only answer an apology (else "Got it"); calmer than you'd
+  think; loose is fine ("Haha - noted, thanks!"). Their own wordings are the examples now, and the plain "later" / "decline" replies follow them. An introduction says what you learned from the introducer
+  (`replySuggest.ts#talkedAbout` = your newest chat notes with them, sent to your own model for that note only), or leaves a blank.
 
 ## First emails that ask about something on their LinkedIn (owner, 2026-12-26; `check:tailor`)
 

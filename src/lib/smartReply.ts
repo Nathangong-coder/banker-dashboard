@@ -543,8 +543,8 @@ const STARTER: Record<Exclude<ReplyKind, "offer">, string> = {
   confirm: `Hi {{first_name}},\n\nThank you so much for getting back to me! {{date}} at {{time}} works great for me.{{call_line}}\n\nLooking forward to speaking with you!\n\n${END}`,
   resume: `Hi {{first_name}},\n\n{{resume_thanks}} I've attached my resume, and please let me know if anything else would be helpful.\n\nThank you again for your time!\n\n${END}`,
   answer: `Hi {{first_name}},\n\nThank you so much for getting back to me!{{thanks}}\n\nThank you again for your time, and I hope we can stay in touch!\n\n${END}`,
-  later: `Hi {{first_name}},\n\nThank you so much for getting back to me! I completely understand, and I'll reach out again {{later}}.\n\nThank you again for your time!\n\n${END}`,
-  decline: `Hi {{first_name}},\n\nThank you so much for getting back to me, I completely understand.{{recruiting}} I really appreciate you taking the time to reply, and I wish you all the best!\n\n${END}`,
+  later: `Hi {{first_name}},\n\nGot it, thank you for letting me know! I'll follow up {{later}}.\n\n${END}`,
+  decline: `Hi {{first_name}},\n\nGot it, thank you for letting me know!{{recruiting}}\n\nI appreciate you getting back to me; hopefully our paths cross at some point.\n\n${END}`,
 };
 
 export interface ReplyInput {
@@ -721,7 +721,7 @@ export function composeReply(o: ReplyInput): ReplyDraft {
       r.person?.cc ? `Thank you so much for connecting me with ${r.person.name}!` : r.person ? `Thank you so much for pointing me to ${r.person.name}, I'll reach out to them!` : r.referral ? "Thank you so much for offering to help, it really means a lot to me!" : "Thank you so much for getting back to me!",
     thanks: () => (r.bookingLink ? " I'll pick a time on your calendar." : thanksLine()),
     later: () => laterWord,
-    recruiting: () => (r.toRecruiting ? " Thank you for pointing me to your recruiting team as well." : ""),
+    recruiting: () => (r.toRecruiting ? " I'll go through your recruiting team." : ""),
   };
   const fields = (s: string) => s.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => vals[k]?.() ?? m);
   // Your own template's [[AI: …]] blanks: plain wording = a bracket you fill in.
@@ -770,7 +770,7 @@ export function composeReply(o: ReplyInput): ReplyDraft {
 const WHEN_WORDS = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b|\b(?:noon|midnight|today|tonight|tomorrow|mornings?|afternoons?|evenings?|weekend|next (?:week|month|year)|this (?:week|month))\b|\bo(?:'|’)clock\b|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (?:am|pm|thirty|o)\b/gi;
 /** Words a sentence may open with; anything else capitalized has to come from the facts. */
 const OPENERS = new Set(
-  "i i'm i've i'd i'll my me we our you your you're they their that that's this these those the a an and but so as at in on for to from with it it's thank thanks hearing learning reading knowing having seeing getting understanding what how when while since given really especially definitely absolutely yes no both also currently right one".split(" "),
+  "i i'm i've i'd i'll my me we our you your you're they their that that's this these those the a an and but so as at in on for to from with it it's thank thanks hearing learning reading knowing having seeing getting understanding what how when while since given really especially definitely absolutely yes no both also currently right one got not yet noted haha hope hopefully congratulations enjoy unsure".split(" "),
 );
 const FIRMS = [...new Set(STARTER_TARGETS.map((t) => t.name.toLowerCase()))];
 const wordsOf = (s: string) => new Set((s.toLowerCase().replace(/[’]/g, "'").match(/[a-z0-9&'.+-]+/g) ?? []).flatMap((w) => [w, w.replace(/^[.'-]+|[.'-]+$/g, ""), w.replace(/'s$/, "")]));

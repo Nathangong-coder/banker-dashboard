@@ -10,7 +10,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { CMD, redis, unknown } from "./memory-store.mjs";
 
-const PORT = 4141;
+const PORT = 4147;
 const base = `http://127.0.0.1:${PORT}`;
 const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 const site = spawn(process.execPath, [path.resolve("node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(PORT)], {

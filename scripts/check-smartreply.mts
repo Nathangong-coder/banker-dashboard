@@ -147,8 +147,8 @@ check("confirm: asks for yours → your number", write("Thursday at 2pm works. W
 }
 {
   const { d, body } = write(KINDS[22][1]);
-  check("later: says when, sets the reminder", body.includes("I'll reach out again in February.") && d.reminder?.due === "2027-02-01" && !d.resume, { body, r: d.reminder });
-  check("later: “next month” isn't repeated as if said today", write(KINDS[23][1]).body.includes("I'll reach out again then."), write(KINDS[23][1]).body);
+  check("later: says when, sets the reminder", body.includes("I'll follow up in February.") && d.reminder?.due === "2027-02-01" && !d.resume, { body, r: d.reminder });
+  check("later: “next month” isn't repeated as if said today", write(KINDS[23][1]).body.includes("I'll follow up then."), write(KINDS[23][1]).body);
   check("later: once it's February, your times", write(KINDS[22][1], { now: new Date("2027-02-02T20:00:00Z") }).d.kind === "offer");
 }
 check("decline: gracious, no resume, no ask", !write(KINDS[25][1]).d.resume && !/time to chat|\?/.test(write(KINDS[25][1]).body), write(KINDS[25][1]).body);

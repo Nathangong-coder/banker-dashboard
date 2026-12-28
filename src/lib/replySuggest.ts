@@ -24,6 +24,19 @@ export interface SuggestInput {
   application?: AppFact;
   /** Who they introduced you to: the note goes to them. */
   intro?: Person[];
+  /** What you and the banker who introduced you talked about (`talkedAbout`), for the note to their colleague. */
+  talked?: string;
+}
+
+/** The newest chat you logged with them, without your ratings: what makes a note to their colleague specific. */
+export function talkedAbout(c: Pick<Contact, "chats">): string | undefined {
+  const chat = (c.chats ?? []).filter((x) => x.notes?.trim()).sort((a, b) => b.at.localeCompare(a.at))[0];
+  const text = (chat?.notes ?? "")
+    .split("\n")
+    .filter((l) => !/\brating\b|^\s*\d{1,2}(?:\.\d)?\s*\/\s*10\s*$/i.test(l))
+    .join("\n")
+    .trim();
+  return text.slice(0, 800) || undefined;
 }
 
 const EXAMPLES = (list: ReplyExample[]) => `EXAMPLES (made-up people). They show the voice and the thinking, they aren't a list of cases: most emails won't match any of them. Do the same thinking about the email in front of you, and never reuse a fact, a joke or a whole sentence from here.\n\n${list.map((e) => `THEIR EMAIL: ${e.theirs}${e.you ? `\nSTUDENT: ${e.you}` : ""}\nTHINKING: ${e.thinking}\nREPLY: ${e.reply}`).join("\n\n")}`;
@@ -58,6 +71,7 @@ export function suggestPrompt(o: SuggestInput): string {
     `RESUME ATTACHED: ${o.resume ? "yes" : "no"}`,
     o.intro?.length ? `WRITE TO: ${firstNames(o.intro)} (${o.intro.map((p) => p.name).join(", ")})` : `APPLICATION: ${o.application?.line ?? "nothing on file"}`,
     `${o.intro?.length ? "INTRODUCED BY" : "BANKER"}: ${o.c.name}${o.c.position ? `, ${o.c.position}` : ""}${o.c.bank ? `, ${o.c.bank}` : ""}`,
+    o.intro?.length ? `TALKED ABOUT WITH ${o.c.name.split(" ")[0]} (the student's private notes): ${o.talked ?? "nothing on file"}` : "",
     o.cc?.length ? `ALSO ON THEIR EMAIL: ${o.cc.join(", ")}` : "",
     o.prior ? `THE STUDENT'S EMAIL BEFORE IT\n"""\n${clip(o.prior, 2500)}\n"""` : "",
     `THE BANKER'S EMAIL${o.intro?.length ? "" : " (answer this)"}\n"""\n${clip(o.text, 5000)}\n"""`,
@@ -67,7 +81,7 @@ export function suggestPrompt(o: SuggestInput): string {
 }
 
 /** Everything a suggestion may take facts from. */
-const factsOf = (o: SuggestInput) => [o.text, o.prior ?? "", o.c.name, o.c.bank, o.c.position ?? "", o.application?.line ?? "", ...(o.cc ?? []), ...(o.intro ?? []).map((p) => p.name), o.intro?.length ? "this week, next week" : "", ...Object.values(senderFor(o.profile))].join("\n");
+const factsOf = (o: SuggestInput) => [o.text, o.prior ?? "", o.talked ?? "", o.c.name, o.c.bank, o.c.position ?? "", o.application?.line ?? "", ...(o.cc ?? []), ...(o.intro ?? []).map((p) => p.name), o.intro?.length ? "this week, next week" : "", ...Object.values(senderFor(o.profile))].join("\n");
 
 /** Things in the text nobody gave the model, ignoring the capital that only starts a sentence and your own brackets. */
 export function unsupported(body: string, facts: string): string[] {
