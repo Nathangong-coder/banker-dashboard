@@ -84,7 +84,7 @@ export default function AgentPractice() {
       <div className="mx-auto max-w-xl px-4 py-8">
         <p className="text-xs uppercase tracking-wide text-muted">Practice site · nothing is sent anywhere</p>
         <h1 className="mt-1 text-2xl font-semibold text-ink">Example Partners: 2028 Summer Analyst</h1>
-        <p className="mt-1 text-sm text-muted">A fake application for testing the Coverage browser agent.</p>
+        <p className="mt-1 text-sm text-muted">A made-up application to try Autofill on.</p>
 
         {confirmation ? (
           <Card className="mt-6 p-6 text-center">

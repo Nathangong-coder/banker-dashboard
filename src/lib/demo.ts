@@ -234,6 +234,8 @@ export function demoState() {
     recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
     onboarding: { doneAt: ago(1) },
   };
+  // My info, so Autofill has something to type (the stores' reviewers try it on /agent-practice). Identity questions stay blank.
+  const applyProfile = { ...EMPTY_APPLY.profile, firstName: "Alex", lastName: "Kim", email: "alex.kim@example.com", phone: "555-010-0199", city: "Los Angeles", state: "California", country: "United States", linkedin: "https://www.linkedin.com/in/alex-kim-sample/", school: "University of California, Los Angeles", degree: "Bachelor of Arts", major: "Economics", gpa: "3.8", gradDate: `${gradYear}-06-15`, authorized: "yes" as const, sponsorNow: "no" as const, sponsorFuture: "no" as const, over18: "yes" as const };
   // Reminders for To-do (2026-12-16): one you added, one Coverage read in an email.
   const today = new Date().toISOString().slice(0, 10);
   const maya = contacts.find((c) => c.name === "Maya Okafor");
@@ -289,5 +291,5 @@ export function demoState() {
     c.emailTags = { key, at: new Date().toISOString(), emails: times.map((at, n) => sent(`demo-e-${i}-${n}`, at, n ? followUpTemplate({ ...as, followUps: n - 1 }, DEFAULT_TEMPLATES)! : OUTREACH_TEMPLATE)) };
   }
   settings.tracking = { ...(settings.tracking ?? {}), on: true, since: ago(40) } as typeof settings.tracking;
-  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
+  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs, profile: applyProfile }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
 }

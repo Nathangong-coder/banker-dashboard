@@ -1,6 +1,6 @@
 // The toolbar popup: looks at the tab you're on and offers what Coverage can do there. Each site lives in sites/*.js.
 // Nothing runs on a page until you click a button here (that click is what grants "activeTab" access to the tab).
-import { getDashboard } from "./settings.js";
+import { getDashboard, isDashboardPage } from "./settings.js";
 import { captureLinkedIn, captureLinkedInJob, captureUrl, isLinkedIn, isLinkedInJob, isProfile, jobCaptureUrl } from "./sites/linkedin.js";
 import { sitePattern } from "./sites/apply.js";
 // lab:start
@@ -266,7 +266,7 @@ async function applyView(tab) {
       el("p", {}, `Filled ${r.filled} field${r.filled === 1 ? "" : "s"}${r.ai ? ` (${r.ai} AI draft${r.ai === 1 ? "" : "s"})` : ""}${r.job ? ` for ${r.job.company}${r.job.role ? ` · ${r.job.role}` : ""}` : ""}.`),
       r.aiError ? el("p", { class: "error" }, `AI answers: ${r.aiError}`) : "",
       left.length ? el("p", { class: "muted" }, `${left.length} left for you (listed on the page).`) : "",
-      next,
+      next ?? "",
       el("p", { class: "muted" }, "Read every field, then press Submit yourself. Coverage never submits."),
       done,
     );
@@ -351,7 +351,7 @@ async function main() {
   if (tab?.id && isHandshakeJob(tab.url)) return handshakeView(tab);
   // lab:end
   if (tab?.id && isLinkedIn(tab.url)) await linkedInView(tab);
-  else if (tab?.id && /^https?:\/\//.test(tab.url ?? "") && !tab.url.startsWith(dashboard)) await applyView(tab);
+  else if (tab?.id && /^https?:\/\//.test(tab.url ?? "") && !isDashboardPage(tab.url, dashboard)) await applyView(tab);
   else otherView();
 }
 

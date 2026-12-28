@@ -20,7 +20,7 @@
 //
 // lab:end
 // The job page never talks to the extension: it only gets values typed into its fields.
-import { getDashboard } from "./settings.js";
+import { getDashboard, isDashboardPage } from "./settings.js";
 import { loginFor } from "./vault.js";
 import {
   clickNext,
@@ -148,7 +148,7 @@ async function fillPage(tabId, confirmed, opts = {}) {
   const dashboard = await getDashboard();
   if (!/^https?:\/\//.test(tab.url ?? "")) throw new Error("Open the application page first.");
   if (isBlockedSite(tab.url)) throw new Error("Autofill doesn't run on LinkedIn. Click Apply there (not Easy Apply) to get to the bank's own form.");
-  if (tab.url.startsWith(dashboard)) throw new Error("That's your Coverage tab. Open the job application, then click Autofill there.");
+  if (isDashboardPage(tab.url, dashboard)) throw new Error("That's your Coverage tab. Open the job application, then click Autofill there.");
 
   progress(tabId, "Reading the form…");
   // The caller just read this page (Fill selected checks what's on it first): not read twice.

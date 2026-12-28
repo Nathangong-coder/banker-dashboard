@@ -2990,3 +2990,11 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   students, one banker, one thing different, one pair per banker. `lib/logit.ts` is the shared model (also behind the "Fellow …" tab).
 - What's shared changes = update "What would be shared", privacy §3 + §9 and `legalUpdated`.
 - Tested 2026-12-27 with the built site, an in-memory store and made-up students (1400 / 390 px, light and dark). **Not run:** Postgres, a deployed server, real students.
+
+## Store review path (owner, 2026-12-28; `check:flow`)
+
+- **The reviewers' steps are run on the real store ZIP before each upload:** agree → review login → Autofill on `/agent-practice` → Add to tracker. The popup and the
+  worker both refused every page of our own site, the practice form included: `settings.js#isDashboardPage` is now the one test for that.
+- The sample account has a made-up My info (`demo.ts#applyProfile`), so Autofill has something to type.
+- `linkedinCapture.ts#headlineIn`: a captured profile starts with the person's name, which was saved as their title without an AI key.
+- **Not run:** real LinkedIn, real application sites, the store's own upload checks.

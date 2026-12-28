@@ -1,13 +1,13 @@
-/* Coverage colors (the dashboard's slate theme), light and dark. */
+/* Coverage colors (the dashboard's: green accent), light and dark. */
 :root {
   --paper: #ffffff;
   --subtle: #f4f6f8;
   --ink: #1d2733;
   --muted: #5d6b7a;
   --line: #dfe4ea;
-  --accent: #b5532e;
+  --accent: #1f7a5c;
   --accent-ink: #ffffff;
-  --accent-soft: #fbeee8;
+  --accent-soft: #e6f2ed;
   --bad: #b42318;
   color-scheme: light;
 }
@@ -18,9 +18,9 @@
     --ink: #e6ebf1;
     --muted: #9aa7b5;
     --line: #2d3742;
-    --accent: #e07a52;
-    --accent-ink: #1a0f0a;
-    --accent-soft: #3a2219;
+    --accent: #74d8ad;
+    --accent-ink: #0e1a2b;
+    --accent-soft: #163b30;
     --bad: #ff8a80;
     color-scheme: dark;
   }
@@ -87,6 +87,11 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+button.secondary {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
 }
 button:disabled {
   opacity: 0.6;
