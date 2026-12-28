@@ -1,13 +1,22 @@
 import type { Metadata, Viewport } from "next";
 import { SITE } from "@/lib/site";
-import { Lexend_Deca, IBM_Plex_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { Shell } from "@/components/Shell";
 import { HOME_SCRIPT } from "@/lib/homeScript";
 import "./globals.css";
 
 // Lexend Deca everywhere, headings included (owner, 2026-10-19). Mono is only for code-like text (cell refs, ids).
-const sans = Lexend_Deca({ variable: "--font-app-sans", subsets: ["latin"], weight: ["300", "400", "500", "600"] });
-const mono = IBM_Plex_Mono({ variable: "--font-app-mono", subsets: ["latin"], weight: ["400", "500"] });
+// The files are in the repo, not next/font/google: that downloads them during the build, and two Vercel builds failed on Google's answer (2026-12-27).
+const sans = localFont({ src: "./fonts/lexend-deca.woff2", weight: "100 900", variable: "--font-app-sans", display: "swap" });
+const mono = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-400.woff2", weight: "400" },
+    { path: "./fonts/ibm-plex-mono-500.woff2", weight: "500" },
+  ],
+  variable: "--font-app-mono",
+  display: "swap",
+  adjustFontFallback: false,
+});
 
 /** Sets <html data-theme> from Settings → Appearance before the first paint, so a non-default theme doesn't flash. */
 const THEME_SCRIPT = `try{var t=localStorage.getItem("coverage:theme");if(t&&/^(crm|dark|recruitly|slate|cream|navy|graphite)$/.test(t))document.documentElement.dataset.theme=t}catch(e){}`;

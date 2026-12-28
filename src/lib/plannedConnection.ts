@@ -6,7 +6,8 @@
  * `npm run check:outreach` compares it with rendered emails.
  */
 import type { Contact, Settings, Status } from "./types";
-import { affinityEvidence, composeOutreach, EVIDENCE_LABEL, PATH, rulesOf, seniorSkipReason, type Affinity, type EvidenceField } from "./outreach";
+import type { FactKind } from "./tailorFacts";
+import { affinityEvidence, composeOutreach, EVIDENCE_LABEL, rulesOf, seniorSkipReason, type Affinity, type EvidenceField } from "./outreach";
 import { hookFor } from "./hooks";
 import { mentionFor, MIN_RATING } from "./smartMention";
 
@@ -50,8 +51,10 @@ export interface PlannedConnection {
   subject: string;
   /** The subject of the draft that already exists, when it differs (written earlier, or edited by you). */
   draftSubject?: string;
-  /** A "your path from X to Y" hook (needs a captured LinkedIn profile) vs the template wording. */
+  /** "Your path from X to {bank}", or a question you turned on (both need a captured profile) vs the template wording. */
   tailored: boolean;
+  /** What on their LinkedIn the email is built on, with the words it's from: the draft's own once it's written. */
+  tailor?: { kind: FactKind; fact: string; quote: string; source: string };
   /** A LinkedIn profile is captured (without one the hook is always the template wording). */
   hasProfile: boolean;
   /** Paragraph 1's team hook ("Tech"), when it goes in. */
@@ -113,7 +116,9 @@ export function plannedConnection(c: Contact, s: Settings, contacts: Contact[] =
 
   const mentionCfg = s.emailStyle.smartMentions;
   const m = mentionCfg && !mentionCfg.on ? undefined : mentionFor(c, contacts, mentionCfg?.minRating ?? MIN_RATING);
-  const tailored = plan.hook.includes(PATH);
+  const tailored = !!plan.tailor;
+  // A written draft says what it was really built on.
+  const t = c.draft && c.draftMeta ? c.draftMeta.tailor : plan.tailor;
   let strength = AFFINITY_STRENGTH[a.kind];
   // A good chat at the bank is a real tie too: a standard email that names one ranks with the school groups.
   if (strength === "weak" && m) strength = "medium";
@@ -130,6 +135,7 @@ export function plannedConnection(c: Contact, s: Settings, contacts: Contact[] =
     subject: plan.subject,
     draftSubject,
     tailored,
+    tailor: t && { kind: t.kind, fact: t.fact, quote: t.quote, source: t.source },
     hasProfile: !!c.profile?.text?.trim(),
     techHook: plan.techHook ? hook.name : undefined,
     mention: m ? { contactId: m.contactId, name: m.name, rating: m.rating } : undefined,

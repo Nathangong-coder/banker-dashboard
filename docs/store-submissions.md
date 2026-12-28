@@ -36,7 +36,7 @@ Later, app pages will show as "Excluded by 'noindex' tag". That's intended. Inde
 
 ## 2. Extension: Chrome Web Store and Edge
 
-Upload `dist/coverage-extension-1.26.0.zip` (never the `-agent` or `-gmail` one).
+Upload `dist/coverage-extension-1.26.1.zip` (never the `-agent` or `-gmail` one).
 
 ### Chrome, step by step
 
@@ -45,7 +45,7 @@ Upload `dist/coverage-extension-1.26.0.zip` (never the `-agent` or `-gmail` one)
 3. Open **Coverage** → **Package** → **Upload new package** → the ZIP. A version still in review has to be cancelled first.
 4. **Store listing**: paste the description below. Category: Workflow & Planning. Replace the screenshots (1280×800): the popup on a LinkedIn
    profile, a filled application with the review box, the Applications page. Use the demo's made-up people, never real ones.
-   `npm run assets:extension` draws one screenshot and the promo tile.
+   The set made for 1.26.1 was handed over on 2026-12-28 (real store build, made-up people).
 5. **Privacy**: paste every answer below. **The live listing says it collects nothing. That was true for 1.0.0 and is false for this version**, and a
    mismatch is a common reason for rejection.
 6. **Test instructions**: paste the block below with the review login.
@@ -102,12 +102,12 @@ Upload `dist/coverage-extension-1.26.0.zip` (never the `-agent` or `-gmail` one)
 >
 > You need a free Coverage account. People, jobs and answers are kept in your own account. Not affiliated with LinkedIn, Workday or any employer.
 
-**Test instructions**
+**Test instructions** (the login goes in the username / password boxes; kept under 500 characters)
 
-> 1. Open https://banker-dashboard-three.vercel.app/review-login and sign in with [COVERAGE_REVIEW_EMAIL] / [COVERAGE_REVIEW_PASSWORD]. The account has sample data.
-> 2. Install the extension. A page explains what it reads; press "I agree, turn Coverage on". Before that it does nothing.
-> 3. Open https://banker-dashboard-three.vercel.app/agent-practice, a practice application on our site that sends nothing. Click the Coverage icon → Autofill this page. It fills the fields and shows what it left for the user. It doesn't submit.
-> 4. Open any LinkedIn profile, click the icon → Add to tracker. The person appears in Coverage.
+> Sign in at https://banker-dashboard-three.vercel.app/review-login (sample data).  
+> 1. After installing, press "I agree, turn Coverage on". Before that it does nothing.  
+> 2. Same browser: open https://banker-dashboard-three.vercel.app/agent-practice > Coverage icon > Autofill this page > Yes, fill. Six fields fill. It never submits.  
+> 3. Open a LinkedIn profile > icon > Add to tracker + find email. An investment banker is added at once. For another firm, press "Add as contact & prep".
 
 ### Risks
 

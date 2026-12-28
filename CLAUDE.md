@@ -54,6 +54,9 @@ npm run check:meetings                        # calendar events: coffee chat, in
 npm run check:mcp                             # ChatGPT / Claude connector: OAuth rules, every tool on demo data, directory rules, skills name real tools
 npm run check:connect                         # the same connection end to end in a browser (needs a build; in-memory store) [-- --shots <folder>]
 npm run pack:chat                             # ChatGPT + Claude upload ZIPs from plugin/coverage → dist/
+npm run check:tailor                          # tailored first emails: the career path read by code, questions only when turned on, never invented, 2 hooks max
+npm run check:compare | check:compare:live     # Comparison: the reasons add up, small groups never shown | sharing on the built site, in and out
+npm run check:tags                            # email tags: every wording the app writes, older sent emails, your own tags, follow-ups, the numbers
 npm run check:quickemail                      # /thank-you + /session-email: session names cleaned to the bank, the info-session template word for word
 npm run check:smartreply                      # Smart reply: made-up emails of each kind → the reply, never an invented time / name / firm [-- --show]
 npm run check:replyalert                      # Reply alerts: who decides what an email is about, what may go out in one press, the call's words, the examples
@@ -2373,6 +2376,7 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   ink-2, muted, line, line-2, subtle, hover, track, navy, brass = accent, brass-strong = accent that carries text / button fill,
   brass-hover, brass-ink = accent text on brass-soft, top-*, side-*, chart, chart-soft). `npm run check:contrast` checks every theme.
   The accent fills are deeper than HubSpot's #ff7a59 so white button text passes AA.
+- **Font files live in `src/app/fonts/`** (`next/font/local`). Never `next/font/google`: it downloads during the build, and Google's answer broke two Vercel builds (2026-12-27).
 - **Font:** Lexend Deca everywhere, headings included (`--font-serif` maps to the sans; no serif). IBM Plex Mono only for code-ish text.
 - **Page pattern:** PageHeader (title, one muted line, ≤1 primary Button + a `Menu` "⋯" for the rest) → a row of `Kpi` tiles →
   one table-style Card with a toolbar (Segmented tabs left, filter right), uppercase muted column headers on bg-subtle, Badge pills
@@ -2876,3 +2880,121 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **Marked up by the owner (2026-12-27, 19 replies):** shorter; no last line that asks for or shows interest in one more thing; "Completely understand" / "No worries" only answer an apology (else "Got it"); calmer than you'd
   think; loose is fine ("Haha - noted, thanks!"). Their own wordings are the examples now, and the plain "later" / "decline" replies follow them. An introduction says what you learned from the introducer
   (`replySuggest.ts#talkedAbout` = your newest chat notes with them, sent to your own model for that note only), or leaves a blank.
+
+## First emails that ask about something on their LinkedIn (owner, 2026-12-26; `check:tailor`)
+
+- **What:** with `contact.profile` captured, the hook paragraph ends in ONE question about one thing on it. It takes the place
+  of the "your path from X to Y" clause, so it is still max 2 hooks (tech + one affinity). Nothing specific on the profile =
+  the career-path clause as before; no profile = template wording. Volunteer / sports / hometown hooks get no question
+  (they had no career-path clause); senior wording gets one only with a real tie (`seniorException`; "Email them anyway" isn't one).
+- **Facts** (`lib/tailorFacts.ts`, pure, no AI): `tailorFacts(profile, …)` = deal > startup > career switch > school activity >
+  club > cause, your own club (Settings → Profile) first. Each carries the exact `quote` and its `source` section. Never read:
+  Activity posts, Recommendations, "People also viewed"; never picked: religious, political, ethnic, health or orientation groups,
+  confidential / pending deals, lines with markup or links. A cause is only ever a question; rule A3's "other volunteering" flag stays.
+- **Writing:** `questionSlot` = an `[[AI: …]]` blank holding only that quote. `draftSlots.ts#checkFills` / `refusalOf` refuse an
+  answer that names or counts something the profile doesn't have, leaves the picked fact, claims an experience of yours, or
+  isn't one question; the server checks too (`fullProfile`), and the next model in the chain isn't asked again. Refused / no AI key
+  = `plainQuestion` (code, from their own words). The prompt cuts the profile; the checks use the whole one.
+- **Kept on the draft:** `draftMeta.tailor {id, kind, fact, quote, source, text, plain?, refused?, picked?}`.
+- **E3 / E4:** the split and tags are unchanged (tailored 80/20, journey 70/30), but E3's tailored arm now mostly means "asks a
+  question", so don't pool it with career-path emails sent before 2026-12-26. With a question E4-A reads "I'd love to hear how your time at
+  UCLA shaped your journey." No AI + a career-path blank = template wording, tagged template (it used to leave a hole in the sentence).
+- **UI:** Drafts step 2 → "Why this email" → Asks about (fact, quote, source) with **Use another** (`lib/tailorRun.ts#askAbout`:
+  rewrites only the question's words; off while the composer has unsaved edits, gone once it's in Gmail or you edited the
+  question). "Write it again" keeps your pick. The connection chip says "· question" (gives way first in a narrow column).
+- **Missing profiles:** `outreachRun.ts#draftFirstEmails` reads up to 5 through the extension first (`peopleRun.ts#readProfilesNow`, 20 to
+  50 s each, only with its LinkedIn people feature on). More than 5 = "Read N LinkedIn first". `readProfiles: false` on Draft &
+  schedule, the bank page's desks and redrafts: the click → scheduled path must not wait for LinkedIn. Never read by the server.
+- **Education read too (owner, 2026-12-27; extension 1.26.1):** an integration test with made-up profiles showed that a background
+  tab never loads a profile's lower half, whatever the scrolling: jobs came from `/details/experience/`, but schools and clubs were
+  lost ("Fellow Bruin" became the standard subject). `sites/linkedin.js#withSections` now opens `/details/education/` as well, only
+  when the profile didn't show it (at most 3 pages a person, about 45 s; the 40 a day limit still counts people). Profiles saved before
+  this aren't read again. `outreach.ts#profileEducation` starts at the Education heading, not at the first "education" in a post.
+- `bench:draft` has 3 question cases (deal, startup, switch). `isVpPlus` moved to `titles.ts` (import cycle); `seniority.ts` re-exports it.
+- Phone fix found on the way: the bank page's desk grid had no `minmax(0,1fr)` column, so a long chip made it 570 px wide at 390.
+- Click-tested 2026-12-26 on the 127.0.0.1 demo (Omar Haddad at Qatalyst has a made-up profile), 1440 + 390 px, console clean. **Not
+  run:** a real model writing the question (`bench:draft` needs keys), the extension reading a real profile, real LinkedIn text.
+
+## Tailored = their career path; email tags (owner, 2026-12-27; `check:tailor`, `check:tags`)
+
+- **"Tailored" now means the owner's own email:** "Your path from {what they did} at {the firm before} to {bank} stood out to me, and seeing how you also went to
+  UCLA, I wanted to reach out to learn more." This replaces "the question takes the path's place" in the section above. `tailorFacts.ts#pathFact` writes
+  it by code from Experience (no AI): last full-time job before this bank, else an internship; a field only when the title names one, else the firm alone;
+  their school when it's their first job (never when the school is the tie). Not shown at the bank now, or nothing before it = template wording, E3 untagged, flagged.
+- **A question is off by default:** Drafts step 2 → Career path → "Ask a question instead" / "Use their career path" (`tailorRun.ts#askAbout` swaps only the hook).
+- **Wording changed for all first emails:** opener "I hope your week is going well!" (store v13, only if you hadn't reworded it), ask "…I would greatly appreciate the chance to
+  connect over a quick call sometime and have attached my resume for reference." for both E1 arms (they differ only in the lead-in). `STORE_VERSION` was stuck at 11
+  while the store said 12; it's now the one number both use.
+- **Email tags** (`lib/emailTags.ts`, pure): tags come from the email's OWN text, so sent and upcoming emails use the same rules. Categories: Approach ("tailored - v1", "tailored -
+  question", "template", "other wording"), Connection in groups (Same uni: "fellow bruin"; Other uni; Background; No tie), Ask, Opener, extras, follow-up wording. Dashboard only, never Gmail labels.
+  - Sent: `api/server/sent-text` (server's Gmail read access, a year back, nothing stored) → `emailTagsRun.ts#tagSentEmails` keeps `contact.emailTags` (tags, id, date; no text). Background sync 50 people
+    a run (150 on Sync), "Tag sent emails now" on Analytics = everyone. Each person once, then again after a new email, a rule change (`taggerKey`) or a raised `TAGGER`.
+  - About to be sent: read live from the draft (Drafts step 2 shows them; Analytics' "Going out" column).
+- **When the owner changes the tailored email:** add "tailored-v2" at the top of `TAILORED` with words only the new text has, keep v1. `check:tags` fails while the app writes a tailored
+  email no version matches. They can also do it themselves: Analytics → Your own tags (`settings.emailTagRules`; "…" = anything in between).
+- **Analytics** is built on tags (see the next section). Under 3 days old with no answer isn't counted. An answer counts for the first email and for the follow-up it came after. The Email lab can compare by Approach / Connection too.
+- Traps: v1 covers October's path emails too (older opener and ask), so compare the Opener / Ask tags as well. Privacy page §3 says sent emails are read for this.
+- Tested 2026-12-27: the 127.0.0.1 demo at 1440 / 390 px, the route + tagging against a fake Gmail (28 people, a rate limit, HTML-only mail). **Not run:** the owner's real Gmail (needs a deploy), real LinkedIn profiles.
+
+## Analytics = one card per question, opened and replied alike (owner, 2026-12-27; `check:tags`)
+
+- **Why:** "the current UI is very dubious… % opened and % replied should look similar… separated by section but very similar… a way to expand and see what these mean".
+  Before the tags, Analytics compared what the dashboard had *recorded* on the contact (`draftMeta`, `trial`, `followUpLog`), so mail written or changed in Gmail was missing or guessed.
+- **`lib/emailInsights.ts`** (pure): `sections(kind, ctx)` → lenses (`of(row)` = the ONE group an email is in, so a stacked bar of them adds up) → `groupsOf` → `Numbers` (sent, replied, opened, each
+  a rate with its likely range). First emails: Tailored or template, The hook, What you have in common, When you send, Their job. Follow-ups: Which follow-up, When you send, Who, Where
+  (a follow-up takes its tie from the first email, `EmailRow.first`). To add a comparison, add a lens with a `help` sentence; nothing else.
+- **Rules:** opened = tracked emails only, per email (`emailOpens`), and one they answered was opened. Under 8 emails (`MIN_EMAILS`) = pale row and slice, never named as best. `takeaway` says "unlikely to be
+  luck" only with 30+ on both sides and p < 0.05. Not counted: under 3 days old without an answer, bounced, met / introduced / known first, test contacts with a personal address.
+- **`components/EmailAnalytics.tsx`**: an overview (the two numbers, what came of it, emails per week), then one `SectionCard` per section, drawn as picked at the top (next section);
+  click = its emails. Help = a side panel (`HELP` + each lens' help + `emailTags.ts#tagHelp` per tag); the "?" on a card opens it there. Keep both numbers drawn the same way.
+- **Tagger 2** (tested on 82 of the owner's real sent emails, read only, nothing kept in the repo): new tags "tailored - by hand", "something else you share", older tech and opener lines, "says you applied", "other follow-up";
+  "known" people (introduced, met before) aren't cold. A new personalised wording that reads as template = add it to `TAILORED`, raise `TAGGER`.
+- The Email opens tab is gone (numbers in the rings; every open is on /tracking).
+- Click-tested 2026-12-27 on the 127.0.0.1 demo at 1440 / 390 px, light and dark. **Not run:** the page with the owner's real contacts and opens (needs a deploy).
+
+## "Fellow X" compared fairly; hooks beyond tech (owner, 2026-12-27; `check:tags`)
+
+- **Why:** "compare like fellow bruin vs fellow UC vs fellow California student but… these hooks aren't one-for-one since you can only do it for what they have"; "make this not tech but a lot more general".
+- **`lib/tieCompare.ts`** (pure). *Fellow …* tab: each tie against `expected` = what the SAME people would have done with no tie named: a small logistic model with shrinkage (`learnPlain`), learned only from
+  emails tagged `tie-none`, on bank type, title, tailored or not, follow-up number; needs 8 such emails. Drawn as an upright line on the bars ("vs N%" on a phone). Never rank ties by their raw rates.
+  *Same school, other hook* tab: `audienceOf` = their school (tracker / LinkedIn / the email itself) split by the hook they got. *Broad groups* = the old Same uni / Other uni / Background / No tie.
+- "Not emailed" = `waitingByTie`: people in the tracker with that tie (not held back for their title); a row's list has "Write to them" (`/drafts?ids=`) and about how many replies to expect.
+- **The hook** starts with "What it's about" (their career, a tie, both, neither). "Line about you" finds every hook in Settings by its own words (`emailTags.ts#hookLines`, tag `about-<hook id>`), any field.
+- Not built: an on-purpose test (some alumni get a plain email so there is a real comparison), and numbers from other Coverage users.
+
+## No split pies; the page fills itself in (owner, 2026-12-27; `check:tags`)
+
+- **Why:** "i don't know if i like split pie charts… you can try stacked bar charts like with deepseek usage", "generate 3 mockups for me to choose from", "make sure that this can auto-apply to my data".
+- **Two chart styles, both kept** (owner, 2026-12-27: "both styles 1 & 2 are helpful… 3rd display is a bit weird"; `components/EmailCharts.tsx`, switch at the top, `?chart=`, localStorage `coverage:analytics:chart`):
+  `results` "Totals" (default: one stacked bar per group, length = emails sent, replied / opened / nothing seen; two cards a row), `weeks` "By week" (stacked columns per week, one color per group, plain
+  groups gray, ordered ones one hue). No split or filling pies, no progress rings, no dot-and-range charts on this page.
+- **Nothing to press:** opening Analytics (`TagNow`) or a background sync reads and tags everyone not read yet, until done (`emailTagsRun.ts#tagSentEmails` → `emailTags.ts#readInTurns`: 10 people a
+  call, waits when Gmail asks to slow down, stops after 3 tries in a row). Only "sync by hand" still shows a link to press. A raised `TAGGER` or a new wording re-reads by itself the same way.
+- Needs Connect Google with "View your email messages"; without it the page says so and links there. Opens only exist for emails sent with open tracking on.
+- Tested 2026-12-27: 34 made-up people in a browser with a stand-in for the server route (one "slow down", and one run without access). **Not run:** the owner's real Gmail (needs a deploy).
+
+## Comparison with other students, opt-in (owner, 2026-12-27; `check:compare`, `check:compare:live`)
+
+- **Why:** "how do your response rates compare to others? what might be the reasons why?… same people, same subject but diff time, or you just go to different schools… fellow wolverine vs bruin… diff hook same
+  person", then "build the opt-in sharing".
+- **`/compare`** (`components/Compare.tsx`, linked from Analytics): made-up numbers (`lib/compareExample.ts`, your side too, with the amber "Example numbers" bar) until you share AND at least 5 others do; then
+  only real ones. Never put real and made-up numbers next to each other.
+- **Sharing is off until you press the button on that page** (`lib/compareRun.ts`, `/api/compare`; `settings.shareCompare` only says whether to ask, the server's record decides). `lib/server/pool.ts`: `pool` hash, random
+  student code → their emails, sealed; `poolid:<uid>` links the two and exists only while they share. The banker = `accounts.ts#bankerCode` (keyed hash of the address, which isn't kept). Refreshed on opening the
+  page and with the background jobs; an update never starts sharing. Stop sharing / delete account = gone at once. The review login can't share.
+- **Nobody ever gets another student's emails, not even without names:** the server answers with `compare.ts#report`. Its rules: groups under 5 students (`MIN_STUDENTS`) not shown, 20 for the chart of students
+  (`MIN_CROWD`), and nothing that could be subtracted to a small group (a split needs 5 on BOTH sides, `safeSchools`, whole percents only). Anything added to `report` must keep them. Only `ALLOWED` values are
+  accepted, so no typed text reaches others: a new bank type / level / school must be added there too.
+- **`lib/compare.ts`** (pure): `compare` = the gap split into reasons that add up exactly (a model learned from the OTHER students' emails × how much more of each thing you do; the rest = "Everything else").
+  `bySchool` = what naming the school ADDS over a plain email to the same kind of people: never rank schools by raw rates; `schoolNote` only calls a school different when it clearly is. `sameBanker` = two
+  students, one banker, one thing different, one pair per banker. `lib/logit.ts` is the shared model (also behind the "Fellow …" tab).
+- What's shared changes = update "What would be shared", privacy §3 + §9 and `legalUpdated`.
+- Tested 2026-12-27 with the built site, an in-memory store and made-up students (1400 / 390 px, light and dark). **Not run:** Postgres, a deployed server, real students.
+
+## Store review path (owner, 2026-12-28; `check:flow`)
+
+- **The reviewers' steps are run on the real store ZIP before each upload:** agree → review login → Autofill on `/agent-practice` → Add to tracker. The popup and the
+  worker both refused every page of our own site, the practice form included: `settings.js#isDashboardPage` is now the one test for that.
+- The sample account has a made-up My info (`demo.ts#applyProfile`), so Autofill has something to type.
+- `linkedinCapture.ts#headlineIn`: a captured profile starts with the person's name, which was saved as their title without an AI key.
+- **Not run:** real LinkedIn, real application sites, the store's own upload checks.

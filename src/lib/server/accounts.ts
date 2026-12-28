@@ -301,6 +301,8 @@ export const CAPIMG = (id: string, itemId: string) => `capimg:${id}:${itemId}`;
 export const TWNUM = (number: string) => `twnum:${number}`;
 /** Which account a confirmed phone belongs to. Keyed by a hash made with the server's key, so the store never shows the number. */
 export const phoneIndex = (phone: string) => `phone:${createHmac("sha256", encKey()).update(phone).digest("hex").slice(0, 40)}`;
+/** The same banker gets the same code from two students (Comparison). Made with the server's key, so nobody can go back to the address. */
+export const bankerCode = (email: string) => createHmac("sha256", encKey()).update(`banker:${email}`).digest("base64url").slice(0, 16);
 /** Items wait this long for the dashboard to pull them. */
 export const INBOX_TTL = 14 * 86400;
 export const INBOX_MAX = 200;

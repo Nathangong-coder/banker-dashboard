@@ -79,10 +79,10 @@ async function runModel(spec: Spec) {
       const model = counted(makeModel(spec.provider, spec.key, spec.model, spec.baseURL), tally);
       const { profile, ...rest } = c.contact;
       const r = await Promise.race([
-        generateFills(model, { maxRetries: 1 }, { contact: { ...rest, profile: trimProfile(profile) }, sender: c.sender, slots }),
+        generateFills(model, { maxRetries: 1 }, { contact: { ...rest, profile: trimProfile(profile) }, sender: c.sender, slots, fullProfile: profile }),
         new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out after 90 s")), 90_000)),
       ]);
-      results.push(scoreCase(c, r.fills, Date.now() - t0, tally));
+      results.push(scoreCase(c, r.raw, Date.now() - t0, tally));
     } catch (e) {
       const msg = (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 140);
       results.push({ ...scoreCase(c, {}, Date.now() - t0, tally), ok: false, error: msg, issues: [msg] });

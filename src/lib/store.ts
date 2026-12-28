@@ -459,6 +459,9 @@ function transition(c: Contact, status: Status, note?: string): Contact {
   return next;
 }
 
+/** Raise it with every migration below (migrateState). */
+export const STORE_VERSION = 13;
+
 export const useStore = create<State>()(
   persist(
     (set, get) => {
@@ -808,7 +811,7 @@ export const useStore = create<State>()(
     },
     {
       name: LEGACY_STORE_KEY,
-      version: 12,
+      version: STORE_VERSION,
       // Nothing is read or written until Shell picks a namespace (useNamespace): writing before that could overwrite a
       // browser's only copy of its data with an empty store.
       storage: memoryStorage as PersistStorage<Saved>,
@@ -834,7 +837,6 @@ export const useStore = create<State>()(
 
 /** The store's starting state (empty, with its actions), for switching between users / the demo. */
 const INITIAL = useStore.getState();
-export const STORE_VERSION = 11;
 
 /**
  * Show `ns`'s data: the store is emptied (without writing anywhere), pointed at that namespace's IndexedDB key, and
@@ -1042,6 +1044,11 @@ function migrateState(p: Record<string, unknown>, version: number) {
   if (version < 12 && p?.settings) {
     const settings = p.settings as Settings;
     if (!(settings.experiments ?? []).some((e) => e.id === TRACKING_EXPERIMENT.id)) settings.experiments = [...(settings.experiments ?? []), TRACKING_EXPERIMENT];
+  }
+  // First emails open "I hope your week is going well!" (owner, 2026-12-27), unless you reworded the opener.
+  if (version < 13 && p?.settings) {
+    const settings = p.settings as Settings;
+    settings.emailBases = settings.emailBases?.map((b) => (b.id === THREE_PARAGRAPH_BASE.id && b.opener.trim() === "I hope this email finds you well!" ? { ...b, opener: THREE_PARAGRAPH_BASE.opener } : b));
   }
   if (version < 10 && p?.settings) {
     const settings = p.settings as Settings;

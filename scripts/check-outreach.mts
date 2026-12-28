@@ -61,7 +61,7 @@ const person = (over: Partial<Contact>): Contact => ({
 const profile = (text: string) => ({ text, source: "linkedin" as const, capturedAt: "2026-10-01" });
 
 const cases: { label: string; c: Contact; subject: RegExp; hook: RegExp }[] = [
-  { label: "UCLA, tailored, tech", c: person({ comment: "UCLA", team: "Tech", profile: profile("Experience ... Education UCLA") }), subject: /^Fellow Bruin Seeking to Connect$/, hook: /Your path from \[\[AI:/ },
+  { label: "UCLA, tailored, tech", c: person({ comment: "UCLA", team: "Tech", profile: profile("Experience\nInvestment Banking Analyst\nPJT Partners · Full-time\nJul 2025 - Present\nPrivate Equity Summer Analyst\nAlder Row Capital\nJun 2024 - Aug 2024\nEducation\nUCLA\nBA Economics") }), subject: /^Fellow Bruin Seeking to Connect$/, hook: /^Your path from private equity at Alder Row Capital to PJT Partners / },
   { label: "Anderson, template", c: person({ comment: "Anderson grad" }), subject: /^Fellow Bruin/, hook: /fellow Bruin from Anderson|also went to UCLA|journey/ },
   { label: "USC", c: person({ comment: "USC" }), subject: /^Fellow LA Student Seeking to Connect$/, hook: /school in LA/ },
   { label: "Berkeley", c: person({ comment: "Berkley kid -> UC connect email" }), subject: /^Fellow UC Student Seeking to Connect$/, hook: /a UC/ },
@@ -380,14 +380,14 @@ ${ENDING}`) && !HOLIDAY_TEMPLATE.attachResume && !signOffIssues(b, settings.prof
 // and rank strong > medium > weak.
 {
   const conn: { label: string; c: Contact; kind: string; name: string; strength: Strength; field?: string; text?: string; tailored?: boolean; tech?: boolean }[] = [
-    { label: "UCLA", c: person({ comment: "UCLA", team: "Tech", profile: profile("Experience ... Education UCLA") }), kind: "school", name: "Fellow Bruin", strength: "strong", field: "comment", text: "UCLA", tailored: true, tech: true },
+    { label: "UCLA", c: person({ comment: "UCLA", team: "Tech", profile: profile("Experience\nInvestment Banking Analyst\nPJT Partners · Full-time\nJul 2025 - Present\nPrivate Equity Summer Analyst\nAlder Row Capital\nJun 2024 - Aug 2024\nEducation\nUCLA\nBA Economics") }), kind: "school", name: "Fellow Bruin", strength: "strong", field: "comment", text: "UCLA", tailored: true, tech: true },
     { label: "UC Berkeley", c: person({ school: "UC Berkeley" }), kind: "system", name: "Fellow UC student (UC Berkeley)", strength: "medium", field: "school", text: "UC Berkeley", tailored: false, tech: false },
     { label: "USC", c: person({ comment: "USC" }), kind: "city", name: "Fellow LA student (USC)", strength: "medium", field: "comment", text: "USC" },
     { label: "Stanford (headline)", c: person({ headline: "Analyst at PJT | Stanford University" }), kind: "state", name: "Fellow California student (Stanford)", strength: "medium", field: "headline", text: "Stanford" },
     { label: "Washington", c: person({ comment: "Chinese", school: "University of Washington" }), kind: "hometown", name: "Fellow Washingtonian (University of Washington)", strength: "strong", field: "school", text: "University of Washington" },
     { label: "Volunteer", c: person({ team: "Tech", profile: profile("Volunteer: tutoring kids. Education UCLA") }), kind: "volunteer", name: "Volunteer: tutoring", strength: "strong", field: "profile", text: "tutoring", tech: false },
     { label: "Chinese (notes only)", c: person({ comment: "Chinese" }), kind: "heritage", name: "Chinese (your notes)", strength: "strong", field: "comment", text: "Chinese" },
-    { label: "UCLA from the profile's Education", c: person({ profile: profile("Experience: Analyst at PJT\nEducation\nUniversity of California, Los Angeles") }), kind: "school", name: "Fellow Bruin", strength: "strong", field: "profileEducation", tailored: true },
+    { label: "UCLA from the profile's Education", c: person({ profile: profile("Experience\nInvestment Banking Analyst\nPJT Partners · Full-time\nJul 2025 - Present\nPrivate Equity Summer Analyst\nAlder Row Capital\nJun 2024 - Aug 2024\nEducation\nUniversity of California, Los Angeles\nBA Economics") }), kind: "school", name: "Fellow Bruin", strength: "strong", field: "profileEducation", tailored: true },
     { label: "Standard", c: person({}), kind: "standard", name: "Standard", strength: "weak", tailored: false },
   ];
   const ctally = new Map<string, Map<string, number>>();
@@ -406,7 +406,7 @@ ${ENDING}`) && !HOLIDAY_TEMPLATE.attachResume && !signOffIssues(b, settings.prof
       p && p.label !== k.name && `label "${p.label}"`,
       p && p.strength !== k.strength && `strength ${p.strength}`,
       p && p.subject !== subject && `subject "${p.subject}" vs email "${subject}"`,
-      p && p.tailored !== body.includes("[[AI: their career path") && "tailored ≠ email",
+      p && p.tailored !== /\byour path from\b/i.test(body) && "tailored ≠ email",
       p && k.tailored !== undefined && p.tailored !== k.tailored && `tailored ${p.tailored}`,
       p && k.tech !== undefined && !!p.techHook !== k.tech && `tech hook ${p.techHook}`,
       p && !!p.techHook !== body.includes(TECH_HOOK_TEXT) && "tech hook ≠ email",

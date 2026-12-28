@@ -1,7 +1,9 @@
-import type { Contact, InfoSession, Status } from "./types";
+import type { Contact, InfoSession, Status, Template } from "./types";
 import type { JobApplication } from "./apply";
 import { EMPTY_APPLY } from "./apply";
-import { DEFAULT_SETTINGS } from "./defaults";
+import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "./defaults";
+import { tagSent, taggerKey } from "./emailTags";
+import { fillPlaceholders, followUpTemplate } from "./template";
 import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
 import type { AiUsageLog } from "./aiUsage";
 import { zonedDate } from "./sendWindow";
@@ -57,6 +59,33 @@ const wroteBack = (id: string, sent: number, heard: [days: number, hour: number]
 });
 
 type P = [name: string, bank: string, region: Contact["region"], team: string, position: string, status: Status, sentDaysAgo?: number, extra?: Partial<Contact>];
+const OMAR = `Omar Haddad
+Analyst at Qatalyst Partners
+Experience
+Investment Banking Analyst
+Qatalyst Partners · Full-time
+Jul 2025 - Present
+San Francisco, California
+Investment Banking Summer Analyst
+Harbor Lane Partners · Internship
+Jun 2024 - Aug 2024
+Advised Larkspur Software on its sale to Tidewater Holdings
+Co-Founder
+Loopwell · Self-employed
+Jan 2023 - May 2024
+Meal planning app for college students
+Software Engineer Intern
+Riverton Robotics · Internship
+Jun 2022 - Aug 2022
+Education
+San Jose State University
+BS Computer Science
+2021 - 2025
+Activities and societies: Spartan Investment Fund (Vice President), Club Rowing
+Volunteering
+Weekend Driver
+Harborview Food Bank
+Sep 2021 - May 2023`;
 const PEOPLE: P[] = [
   ["Maya Okafor", "Goldman Sachs", "SF", "Tech", "Analyst", "replied", 12, { repliedAt: ago(9), lastHeardAt: ago(1, 9), lastReply: { at: ago(1, 9), messageId: "demo-m1", text: "Hi Alex,\n\nThanks for reaching out, and great to hear from a fellow Bruin. Our team is heads-down on a deal through December, so feel free to reach out in January and we can find 20 minutes.\n\nBest,\nMaya" } }],
   ["Daniel Brooks", "Goldman Sachs", "NY", "Generalist", "Associate", "sent", 8],
@@ -65,7 +94,8 @@ const PEOPLE: P[] = [
   ["Sofia Alvarez", "J.P. Morgan", "SF", "Tech", "Associate", "sent", 7],
   ["Marcus Chen", "Evercore", "SF", "Tech", "Analyst", "replied", 20, { repliedAt: ago(17), referral: { at: ago(5), source: "manual" } }],
   ["Hannah Lee", "Evercore", "NY", "Generalist", "Associate", "drafted", undefined, { draft: { subject: "UCLA Student Seeking to Connect", body: "Hi Hannah,\n\nI hope this email finds you well!…", createdAt: ago(1) } }],
-  ["Omar Haddad", "Qatalyst Partners", "SF", "Tech", "Analyst", "new"],
+  // With a made-up LinkedIn profile: Drafts shows what the email asks about, and "Use another" (2026-12-26).
+  ["Omar Haddad", "Qatalyst Partners", "SF", "Tech", "Analyst", "new", undefined, { profile: { text: OMAR, source: "paste", capturedAt: ago(1) } }],
   ["Grace Kim", "Centerview Partners", "NY", "Generalist", "Analyst", "new"],
   ["Lucas Moreau", "Moelis & Company", "LA", "Generalist", "Associate", "sent", 3],
   ["Aisha Patel", "Jefferies", "SF", "Tech", "Analyst", "replied", 25, { repliedAt: ago(22), lastHeardAt: ago(22), lastEmailedAt: ago(6), lastReply: { at: ago(22), messageId: "demo-m2", text: "Happy to chat! Send over a few times that work for you next week." }, mail: { checkedAt: ago(0, 8), messages: [{ id: "demo-o1", threadId: "dt1", at: ago(25), dir: "out", subject: "UCLA Student Seeking to Connect", snippet: "Hi Aisha, I hope this email finds you well! My name is…" }, { id: "demo-m2", threadId: "dt1", at: ago(22), dir: "in", subject: "Re: UCLA Student Seeking to Connect", snippet: "Happy to chat! Send over a few times that work for you next week." }, { id: "demo-o2", threadId: "dt1", at: ago(6), dir: "out", subject: "Re: UCLA Student Seeking to Connect", snippet: "Hi Aisha, following up with a few times that work for me…" }], lastIn: { id: "demo-m2", at: ago(22), text: "Happy to chat! Send over a few times that work for you next week." }, lastOut: { id: "demo-o2", at: ago(6), text: "Hi Aisha,\n\nFollowing up with a few times that work for me next week: Tue 10-11 AM, Wed after 2 PM, or Thu morning PT.\n\nSincerely,\nNathan" } } }],
@@ -200,10 +230,12 @@ export function demoState() {
     ...DEFAULT_SETTINGS,
     // The class year says which summer the Process board is for (without it: next summer, an empty board).
     // A made-up student, so the demo's emails and invites read like real ones (no empty {{my_first_name}}).
-    profile: { ...DEFAULT_SETTINGS.profile, name: "Alex Kim", school: "UCLA", major: "Economics", phone: "555-010-0199", email: "alex.kim@example.com", year: `Class of ${gradYear}` },
+    profile: { ...DEFAULT_SETTINGS.profile, name: "Alex Kim", school: "UCLA", schoolNickname: "Bruin", major: "Economics", phone: "555-010-0199", email: "alex.kim@example.com", year: `Class of ${gradYear}` },
     recruiting: { year: "sophomore" as const, gradYear, cycles, focus: cycles[0]?.summer ?? gradYear - 2, workAuth: "citizen" as const, alsoWork: [] },
     onboarding: { doneAt: ago(1) },
   };
+  // My info, so Autofill has something to type (the stores' reviewers try it on /agent-practice). Identity questions stay blank.
+  const applyProfile = { ...EMPTY_APPLY.profile, firstName: "Alex", lastName: "Kim", email: "alex.kim@example.com", phone: "555-010-0199", city: "Los Angeles", state: "California", country: "United States", linkedin: "https://www.linkedin.com/in/alex-kim-sample/", school: "University of California, Los Angeles", degree: "Bachelor of Arts", major: "Economics", gpa: "3.8", gradDate: `${gradYear}-06-15`, authorized: "yes" as const, sponsorNow: "no" as const, sponsorFuture: "no" as const, over18: "yes" as const };
   // Reminders for To-do (2026-12-16): one you added, one Coverage read in an email.
   const today = new Date().toISOString().slice(0, 10);
   const maya = contacts.find((c) => c.name === "Maya Okafor");
@@ -228,22 +260,36 @@ export function demoState() {
   const UA = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)";
   const messages = contacts
     .filter((c) => c.sentAt && c.email)
-    .map((c, i) => {
-      const sent = Date.parse(c.sentAt!);
+    .flatMap((c) => [{ c, step: 0, at: c.sentAt! }, ...(c.mail?.messages.filter((m) => m.dir === "out").map((m) => m.at) ?? [c.sentAt!, ...(c.followUps && c.lastTouchAt ? [c.lastTouchAt] : [])]).slice(1).map((at, n) => ({ c, step: n + 1, at }))])
+    .map(({ c, step, at }, i) => {
+      const sent = Date.parse(at);
       const opens = i % 3 === 2 ? 0 : 1 + (i % 4);
       return {
         id: `demo_tm_${i}`,
         to: [c.email.toLowerCase()],
         subject: c.mail?.messages?.[0]?.subject ?? "UCLA Student Seeking to Connect",
-        kind: "first" as const,
+        kind: step ? ("follow-up" as const) : ("first" as const),
+        step,
         contactId: c.id,
         createdAt: new Date(sent - 3_600_000).toISOString(),
-        sentAt: c.sentAt,
+        sentAt: at,
         source: "coverage" as const,
         hits: Array.from({ length: opens }, (_, k) => ({ id: `demo_h_${i}_${k}`, at: new Date(sent + (2 + k * 19 + (i % 5)) * 3_600_000).toISOString(), ua: UA, city: ["New York", "San Francisco", "Los Angeles"][i % 3], country: "US", ipHash: `demo${i}`, net: "google-proxy" as const })),
         seen: [],
       };
     });
+  // Tagged like emails read from Gmail (Analytics, 2026-12-27): your template and the "your path" wording, with and without a tie.
+  const key = taggerKey(settings);
+  for (const [i, c] of contacts.entries()) {
+    if (!c.sentAt) continue;
+    // Schools for the "Fellow …" comparison; some alumni got the plain wording, so the same school has two hooks.
+    c.school = ["UCLA", "UC Davis", "Boston College", "UCLA", "Stanford", "Michigan", "UCLA"][i % 7];
+    const text = i % 3 ? `Experience\nInvestment Banking Analyst\n${c.bank}\nJul 2025 - Present\nPrivate Equity Summer Analyst\nCopper Hill Capital\nJun 2024 - Aug 2024` : "";
+    const as: Contact = { ...c, school: i % 7 === 6 ? "" : c.school, profile: text ? { text, source: "paste", capturedAt: c.sentAt } : undefined };
+    const sent = (id: string, at: string, t: Template) => tagSent({ id, at, subject: fillPlaceholders(t.subject, as, settings, {}, THREE_PARAGRAPH_BASE), text: fillPlaceholders(t.body, as, settings, {}, THREE_PARAGRAPH_BASE) }, settings);
+    const times = c.mail?.messages.filter((m) => m.dir === "out").map((m) => m.at) ?? [c.sentAt, ...(c.followUps && c.lastTouchAt ? [c.lastTouchAt] : [])];
+    c.emailTags = { key, at: new Date().toISOString(), emails: times.map((at, n) => sent(`demo-e-${i}-${n}`, at, n ? followUpTemplate({ ...as, followUps: n - 1 }, DEFAULT_TEMPLATES)! : OUTREACH_TEMPLATE)) };
+  }
   settings.tracking = { ...(settings.tracking ?? {}), on: true, since: ago(40) } as typeof settings.tracking;
-  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
+  return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs, profile: applyProfile }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
 }

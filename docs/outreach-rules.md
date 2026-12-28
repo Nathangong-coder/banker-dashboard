@@ -42,7 +42,7 @@ Where it doesn't, change the default or add the rule. Owner-editable settings st
 ```
 Hi {first},
 
-I hope this email finds you well! My name is Nathan Gong, I'm an Economics & Applied Mathematics student at UCLA interested in investment banking.[ TECH HOOK]
+I hope your week is going well! My name is Nathan Gong, I'm an Economics & Applied Mathematics student at UCLA interested in investment banking.[ TECH HOOK]
 
 [AFFINITY/PATH HOOK] [ASK]
 
@@ -89,6 +89,10 @@ UCLA / Anderson > USC & other LA schools > other UC > other California school > 
 | Washington | Fellow Washingtonian Seeking to Connect | While looking through your profile, I noticed that you graduated from {WA school}. Being from Seattle, WA myself, I thought it would be great to speak with someone else who lived in my hometown. |
 | Standard | UCLA Student Seeking to Connect | Your path from {X} to {Y} stood out to me, and I wanted to reach out to learn more. |
 
+**What "tailored" means (owner, 2026-12-27; version "tailored - v1"):** "Your path from {what they did} at {the firm before} to {Bank}" + the shared tie in
+the same sentence. Code reads {X} from their LinkedIn Experience (no AI): a job's field only when the title names one ("real estate private equity at …"), else the
+firm alone; their school when this is their first job. A question about their profile is off unless you turn it on for one person. A new wording = a new version (`lib/emailTags.ts`).
+
 **Template (non-tailored) hooks**, used ~20% of the time or when there's no verified path fact:
 "Seeing how you also went to UCLA, I wanted to reach out to you specifically to hear more about your journey and how you found yourself at {Bank} after graduation."
 Standard: "I wanted to reach out to you because I'm interested in learning more about investment banking at {Bank}."
@@ -98,9 +102,9 @@ Standard: "I wanted to reach out to you because I'm interested in learning more 
 > I know you are extremely busy as the head of consumer & retail, but your path from consumer and technology banking at Wells Fargo to leading Cantor's Consumer & Retail group really stood out to me and made me feel that you would have differentiated insights into building a career in investment banking.
 
 **Asks** (they go in the same paragraph as the hook; experiment E1):
-- E1-A: "I know that as {a/an title}, you must place a lot of value on your time, but if you happen to be available, I would love to have a call sometime. If so, I can send my availability, and I have attached my resume for your reference."
-  Only on short emails (one hook). After an E4-A hook use "I would really appreciate a quick call sometime" so "love" isn't used twice.
-- E1-B: "If you happen to be available, I would greatly appreciate the chance to connect over a quick call sometime. I have attached my resume for reference and can send my availability if needed."
+- E1-A: "I know that as {a/an title}, you must place a lot of value on your time, but if you happen to be available, I would greatly appreciate the chance to connect over a quick call sometime and have attached my resume for reference." Only on short emails (one hook).
+- E1-B: "If you happen to be available, I would greatly appreciate the chance to connect over a quick call sometime and have attached my resume for reference."
+  (Wording: owner, 2026-12-27. The two now differ only in the lead-in, which is what E1 tests.)
 
 **Closes** (E2): E2-1 "Thank you for your time, and I look forward to hearing from you soon!" · E2-2 "Thank you for your time; hope we get a chance to connect!"
 

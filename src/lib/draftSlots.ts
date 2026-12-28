@@ -9,6 +9,8 @@
  * (split + splice), the /api/draft "slots" route (prompt + checks) and scripts/bench-draft.mts (scores).
  */
 
+import { quoteInProfile, tailorOf } from "./tailorFacts";
+
 const ANY = /\[\[\s*AI:\s*[\s\S]*?\]\]|\{\{\s*\w+\s*\}\}/g;
 
 export interface Slot {
@@ -61,6 +63,21 @@ export function cleanFill(text: unknown): string {
   return s;
 }
 
+const tidyLine = (l: string) =>
+  l
+    .replace(/ {2,}/g, " ")
+    .replace(/ +([,.;:!?])/g, "$1")
+    .replace(/,([.!?])/g, "$1")
+    .replace(/\( *\)/g, "")
+    .trimEnd();
+
+/** An answer exactly as `spliceSlots` leaves it in the email, so it can be found there again. */
+export const asSpliced = (text: string) => tidyLine(cleanFill(text));
+
+/** Put a question into its blank without AI (every other blank is left alone). */
+export const putQuestion = (body: string, question: string) =>
+  body.replace(ANY, (m) => (tailorOf(m.replace(/^\[\[\s*AI:\s*/, "")) ? question : m));
+
 /** Put the answers back in. A blank with no answer is removed and the spacing around it tidied. */
 export function spliceSlots(subject: string, body: string, fills: Record<string, string>): { subject: string; body: string } {
   let n = 0;
@@ -74,14 +91,7 @@ export function spliceSlots(subject: string, body: string, fills: Record<string,
         return /[.!?]/.test(prev) && /^[A-Za-z0-9"“(]/.test(fill) ? ` ${fill}` : fill;
       })
       .split("\n")
-      .map((l) =>
-        l
-          .replace(/ {2,}/g, " ")
-          .replace(/ +([,.;:!?])/g, "$1")
-          .replace(/,([.!?])/g, "$1")
-          .replace(/\( *\)/g, "")
-          .trimEnd(),
-      )
+      .map(tidyLine)
       .join("\n");
   const s = put(subject).trim();
   const b = put(body).replace(/\n{3,}/g, "\n\n");
@@ -148,12 +158,87 @@ export function unknownNames(fill: string, factsText: string): string[] {
 
 export interface FillIssue {
   id: string;
-  kind: "too_long" | "unknown_name" | "markup";
+  /** The last four are only for a question about something on their profile, and refuse the answer (`REFUSED`). */
+  kind: "too_long" | "unknown_name" | "markup" | "not_in_profile" | "off_fact" | "claims_experience" | "not_a_question";
   text: string;
 }
 
-/** Problems with an answer: too long for a blank, markup left in, or names that aren't in the facts. */
-export function checkFills(slots: Slot[] | Pick<Slot, "id" | "ask" | "kind">[], fills: Record<string, string>, factsText: string): FillIssue[] {
+const REFUSED = new Set<FillIssue["kind"]>(["not_in_profile", "off_fact", "claims_experience", "not_a_question"]);
+/** Why a blank's answer can't be used (a question that says something their profile doesn't), or undefined. */
+export const refusalOf = (issues: FillIssue[], id: string): string | undefined => issues.find((i) => i.id === id && REFUSED.has(i.kind))?.text;
+
+/** Words that claim something happened: each needs a word of the same group in the quote. */
+const CLAIMS: RegExp[] = [
+  /\b(?:deals?|transactions?|mergers?|merg(?:ed|ing)|m&a|acqui(?:re|res|red|ring|sition|sitions)|takeovers?|take-?private|sale|sell-?side|buy-?side|sold|divestitures?|carve-?outs?)\b/i,
+  /\b(?:ipos?|initial public offering|went public|going public)\b/i,
+  /\b(?:restructur\w+|bankruptc\w+|chapter 11|distressed)\b/i,
+  /\b(?:buyouts?|lbos?)\b/i,
+  /\b(?:fundrais\w+|series [a-e]\b|seed round|raised|financings?|recapitali[sz]\w+)\b/i,
+  /\b(?:start-?ups?|found(?:ed|er|ers|ing)|co-?found\w*|entrepreneur\w*)\b/i,
+  /\b(?:health ?care|biotech\w*|pharma\w*|med-?tech|life sciences|medical|hospitals?)\b/i,
+  /\b(?:software|saas|cyber\w*|semiconductors?|artificial intelligence|machine learning|robot\w*)\b/i,
+  /\b(?:fin-?tech|crypto\w*|block-?chain|payments)\b/i,
+  /\b(?:consumer|retail|restaurants?|food|beverage|fashion|apparel)\b/i,
+  /\b(?:industrials?|aerospace|defen[sc]e|manufacturing|chemicals|mining|automotive)\b/i,
+  /\b(?:energy|oil|gas|renewables?|solar|utilities)\b/i,
+  /\b(?:real estate|reits?|hospitality|lodging)\b/i,
+  /\b(?:media|telecom\w*|entertainment|gaming|sports?)\b/i,
+  /\b(?:insurance|insurers?)\b/i,
+  /\b(?:volunteer\w*|non-?profits?|charit\w+|community service)\b/i,
+  /\b(?:tutor\w*|teachers?|teaching|mentor\w*)\b/i,
+  /\bengineer\w*\b/i,
+  /\bconsult\w*\b/i,
+  /\b(?:law|lawyers?|attorneys?|legal|paralegal)\b/i,
+  /\b(?:audit\w*|accountan\w+|accounting)\b/i,
+  /\b(?:army|navy|marines?|military|air force|veterans?)\b/i,
+  /\b(?:presidents?|captains?|treasurers?|led(?! (?:you|to)\b))\b/i,
+  /\b(?:scholarships?|awards?|competitions?|hackathons?|case competition|championships?)\b/i,
+  /\b(?:interned|internships?)\b/i,
+  /\b(?:mba|ph\.?d|law school|med(?:ical)? school)\b/i,
+];
+/** "I saw…", "I'd love to hear…": the only things the sender may say about themselves in the question. */
+const I_MAY = /^(?:(?:also )?(?:saw|noticed|read|see|came across)|(?:am|was|'m)? ?(?:curious|wondering)|wonder(?:ed)?|(?:would|'d) (?:really )?(?:love|like|be curious)|(?:would|'d) appreciate)\b/i;
+/** Words a sentence can open with that aren't names. */
+const OPENERS = new Set("i how what when where why which who did do does was were is are could would can looking seeing after before while your you on in at of as given since coming going having working building moving from with".split(" "));
+const WORD = (t: string) => new Set(t.toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean));
+
+/**
+ * A question about their profile may only say what the quoted words say: the quote is really on their profile, it's
+ * one question, it's about the quote, every name, number and claim in it is in the quote (or is their own firm / name),
+ * and it says nothing about you.
+ */
+function tailorIssues(id: string, fill: string, t: { quote: string; fact: string }, allowed: string, profile?: string): FillIssue[] {
+  const out: FillIssue[] = [];
+  const bad = (kind: FillIssue["kind"], text: string) => out.push({ id, kind, text });
+  if (profile !== undefined && !quoteInProfile(t.quote, profile)) bad("not_in_profile", `"${t.quote}" isn't on their profile`);
+  if (!fill) return out;
+  if (!/\?$/.test(fill) || (fill.match(/\?/g) ?? []).length !== 1) bad("not_a_question", "it isn't one question");
+  const source = `${t.quote} ${t.fact} ${allowed}`;
+  const ok = WORD(source);
+  const has = (w: string) => [w, w.replace(/s$/, ""), `${w}s`].some((x) => ok.has(x));
+  for (const m of fill.matchAll(/[$€£]?\b[A-Z0-9][A-Za-z0-9&.]*(?:[-'’][A-Za-z0-9]+)*%?/g)) {
+    const starts = /(^|[.!?:]\s+["'“]?)$/.test(fill.slice(0, m.index));
+    const parts = m[0].replace(/['’]s$/, "").toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean);
+    if (/^i$/.test(parts[0] ?? "") || (starts && OPENERS.has(parts[0]))) continue;
+    if (!parts.every(has)) bad("not_in_profile", `"${m[0]}" isn't in the line it asks about`);
+  }
+  for (const re of CLAIMS) {
+    const hit = fill.match(re)?.[0];
+    if (hit && !re.test(source)) bad("not_in_profile", `"${hit}" isn't in the line it asks about`);
+  }
+  const generic = WORD(`${allowed} the and for with from that this your their analyst associate intern investment banking group team member club society at of in on to a an`);
+  if (![...WORD(t.quote)].some((w) => w.length > 2 && !generic.has(w) && WORD(fill).has(w))) bad("off_fact", "it doesn't mention what it asks about");
+  const mine = [...fill.matchAll(/\bI\b\s?((?:['’](?:m|d|ve|ll)\b)?[^.?!;]*)/g)].some((m) => !I_MAY.test(m[1].replace(/’/g, "'").trim()));
+  if (mine || /\b(?:my|mine|myself|we|us|our|ours|as someone who|like you|just like me|fellow|both of us|in common)\b/i.test(fill)) bad("claims_experience", "it says something about you");
+  return out;
+}
+
+/**
+ * Problems with an answer: too long for a blank, markup left in, or names that aren't in the facts. A question about
+ * something on their profile is checked against the words it quotes instead, and refused (`refusalOf`) when it says
+ * more. `their` = their firm and name (fine to say), `profile` = their whole LinkedIn text.
+ */
+export function checkFills(slots: Slot[] | Pick<Slot, "id" | "ask" | "kind">[], fills: Record<string, string>, factsText: string, their: { names?: string; profile?: string } = {}): FillIssue[] {
   const out: FillIssue[] = [];
   for (const s of slots) {
     const raw = typeof fills[s.id] === "string" ? fills[s.id] : "";
@@ -161,7 +246,9 @@ export function checkFills(slots: Slot[] | Pick<Slot, "id" | "ask" | "kind">[], 
     const f = cleanFill(raw);
     const limit = s.kind === "placeholder" ? 80 : 400;
     if (f.length > limit) out.push({ id: s.id, kind: "too_long", text: `${f.length} characters (limit ${limit})` });
-    for (const w of unknownNames(f, `${factsText} ${s.ask}`)) out.push({ id: s.id, kind: "unknown_name", text: `"${w}" isn't in their facts` });
+    const t = tailorOf(s.ask);
+    if (t) out.push(...tailorIssues(s.id, f, t, their.names ?? "", their.profile));
+    else for (const w of unknownNames(f, `${factsText} ${s.ask}`)) out.push({ id: s.id, kind: "unknown_name", text: `"${w}" isn't in their facts` });
   }
   return out;
 }

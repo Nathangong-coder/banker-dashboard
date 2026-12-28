@@ -14,6 +14,7 @@ import { abroad, detectRegion } from "../src/lib/region";
 import { officesFor } from "../src/lib/bankWork";
 import { DESK_PRESETS, deskStatus } from "../src/lib/desks";
 import { officeKey, setOfficeOverrides } from "../src/lib/offices";
+import { parseCapture } from "../src/lib/linkedinCapture";
 import { trackingHealth } from "../src/lib/trackingView";
 import { DEFAULT_OUTREACH_RULES } from "../src/lib/outreach";
 import type { Contact } from "../src/lib/types";
@@ -251,6 +252,16 @@ check("profile: a London job (with '· On-site') is read and left out", currentJ
   check("a bank's own desk pick still wins", ids(targetDesks(base, ["LA|Tech"], undefined, { teams: ["Tech"], offices: ["SF"] })) === "LA|Tech");
   check("no teams picked there = the usual desks", ids(targetDesks(base, undefined, undefined, { teams: [], offices: ["NY"] })) === "SF|Generalist");
   check("focus still narrows", ids(targetDesks(base, undefined, { offices: ["NY"] }, { teams: ["Tech"], offices: ["SF", "NY"] })) === "NY|Tech");
+}
+
+/* ---------------- a LinkedIn page you sent: the title is their headline, not their name (2026-12-28) ---------------- */
+{
+  const title = (text: string, name = "Jordan Ellery") => parseCapture(`#li=${encodeURIComponent(JSON.stringify({ people: [{ slug: "jordan-ellery", name, text }] }))}`, ["Moelis & Company"])[0]?.title;
+  const want = "Investment Banking Analyst at Moelis & Company";
+  check("a profile page starts with their name: not the title", title(`Jordan Ellery · ${want} · San Francisco`) === want, title(`Jordan Ellery · ${want} · San Francisco`));
+  check("name twice, pronouns and the connection degree are skipped", title(`Jordan Ellery · Jordan Ellery · She/Her · 2nd degree connection · ${want}`) === want);
+  check("a name with letters after it", title(`Jordan Ellery, CFA · (they/them) · 3rd+ · ${want}`, "Jordan Ellery, CFA") === want);
+  check("a search card (no name first) is unchanged", title(`${want} · San Francisco Bay Area`) === want);
 }
 
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll flow checks passed.");

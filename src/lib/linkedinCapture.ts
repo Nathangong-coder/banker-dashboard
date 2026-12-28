@@ -83,6 +83,16 @@ export function guessBank(text: string, knownBanks: string[]): string | undefine
   return best?.name;
 }
 
+/**
+ * The headline in a captured page's pieces: the first that isn't their name (a profile page starts with it, sometimes
+ * twice), their pronouns, or how you're connected. Without this the name was saved as their title.
+ */
+function headlineIn(parts: string[], names: string[]): string {
+  const same = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const skip = new Set(names.map(same));
+  return parts.find((x) => x.trim() && !skip.has(same(x)) && !/^\(?(she|he|they)\s*\/\s*\w+(\s*\/\s*\w+)?\)?$/i.test(x.trim()) && !/^\W*(1st|2nd|3rd)\+?(\s+degree.*)?$/i.test(x.trim())) ?? "";
+}
+
 /** Parse the `#li=` payload into prospects. Untrusted input: validate shapes and cap sizes. */
 export function parseCapture(hash: string, knownBanks: string[], fallbackBank?: string): Prospect[] {
   const raw = hash.replace(/^#?li=/, "");
@@ -105,7 +115,7 @@ export function parseCapture(hash: string, knownBanks: string[], fallbackBank?: 
       id: `li_${slug}`,
       name,
       bank: guessBank(text, knownBanks) ?? fallbackBank ?? "Unknown",
-      title: parts[0] ?? "",
+      title: headlineIn(parts, [name, p.name]),
       snippet: text,
       linkedin: `https://www.linkedin.com/in/${slug}/`,
       source: "linkedin",

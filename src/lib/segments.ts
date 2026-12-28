@@ -7,6 +7,7 @@ import { ORIGINAL_BASE } from "./defaults";
 import { wasSent } from "./experiments";
 import { replyState } from "./engagement";
 import { teamOf } from "./locationTeam";
+import { GROUPS, emailRows, tagList, type EmailTag } from "./emailTags";
 
 /**
  * Slicing outreach results: "compare by" a dimension (font, send time, wording…) and "split by" a segment (bank type,
@@ -74,7 +75,7 @@ export const TIME_BUCKETS = [
   { id: "t17", label: "5–8pm", from: 17, to: 20 },
   { id: "t20", label: "After 8pm", from: 20, to: 24 },
 ];
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /** Windows offered for send-time experiments (recipient's local time). */
 export const TIME_WINDOWS = [
@@ -88,7 +89,7 @@ export const TIME_WINDOWS = [
 
 /* ---------------- dimensions ---------------- */
 
-export type Dimension = "font" | "time" | "day" | "fuGap" | "fuDay" | "wording" | "template" | "hook" | `exp:${string}`;
+export type Dimension = "approach" | "connection" | "font" | "time" | "day" | "fuGap" | "fuDay" | "wording" | "template" | "hook" | `exp:${string}`;
 
 export interface DimCtx {
   settings: Settings;
@@ -97,6 +98,8 @@ export interface DimCtx {
 
 export function dimensions(s: Settings): { id: Dimension; label: string }[] {
   return [
+    { id: "approach", label: "Approach (tailored / template)" },
+    { id: "connection", label: "Connection (same uni, other uni…)" },
     { id: "font", label: "Font" },
     { id: "time", label: "Send time" },
     { id: "day", label: "Day sent" },
@@ -131,9 +134,22 @@ function wordingUsed(c: Contact, s: Settings) {
   return bases.find((b) => b.ask.trim() && body.includes(fillPlaceholders(b.ask, c, s, {}, b).replace(/\s+/g, " ").slice(0, 60)));
 }
 
+const tagCache = new WeakMap<Settings, EmailTag[]>();
+/** The tag of their first email: its approach, or the connection group it counts most as (same uni before other uni). */
+function tagUsed(c: Contact, s: Settings, dim: "approach" | "connection") {
+  let list = tagCache.get(s);
+  if (!list) tagCache.set(s, (list = tagList(s)));
+  const row = emailRows([c], s).find((r) => r.kind === "first");
+  const has = list.filter((t) => t.category === dim && row?.tags.includes(t.id));
+  if (dim === "approach") return has[0] && { key: has[0].id, label: has[0].label };
+  const g = GROUPS.find((x) => has.some((t) => t.group === x));
+  return g ? { key: g, label: g } : undefined;
+}
+
 /** The value of a dimension for one sent email ({key, label}), or undefined if it can't be told. */
 export function dimensionOf(c: Contact, dim: Dimension, ctx: DimCtx): { key: string; label: string } | undefined {
   const s = ctx.settings;
+  if (dim === "approach" || dim === "connection") return tagUsed(c, s, dim);
   if (dim === "font") return c.trial?.font ? { key: c.trial.font, label: fontLabel(c.trial.font) } : undefined;
   if (dim === "time" || dim === "day") {
     if (!c.sentAt) return undefined;

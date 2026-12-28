@@ -32,7 +32,7 @@ function niceMax(max: number) {
  * Stacked columns: one per bucket, one segment per series (2 px gaps, 4 px rounded top), tooltip per column. `tick` =
  * the short axis label, `title` = the tooltip's; axis labels are spaced by the chart's own width (one per ~72 px).
  */
-export function StackedBars({ buckets, series, format, tick, title, height = 200 }: { buckets: string[]; series: Series[]; format: (v: number) => string; tick: (bucket: string) => string; title: (bucket: string) => string; height?: number }) {
+export function StackedBars({ buckets, series, format, tick, title, height = 200, label = "Usage by period" }: { buckets: string[]; series: Series[]; format: (v: number) => string; tick: (bucket: string) => string; title: (bucket: string) => string; height?: number; label?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
@@ -61,7 +61,7 @@ export function StackedBars({ buckets, series, format, tick, title, height = 200
           {lines.map((f) => (
             <div key={f} className={cn("absolute inset-x-0 border-t", f === 0 ? "border-line-2" : "border-dashed border-line")} style={{ top: `${(1 - f) * 100}%` }} aria-hidden />
           ))}
-          <div className="absolute inset-0 flex items-end gap-px" role="list" aria-label="Usage by period">
+          <div className="absolute inset-0 flex items-end gap-px" role="list" aria-label={label}>
             {buckets.map((b, i) => {
               const parts = series.filter((s) => (s.values[i] ?? 0) > 0);
               const label = `${title(b)}: ${format(totals[i])}${parts.length > 1 ? ` (${parts.map((s) => `${s.label} ${format(s.values[i])}`).join(", ")})` : ""}`;
@@ -80,7 +80,7 @@ export function StackedBars({ buckets, series, format, tick, title, height = 200
                   {parts.map((s, j) => (
                     <div
                       key={s.key}
-                      className={cn("w-full", j === parts.length - 1 && "rounded-t-[4px]")}
+                      className={cn("mx-auto w-[72%] max-w-6", j === parts.length - 1 && "rounded-t-[4px]")}
                       style={{ height: `${((s.values[i] ?? 0) / top) * 100}%`, minHeight: 2, background: s.color, opacity: s.opacity ?? 1 }}
                     />
                   ))}
@@ -131,7 +131,7 @@ export function Pie({ slices, format, center, size = 168 }: { slices: { key: str
   const shown = hover ? slices.find((s) => s.key === hover) : undefined;
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg viewBox="0 0 36 36" className="size-full -rotate-90" role="img" aria-label={slices.map((s) => `${s.label} ${format(s.value)}`).join(", ")}>
+      <svg viewBox="-1 -1 38 38" className="size-full -rotate-90" role="img" aria-label={slices.map((s) => `${s.label} ${format(s.value)}`).join(", ")}>
         <circle cx="18" cy="18" r={r} fill="none" stroke="var(--track)" strokeWidth="5" />
         {total > 0 &&
           slices.map((s) => {

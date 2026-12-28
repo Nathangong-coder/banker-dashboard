@@ -254,7 +254,9 @@ export interface Contact {
   /** Coffee chat prep generated for this person (see app/prep). */
   prep?: CoffeePrep;
   /** What produced the current draft, for A/B results: the template, the base, the hook, and when. */
-  draftMeta?: { templateId: string; baseId: string; hookId?: string; createdAt: string; /** Who a smart mention named. */ mention?: string };
+  draftMeta?: { templateId: string; baseId: string; hookId?: string; createdAt: string; /** Who a smart mention named. */ mention?: string; /** What on their LinkedIn the first email asks about, with the exact words (lib/tailorFacts.ts). */ tailor?: import("./tailorFacts").TailorPick };
+  /** Tags of the emails you sent them, read from Gmail (lib/emailTags.ts); drafts are tagged live. */
+  emailTags?: import("./emailTags").EmailTags;
   /** Hook chosen by hand for this person; otherwise it follows their team (lib/hooks.ts). */
   hookId?: string;
   /** Set when the Gmail draft is made: the font it went out in and the arm of each running experiment. Kept on updates. */
@@ -601,6 +603,8 @@ export interface Settings {
   admin?: boolean;
   /** Shared email skeletons (see EmailBase). */
   emailBases: EmailBase[];
+  /** Your own email tags (Analytics → Outreach → Your own tags). */
+  emailTagRules?: import("./emailTags").TagRule[];
   /** {{my_pitch}} sentences by kind of banker (see lib/hooks.ts). */
   hooks: EmailHook[];
   /** Self-run experiments (Email lab), e.g. which font gets more replies. */
@@ -659,6 +663,8 @@ export interface Settings {
    * schedule (or manual if they press it)"). undefined = every 6 hours. lib/backgroundJobs.ts.
    */
   syncEvery?: "manual" | "2h" | "6h" | "24h";
+  /** You share your numbers on Comparison (lib/compareRun.ts). The server's own record decides; this says whether to ask it. */
+  shareCompare?: boolean;
   /** Your own 9 PM text (lib/textLayout.ts). Undefined = the Standard text. */
   textLayout?: import("./textLayout").TextLayout;
   /** Your checklists on Reminders (components/Checklists.tsx). undefined = never opened (the firm list is started then). */

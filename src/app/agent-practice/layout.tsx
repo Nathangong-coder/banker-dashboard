@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
   title: "Practice application",
-  description: "A fake job application for testing the Coverage browser agent. Nothing is sent anywhere.",
+  description: "A made-up job application to try Autofill on. Nothing is sent anywhere.",
   robots: { index: false, follow: false },
 };
 
