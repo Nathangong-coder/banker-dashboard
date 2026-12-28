@@ -48,7 +48,61 @@ Upload `dist/coverage-extension-1.26.1.zip` (never the `-agent` or `-gmail` one)
    The set made for 1.26.1 was handed over on 2026-12-28 (real store build, made-up people).
 5. **Privacy**: paste every answer below. **The live listing says it collects nothing. That was true for 1.0.0 and is false for this version**, and a
    mismatch is a common reason for rejection.
-6. **Test instructions** (the login goes in the username / password boxes; kept under 500 characters)
+6. **Test instructions**: paste the block below with the review login.
+7. **Submit for review.** Expect a longer review than usual: the permissions changed.
+
+### Edge
+
+1. partner.microsoft.com/dashboard/microsoftedge → register (free) → **Create new extension** → the same ZIP.
+2. Properties: category Productivity, privacy policy "Yes" + the address, website, support contact. Then the listing text, one screenshot and the 300×300 logo.
+3. Notes for certification: the same test instructions. Submit. Reviews usually take up to seven business days.
+
+### Answers to paste
+
+**Single purpose**
+
+> Coverage moves recruiting information between the page the user is on and their own Coverage account. On LinkedIn it saves the profile, search or job they are viewing to their recruiting tracker. On a job application it fills the form from the information they saved there. The user reviews and submits every application.
+
+| Permission | Justification |
+|---|---|
+| `activeTab` | Reads the current tab only after the user clicks the toolbar button: the LinkedIn page they are viewing, or the job application form they want filled. |
+| `scripting` | Runs the packaged functions that read the page the user clicked on, and type the user's saved answers into that form. It never submits a form. |
+| `storage` | Keeps the user's settings, their agreement to the data disclosure, a summary of the last fill until the browser closes, and, only if turned on, application-site logins encrypted with the user's PIN. |
+| `tabGroups` | Puts the application tabs the user picked with "Fill selected" into one labelled group. |
+| Host: banker-dashboard-three.vercel.app | A content script on the extension's own web app only. It passes the user's commands and saved answers between the extension and their open Coverage tab. |
+| Optional: application sites | Requested only when the user presses Allow, one site or all of them: needed to fill a multi-page application as its pages change, several applications the user picked, or a form embedded from that system on an employer's page. |
+
+- **Remote code:** No.
+- **Data usage, tick:** Personally identifiable information · Health information (only a disability-status answer, if the user saved one) · Authentication
+  information (only logins the user saves, encrypted) · Location (home address) · Website content.
+- **Don't tick:** Financial, Personal communications, Web history, User activity.
+- **Certify all three:** not sold, not used for unrelated purposes, not used for creditworthiness.
+- **Privacy policy:** `https://banker-dashboard-three.vercel.app/extension/privacy`
+
+**Description**
+
+> Coverage saves the bankers and jobs you find to your recruiting tracker, and fills job applications from the information you saved.
+>
+> ON LINKEDIN
+> • Add the person whose profile you're viewing to your tracker in one click
+> • Send the people on a search page to Coverage to review
+> • Save a job to your applications
+>
+> ON JOB APPLICATIONS
+> • Fill your contact details, education, work authorization and resume from what you saved in Coverage
+> • Go page by page on Workday, with your permission
+> • Draft open questions from your own writing samples, if you add an AI key
+> • Fill several applications you picked, each up to its review page
+>
+> YOU STAY IN CONTROL
+> • It reads a page only when you ask, and shows what it reads before you agree
+> • It never presses Submit. You check every answer and send it yourself
+> • It never fills Social Security, bank or card details
+> • Optional saved logins are encrypted with a PIN only you know
+>
+> You need a free Coverage account. People, jobs and answers are kept in your own account. Not affiliated with LinkedIn, Workday or any employer.
+
+**Test instructions** (the login goes in the username / password boxes; kept under 500 characters)
 
 > Sign in at https://banker-dashboard-three.vercel.app/review-login (sample data).  
 > 1. After installing, press "I agree, turn Coverage on". Before that it does nothing.  
