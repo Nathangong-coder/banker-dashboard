@@ -3,6 +3,8 @@
 import Link from "@/components/Link";
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Star } from "lucide-react";
+import { coldPath } from "@/lib/emailInsights";
+import { emailRows } from "@/lib/emailTags";
 import { useStore } from "@/lib/store";
 import { healthColor } from "@/lib/bankHealth";
 import { BANK_TYPES, bankTypeOf } from "@/lib/bankTypes";
@@ -35,13 +37,14 @@ export function useHomeBanks(): BankView[] {
 
 export function StatCards({ banks, weeks, stages }: { banks: BankView[]; weeks: WeekRow[]; stages: PersonStage[] }) {
   const contacts = useStore((s) => s.contacts);
+  const settings = useStore((s) => s.settings);
   const s = useMemo(() => {
-    const emailed = stages.filter((x) => x !== "Not emailed").length;
-    const answered = stages.filter((x) => x === "Replied" || x === "Talked" || x === "Referred you").length;
+    // The same people as Analytics → Cold emails: an answer to a thank-you or a holiday note isn't a reply to your outreach.
+    const cold = coldPath(emailRows(contacts, settings));
     const talked = stages.filter((x) => x === "Talked" || x === "Referred you").length;
     const started = banks.filter((b) => b.health.score !== null).length;
-    return { emailed, answered, talked, referrals: contacts.filter((c) => c.referral).length, started };
-  }, [contacts, banks, stages]);
+    return { emailed: cold.emailed, answered: cold.replied, talked, referrals: contacts.filter((c) => c.referral).length, started };
+  }, [contacts, settings, banks, stages]);
   const sent = weeks.map((w) => w.first + w.followUps);
   const thisWeek = sent.at(-1) ?? 0;
   const lastWeek = sent.at(-2) ?? 0;
@@ -50,7 +53,7 @@ export function StatCards({ banks, weeks, stages }: { banks: BankView[]; weeks: 
       <Stat label="Emails this week" value={thisWeek} sub={lastWeek || thisWeek ? `${lastWeek} last week` : "None in two weeks"} href="/followups">
         <Sparkline values={sent} />
       </Stat>
-      <Stat label="Reply rate" value={s.emailed ? `${pct(s.answered, s.emailed)}%` : "—"} sub={`${s.answered} of ${s.emailed} people emailed`} href="/analytics">
+      <Stat label="Reply rate" value={s.emailed ? `${pct(s.answered, s.emailed)}%` : "—"} sub={`${s.answered} of ${s.emailed} people emailed cold`} href="/analytics">
         <Sparkline values={weeks.map((w) => w.replies)} color="var(--chart-3)" />
       </Stat>
       <Stat label="People talked to" value={s.talked} sub={plural(s.referrals, "referral")} href="/rolodex">

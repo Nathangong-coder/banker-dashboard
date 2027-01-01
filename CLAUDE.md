@@ -2754,7 +2754,8 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   under 768 px (`lib/usePhone.ts`; prefer `md:` classes, use the hook where rendering both layouts is heavy).
 - **Steps link to their overview:** the "Step overview" pages are gone from `navData.tsx#STAGES`; a step's number /
   name links to `/steps/<id>` everywhere (`stepHref`; side rail, View 1 · C panel, phone menu, Process menu, Pipeline
-  cards). `also: ["/steps/<id>"]` keeps the page in its step; `STEP_PAGES` keeps them in global search.
+  cards). `also: ["/steps/<id>"]` keeps the page in its step; `STEP_PAGES` keeps them in global search. Except View 2's tab strip (`SubBar`), which starts with
+  "Overview" again (owner, 2027-01-01: on a step's own page no tab was underlined, so you couldn't tell where you were).
 - **Phone menu** (`AppNav.tsx#MobileMenu`): Home, Pipeline, the 6 steps (name = overview link) with only their
   `NavPage.phone` pages, one "Settings & more" link (`/settings`, where `PhoneMore.tsx` says it's easier on a computer
   and lists every page the menu leaves out), light / dark, sign in / out.
@@ -2932,7 +2933,7 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   - About to be sent: read live from the draft (Drafts step 2 shows them; Analytics' "Going out" column).
 - **When the owner changes the tailored email:** add "tailored-v2" at the top of `TAILORED` with words only the new text has, keep v1. `check:tags` fails while the app writes a tailored
   email no version matches. They can also do it themselves: Analytics → Your own tags (`settings.emailTagRules`; "…" = anything in between).
-- **Analytics** is built on tags (see the next section). Under 3 days old with no answer isn't counted. An answer counts for the first email and for the follow-up it came after. The Email lab can compare by Approach / Connection too.
+- **Analytics** is built on tags (see the next section). Under 3 days old with no answer isn't counted. An answer counts for the ONE email it answers (2027-01-01, below). The Email lab can compare by Approach / Connection too.
 - Traps: v1 covers October's path emails too (older opener and ask), so compare the Opener / Ask tags as well. Privacy page §3 says sent emails are read for this.
 - Tested 2026-12-27: the 127.0.0.1 demo at 1440 / 390 px, the route + tagging against a fake Gmail (28 people, a rate limit, HTML-only mail). **Not run:** the owner's real Gmail (needs a deploy), real LinkedIn profiles.
 
@@ -2998,6 +2999,19 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - The sample account has a made-up My info (`demo.ts#applyProfile`), so Autofill has something to type.
 - `linkedinCapture.ts#headlineIn`: a captured profile starts with the person's name, which was saved as their title without an AI key.
 - **Not run:** real LinkedIn, real application sites, the store's own upload checks.
+
+## Only cold emails count as cold; Thank-yous and All emails (owner, 2027-01-01; `check:tags`)
+
+- **Why:** "people who reply to thanksgiving emails & extra replies to my emails shouldn't count… people who respond to thank-you emails post-interview… this should be purely analytics for cold-email". Anyone who
+  EVER wrote back made their first email "answered", a holiday note read as a cold email, and someone who wrote first about an interview counted as a cold success.
+- **`lib/emailTimeline.ts`** (pure) is the one place that says what each email was (`EMAIL_KINDS`) and which email a reply answers. Cold = you wrote first and nothing had happened yet; the first reply, chat, interview,
+  event, introduction or other kind of email ends it for good. A reply answers the last email before it (same thread first), once. So a reply to follow-up #2 is not a reply to the first email (`EmailRow.later`).
+- `emailRows` = cold only (Email lab, Comparison, Home's reply rate use it); `everyEmail` = all kinds. Rows are known by `EmailRow.key`, never `contact:step`. `sendTiming.ts#touchesOf` leaves out the same emails.
+- `tagSent` reads the kind from the words (holiday, interview thanks, intro, "Referred by"); `contact.emailTags.replies` = the dates they wrote (`api/server/sent-text`, `replyTracking.ts#realReplies`: no out-of-office,
+  calendar answers or list mail). `TAGGER` 3 = everyone is read again the next time Analytics opens. Not read yet = the tracker's dates, as strict as they allow.
+- **/analytics tabs** (`?tab=`): Cold emails (with one line on what was left out) | Thank-yous (chat or interview, length, asks something, how soon) | All emails (every kind, how you got in touch, how fast they answer) | AI usage.
+- "Replied" people on Bank coverage, Rolodex and the firm score still means "ever wrote back": those are about the relationship.
+- Tested 2027-01-01: 82 of the owner's real sent emails (read only, not in the repo), the server route against a stand-in Gmail, the demo at 1440 / 390 px. **Not run:** the page with the owner's real account (needs a deploy).
 
 ## Email tracking: your Sent folder decides (owner, 2027-01-01: "45 seems like a very low number"; `check:opens`; extension 1.26.2)
 
