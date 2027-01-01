@@ -110,6 +110,14 @@ When what the extension reads or sends changes, change all four together, becaus
 
 ## Version notes
 
+### 1.26.2
+
+- Gmail open tracking (`--with-gmail` and test builds): emails written in Gmail got the image but their record was refused
+  (the id check didn't know ids carry a day since 2026-12-04). Also: Gmail tabs open during an update keep tracking without a
+  reload, and a day without opening Coverage no longer stops it.
+- All builds: what the extension asks the dashboard right after it loads (the saved logins' copy, the tracking key) waits until
+  the page is listening. It used to be lost when the page was still loading, so the tracking key was often never renewed.
+
 ### 1.26.1
 
 - LinkedIn profile reading (test build): opens the person's Education page when the background tab didn't load it, so the

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, CircleAlert, CircleDashed, ExternalLink } from "lucide-react";
 import Link from "@/components/Link";
 import { useStore } from "@/lib/store";
+import { useSentPixels } from "@/lib/sentPixelsRun";
 import { trackingBreakdown, trackingHealth, type TrackingBreakdown } from "@/lib/trackingView";
 import { fmtDate } from "@/lib/util";
 import { Button, toast } from "./ui";
@@ -37,7 +38,7 @@ const BUCKETS: { k: keyof TrackingBreakdown["list"]; label: string; hint: string
 function Breakdown({ b, contacts }: { b: TrackingBreakdown; contacts: { id: string; name: string }[] }) {
   const [open, setOpen] = useState<keyof TrackingBreakdown["list"] | null>(null);
   const names = useMemo(() => new Map(contacts.map((c) => [c.id, c.name])), [contacts]);
-  const shown = open ? [...new Set(b.list[open])].map((id) => names.get(id) ?? "Someone not in your tracker") : [];
+  const shown = open ? [...new Set([...new Set(b.list[open])].map((id) => names.get(id) ?? "people not in your tracker"))] : [];
   return (
     <div>
       <div className="kpi-strip">
@@ -66,8 +67,9 @@ export function TrackingStatus({ compact }: { compact?: boolean }) {
   const settings = useStore((s) => s.settings);
   const tracking = useStore((s) => s.tracking);
   const contacts = useStore((s) => s.contacts);
+  const mails = useSentPixels((s) => s.cache?.untracked);
   const h = useMemo(() => trackingHealth(settings, tracking, contacts), [settings, tracking, contacts]);
-  const b = useMemo(() => trackingBreakdown(tracking.messages, contacts, h.since), [tracking.messages, contacts, h.since]);
+  const b = useMemo(() => trackingBreakdown(tracking.messages, contacts, h.since, mails), [tracking.messages, contacts, h.since, mails]);
   const [busy, setBusy] = useState<string | null>(null);
   const [testUrl, setTestUrl] = useState<string | null>(null);
 
@@ -169,8 +171,8 @@ export function TrackingStatus({ compact }: { compact?: boolean }) {
             sent: you, Gmail&apos;s Schedule send, or Coverage&apos;s queue.
           </li>
           <li>
-            <b className="text-ink-2">Not tracked:</b> emails sent before you turned it on, an email you write in Gmail and schedule right away (Gmail can&apos;t change a scheduled email; the Chrome extension&apos;s
-            Gmail tracking covers this on your computer), plain-text drafts, and personal email.
+            <b className="text-ink-2">Not tracked:</b> emails sent before you turned it on, emails you write and send from your phone, and plain-text emails. Emails you write and send in Gmail on your
+            computer are tracked only with the Chrome extension&apos;s &ldquo;Track opens of emails I send from Gmail&rdquo; on.
           </li>
           <li>An open means their mail app loaded the image. It&apos;s &ldquo;at least&rdquo;: many bank Outlook setups block images, so no open means unknown, not unread.</li>
           <li>Apple Mail and bank security scanners can load the image on delivery: those show apart (&ldquo;Apple privacy&rdquo;, &ldquo;scanner&rdquo;) and don&apos;t count as opens. Your own views never count.</li>

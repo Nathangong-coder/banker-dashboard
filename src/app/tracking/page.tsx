@@ -1,13 +1,15 @@
 "use client";
 
 import { TrackingStatus } from "@/components/TrackingStatus";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "@/components/Link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Forward, MailCheck, Search, Settings2, SlidersHorizontal } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { readingHeatmap } from "@/lib/opens";
 import { dimensionOf, TIME_BUCKETS } from "@/lib/segments";
+import { WHY_UNTRACKED, type UntrackedMail } from "@/lib/sentPixels";
+import { loadSentPixels, syncSentPixels, useSentPixels } from "@/lib/sentPixelsRun";
 import {
   durationLabel,
   hourDayIn,
@@ -37,7 +39,7 @@ export default function TrackingPage() {
   );
 }
 
-type Filter = "all" | "opened" | "not" | "replied" | "forwarded";
+type Filter = "all" | "opened" | "not" | "replied" | "forwarded" | "untracked";
 type View = "emails" | "insights";
 
 const FAMILY: Record<string, string> = { outlook: "Outlook", gmail: "Gmail", "apple-mail": "Apple Mail", other: "Mail app" };
@@ -68,7 +70,7 @@ function TrackingInner() {
   const [showOther, setShowOther] = useState(false);
 
   // Only emails that went out: drafts and scheduled emails carrying the image are on Outgoing, not here (owner, 2026-12-17).
-  const rows = useMemo(() => trackedRows(tracking.messages, contacts, tracking.mx).filter((r) => !!r.m.sentAt), [tracking, contacts]);
+  const rows = useMemo(() => trackedRows(tracking.messages, contacts, tracking.mx).filter((r) => !!r.m.sentAt && r.m.kind !== "test"), [tracking, contacts]);
   const kpis = useMemo(() => trackingKpis(rows, tracking.mx), [rows, tracking.mx]);
   const firms = useMemo(() => [...new Set(rows.map((r) => r.firm).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows]);
 
@@ -83,6 +85,22 @@ function TrackingInner() {
       return [r.c?.name, r.firm, r.m.subject, ...r.m.to].some((x) => x?.toLowerCase().includes(needle));
     });
   }, [rows, q, firm, from, to]);
+  // Your Sent folder says which emails really carry the image (lib/sentPixels.ts): read again when it's over 10 minutes old.
+  const sentMail = useSentPixels();
+  useEffect(() => {
+    loadSentPixels();
+    void syncSentPixels({ minGapMs: 10 * 60_000 }).catch(() => undefined);
+  }, []);
+  const byContact = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
+  const untracked = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (sentMail.cache?.untracked ?? []).filter((u) => {
+      const c = u.contactId ? byContact.get(u.contactId) : undefined;
+      const d = u.at.slice(0, 10);
+      if ((firm && c?.bank !== firm) || (from && d < from) || (to && d > to)) return false;
+      return !needle || [c?.name, c?.bank, u.subject, ...u.to].some((x) => x?.toLowerCase().includes(needle));
+    });
+  }, [sentMail.cache, byContact, q, firm, from, to]);
   const counts = useMemo(
     () => ({
       opened: base.filter((r) => r.s.opens > 0).length,
@@ -122,7 +140,11 @@ function TrackingInner() {
       />
 
       <div className="kpi-strip !mb-0">
-        <Kpi label="Tracked emails sent" value={kpis.sent} />
+        <Kpi
+          label="Tracked emails sent"
+          value={kpis.sent}
+          sub={sentMail.busy ? "checking your Sent folder…" : sentMail.cache ? `of ${kpis.sent + sentMail.cache.untracked.length} sent since ${new Date(sentMail.cache.from).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : undefined}
+        />
         <Kpi label="Opened" value={kpis.opened} sub={kpis.sent ? `at least ${pct(kpis.share)}` : undefined} />
         <Kpi label="Replied" value={kpis.replied} sub={kpis.sent ? pct(kpis.replied / kpis.sent) : undefined} tone={kpis.replied ? "good" : undefined} />
         <Kpi label="Time to first open" value={durationLabel(kpis.medianToOpen)} sub="median" />
@@ -177,6 +199,14 @@ function TrackingInner() {
             </Link>
           </p>
         )}
+        {sentMail.noAccess && (
+          <p className="flex flex-wrap items-center gap-x-2 border-b border-line px-4 py-2 text-[12.5px] text-ink-2">
+            Coverage can&apos;t read your Sent folder, so emails you sent from Gmail may be missing here.
+            <Link href="/settings?tab=data" className="font-medium text-brass-ink hover:underline">
+              Reconnect Google
+            </Link>
+          </p>
+        )}
         {view === "insights" ? (
           <div className="p-3">
             <Insights rows={rows} />
@@ -191,6 +221,7 @@ function TrackingInner() {
                   ["not", "Not opened", counts.not],
                   ["replied", "Replied", counts.replied],
                   ["forwarded", "Possibly forwarded", counts.forwarded],
+                  ...(sentMail.cache ? [["untracked", "Not tracked", untracked.length]] : []),
                 ] as [Filter, string, number][]
               ).map(([id, label, n]) => (
                 <button
@@ -205,7 +236,9 @@ function TrackingInner() {
               ))}
             </div>
             <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start", selected && "xl:grid-cols-[minmax(0,1fr)_420px]")}>
-              {shown.length === 0 ? (
+              {filter === "untracked" ? (
+                <UntrackedList list={untracked} contacts={byContact} />
+              ) : shown.length === 0 ? (
                 <Empty icon={<MailCheck className="size-6" />} title={rows.length ? "No emails match" : "No tracked emails yet"}>
                   {rows.length ? "Try another filter." : on ? "Emails Coverage puts in Gmail from now on carry an invisible image; opens show up here." : "Turn on tracking in Settings → Email → Sending."}
                 </Empty>
@@ -238,6 +271,49 @@ function TrackingInner() {
       )}
 
       <ContactModal contact={contact} onClose={() => setContact(null)} />
+    </div>
+  );
+}
+
+/** Emails that went out without the image: who, what, when and why. */
+function UntrackedList({ list, contacts }: { list: UntrackedMail[]; contacts: Map<string, Contact> }) {
+  if (!list.length)
+    return (
+      <Empty icon={<MailCheck className="size-6" />} title="Nothing here">
+        Every email found in your Sent folder carried the image.
+      </Empty>
+    );
+  return (
+    <div>
+      <p className="border-b border-line px-4 py-2 text-[12.5px] text-muted">
+        These went out without the image, so opens can&apos;t be seen. In Gmail on your computer, turn on &ldquo;Track opens of emails I send from Gmail&rdquo; in the extension&apos;s Options. Emails written and sent on your phone
+        can&apos;t be tracked.
+      </p>
+      <ul className="divide-y divide-line">
+        {list.map((u) => {
+          const c = u.contactId ? contacts.get(u.contactId) : undefined;
+          return (
+            <li key={u.id}>
+              <a
+                href={`https://mail.google.com/mail/u/0/#all/${u.threadId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-0.5 px-4 py-2.5 hover:bg-subtle md:grid-cols-[minmax(0,1fr)_12rem_15rem]"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-[13px] font-semibold text-ink">
+                    {c?.name ?? u.to[0]}
+                    {c?.bank && <span className="font-normal text-muted"> · {c.bank}</span>}
+                  </span>
+                  <span className="block truncate text-[12px] text-muted">{u.subject || "(no subject)"}</span>
+                </span>
+                <span className="num text-[12px] text-ink-2">Sent {sentDay(u.at, tzFor(c))}</span>
+                <span className="text-[12px] text-muted md:text-right">{WHY_UNTRACKED[u.why]}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

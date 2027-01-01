@@ -369,6 +369,12 @@ export default function PrivacyPage() {
         subject and tracking ID only until your dashboard has picked them up (at most 14 days). Emails already in Gmail&apos;s Scheduled folder can&apos;t be
         changed.
       </p>
+      <p className="mt-3">
+        <b>Which sent emails carry the image.</b> With read access to Gmail and Track opens on, our server looks through the emails in your Sent folder from
+        the time tracking began (at most 120 days) for that image. Your dashboard gets each one&apos;s recipients, subject, date and tracking ID, and whether it reads as a thank-you;
+        nothing from this is stored on our server and the email text isn&apos;t sent on. Tracked emails are added to your {SITE.name} data; the list of emails without the image stays
+        in your browser.
+      </p>
 
       <H2>9. Your choices and rights</H2>
       <ul className="list-disc space-y-1 pl-6">

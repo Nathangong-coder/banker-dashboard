@@ -23,4 +23,7 @@ export const pixelUrl = (base, id) => `${base}/api/o/${id}.gif`;
 
 export const PIXEL_PATH_RE = /\/api\/o\/([A-Za-z0-9_-]+\.(?:[0-9a-z]{3,6}\.)?[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{11})\.gif/;
 
+/** A whole pixel id, with or without the mint day. The one test for "is this an id": never write another (a copy without the day threw away every email sent from Gmail, 2026-12-04 to 2027-01-01). */
+export const PIXEL_ID_RE = /^[A-Za-z0-9_-]{1,60}\.(?:[0-9a-z]{3,6}\.)?[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{11}$/;
+
 export const ownPixelId = (id, accountId) => !!accountId && typeof id === "string" && id.startsWith(accountId + ".");
