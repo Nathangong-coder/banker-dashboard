@@ -16,10 +16,12 @@ import { findMatch, rulesOf } from "./outreach";
 import { hooksOf } from "./hooks";
 import { replyState } from "./engagement";
 import { isThankYouText } from "./chatEvidence";
+import { isInterviewThanks } from "./meetingWords";
+import { daysAfterMeeting, meetingsOf, timelineOf, type EmailKind } from "./emailTimeline";
 import { wasSent } from "./experiments";
 
 /** Raise when a rule below changes, so sent emails are read and tagged again. */
-export const TAGGER = 2;
+export const TAGGER = 3;
 
 /* ---------------- the tags ---------------- */
 
@@ -226,16 +228,28 @@ export interface SentEmail {
   at: string;
   subject: string;
   text: string;
+  /** Gmail's thread id. */
+  thread?: string;
 }
 export interface TaggedEmail {
   id: string;
   at: string;
-  /** "cold" = part of the cold sequence (first or follow-up, by order); the rest aren't compared. */
-  /** "known" = someone introduced you, or you'd talked before. */
-  kind: "cold" | "session" | "thanks" | "known";
+  /**
+   * What its own words say it is. "cold" = none of the others: whether it really was a cold email depends on what came before
+   * it (lib/emailTimeline.ts). "known" = someone introduced you, or you'd talked before.
+   */
+  kind: "cold" | "session" | "thanks" | "interview" | "known" | "holiday";
   /** Tags if it is the first email, and if it is a follow-up: which one it is depends on the order. */
   first: string[];
   followUp: string[];
+  thread?: string;
+  /** The subject starts with "Re:". */
+  re?: boolean;
+  /** Words before the sign-off, and whether they ask something. */
+  words?: number;
+  asks?: boolean;
+  /** It says "today" (0) or "yesterday" (1). */
+  said?: 0 | 1;
 }
 export interface EmailTags {
   key: string;
@@ -243,22 +257,62 @@ export interface EmailTags {
   at: string;
   /** Oldest first. Empty = nothing found in Gmail's sent mail. */
   emails: TaggedEmail[];
+  /** When they wrote to you, oldest first (no calendar answers or out-of-office). Undefined = read before 2027. */
+  replies?: { at: string; thread?: string }[];
 }
 
-const KNOWN = /\b(?:connecting me with|introducing me to|putting me in touch with)\b|\bI don't know if you remember\b|\bcontinue (?:that|our) conversation\b/i;
+const KNOWN = /\b(?:connecting me with|introducing me to|putting me in touch with|referred me to you)\b|\b(?:suggested|recommended) (?:that )?I (?:reach out|contact|talk|speak|connect)\b|\bI don't know if you remember\b|\bcontinue (?:that|our) conversation\b/i;
+
+const FEAST = "(?:thanksgiving|holidays?(?: season)?|christmas|hanukkah|lunar new year|new year)";
+const GREETING = new RegExp(`\\b(?:happy|merry|warm|wonderful)\\b.{0,20}\\b${FEAST}\\b`, "i");
+const TODAY = new RegExp(`\\bwith ${FEAST} (?:being today|(?:right )?around the corner|coming up|approaching|here)\\b`, "i");
+const WISHES = new RegExp(`\\bwish(?:ing)? you\\b.{0,40}\\b(?:happy|merry|wonderful|great|warm)\\b.{0,20}\\b${FEAST}\\b`, "i");
+
+/** The email without its sign-off and signature. */
+const body = (text: string) => text.split(/\n\s*(?:best|thanks|thank you|many thanks|sincerely|(?:kind |warm |best )?regards|cheers|warmly)(?: again)?[,.!]\s*(?:\n|$)/i)[0];
 
 export function tagSent(m: SentEmail, s: Settings): TaggedEmail {
   const t = flat(m.text);
-  const kind = /\bgreat (?:meeting|connecting with) you at\b/i.test(t) ? "session" : KNOWN.test(t) ? "known" : isThankYouText(m.text) ? "thanks" : "cold";
-  return { id: m.id, at: m.at, kind, first: kind === "cold" ? tagFirst(m.subject, m.text, s) : [], followUp: kind === "cold" ? tagFollowUp(m.subject, m.text, s) : [] };
+  const re = /^\s*re:/i.test(m.subject);
+  const thanks = isThankYouText(m.text);
+  // "Thank you for the interview invitation" comes before one, not after.
+  const interview = isInterviewThanks(m.text.replace(/\binterview (?:invit\w+|request|opportunity|details|confirmation|times?|slots?)\b/gi, ""), re ? "" : m.subject);
+  const kind: TaggedEmail["kind"] =
+    (!re && GREETING.test(m.subject)) || TODAY.test(t)
+      ? "holiday"
+      : /\bgreat (?:meeting|connecting with) you at\b/i.test(t)
+        ? "session"
+        : KNOWN.test(t) || /\breferred by\b/i.test(m.subject)
+          ? "known"
+          : interview
+            ? "interview"
+            : thanks
+              ? "thanks"
+              : // A cold email or a follow-up in December may end with wishes too.
+                WISHES.test(t) && !/\bmy name is\b|\bfollow(?:ing)? up\b/i.test(t)
+                ? "holiday"
+                : "cold";
+  const own = flat(body(m.text));
+  return {
+    id: m.id,
+    at: m.at,
+    kind,
+    first: kind === "cold" ? tagFirst(m.subject, m.text, s) : [],
+    followUp: kind === "cold" ? tagFollowUp(m.subject, m.text, s) : [],
+    ...(m.thread ? { thread: m.thread } : {}),
+    ...(re ? { re } : {}),
+    words: own ? own.split(" ").length : 0,
+    ...(own.includes("?") ? { asks: true } : {}),
+    ...(/\b(?:today|tonight|this (?:morning|afternoon)|earlier this)\b/i.test(own) ? { said: 0 as const } : /\byesterday\b/i.test(own) ? { said: 1 as const } : {}),
+  };
 }
 
-/** Which people's sent mail to read: emailed, and never read, read with older rules, or emailed since. */
+/** Which people's mail to read: emailed (or interviewed you), and never read, read with older rules, or in touch since. */
 export function tagDue(c: Contact, key: string): boolean {
-  if (!c.email || !/@/.test(c.email) || !wasSent(c)) return false;
+  if (!c.email || !/@/.test(c.email) || !(wasSent(c) || c.interviews?.length || c.lastEmailedAt)) return false;
   const e = c.emailTags;
   if (!e || e.key !== key) return true;
-  const last = [c.lastEmailedAt, c.lastTouchAt, c.sentAt].filter((d): d is string => !!d).sort().pop();
+  const last = [c.lastEmailedAt, c.lastTouchAt, c.sentAt, c.lastHeardAt, c.repliedAt].filter((d): d is string => !!d).sort().pop();
   return !!last && Date.parse(last) > Date.parse(e.at);
 }
 
@@ -293,9 +347,12 @@ export async function readInTurns<P extends { contactId: string }>(people: P[], 
   return skipped + line.length;
 }
 
-export type RowKind = "first" | "followup";
+export type RowKind = EmailKind;
+export const isCold = (r: Pick<EmailRow, "kind">) => r.kind === "first" || r.kind === "followup";
 export interface EmailRow {
   contact: Contact;
+  /** Unique, and how opens are looked up: "contact:step" for cold emails, "contact:@message" for the rest. */
+  key: string;
   /** When it went out; undefined = about to be sent. */
   at?: string;
   kind: RowKind;
@@ -304,10 +361,16 @@ export interface EmailRow {
   tags: string[];
   /** Read from Gmail, or from the draft in the dashboard (nothing read from Gmail yet, or not sent yet). */
   from: "gmail" | "draft" | "none";
+  /** What THIS email got. engaged / quiet = they answered it. */
   outcome: "engaged" | "quiet" | "none" | "waiting" | "upcoming";
-  /** Follow-ups: days since the email before it, and the first email's tags (that is where the tie is named). */
+  answeredAt?: string;
+  /** First emails: this one got nothing, but a follow-up did. */
+  later?: boolean;
+  /** Follow-ups: days since the email before it, and the first email's tags (that is where the tie is named). Thank-yous: days since you talked. */
   gap?: number;
   first?: string[];
+  /** The email as read from Gmail, for what thank-yous are compared by. */
+  sent?: TaggedEmail;
 }
 
 /** Under this many days with no answer yet, an email isn't counted either way. */
@@ -361,39 +424,57 @@ export function tagHelp(id: string, s: Settings): string {
   )[id] ?? "";
 }
 
-/** Every cold email to these people, sent and about to be sent, with its tags. */
-export function emailRows(contacts: Contact[], s: Settings, now = Date.now()): EmailRow[] {
+/** Every email to these people, of every kind, with what each one got (lib/emailTimeline.ts decides both). */
+export function everyEmail(contacts: Contact[], s: Settings, now = Date.now()): EmailRow[] {
   const out: EmailRow[] = [];
   const known = new Set(tagList(s).map((t) => t.id));
   const keep = (tags: string[]) => tags.filter((t) => known.has(t));
   for (const c of contacts) {
-    if (c.outcome?.kind === "bounced" || c.metAt?.length || c.referredBy || TEST_ADDRESS.test(c.email)) continue;
-    const reply = c.repliedAt ? Date.parse(c.repliedAt) : undefined;
-    const state = replyState(c, now);
+    if (c.outcome?.kind === "bounced" || TEST_ADDRESS.test(c.email)) continue;
     const settled = (at: string): EmailRow["outcome"] => (now - Date.parse(at) < TOO_NEW_DAYS * DAY ? "waiting" : "none");
+    const state = replyState(c, now);
+    const items = timelineOf(c, now);
+    if (items) {
+      const cold = items.filter(isCold);
+      for (const x of items) {
+        const i = isCold(x) ? x.step : 0;
+        const a = x.answeredAt;
+        out.push({
+          contact: c,
+          key: isCold(x) ? `${c.id}:${i}` : `${c.id}:@${x.m.id}`,
+          at: x.m.at,
+          kind: x.kind,
+          step: i,
+          tags: isCold(x) ? keep(i ? x.m.followUp : x.m.first) : [],
+          from: "gmail",
+          outcome: a ? (isCold(x) && state === "quiet" ? "quiet" : "engaged") : settled(x.m.at),
+          sent: x.m,
+          ...(a ? { answeredAt: a } : {}),
+          ...(x.kind === "first" && !a && cold.some((y) => y.answeredAt) ? { later: true } : {}),
+          ...(i ? { gap: Math.round((Date.parse(x.m.at) - Date.parse(cold[i - 1].m.at)) / DAY), first: keep(cold[0].m.first) } : {}),
+          ...(x.kind === "thanks" || x.kind === "interview" ? { gap: daysAfterMeeting(c, x.m, now) } : {}),
+        });
+      }
+      continue;
+    }
+    if (c.metAt?.length || c.referredBy) continue;
     if (!wasSent(c)) {
-      if (c.draft?.body && (c.status === "new" || c.status === "drafted")) out.push({ contact: c, kind: "first", step: 0, tags: keep(tagFirst(c.draft.subject, c.draft.body, s)), from: "draft", outcome: "upcoming" });
+      if (c.draft?.body && (c.status === "new" || c.status === "drafted")) out.push({ contact: c, key: `${c.id}:0`, kind: "first", step: 0, tags: keep(tagFirst(c.draft.subject, c.draft.body, s)), from: "draft", outcome: "upcoming" });
       continue;
     }
-    // Before their first reply, oldest first: the cold sequence. An info session email or thank-you before it means they'd met.
-    const read = c.emailTags?.emails ?? [];
-    const before = read.filter((m) => !reply || Date.parse(m.at) <= reply);
-    if (before.length && before[0].kind !== "cold") continue;
-    const seq = before.filter((m) => m.kind === "cold");
-    if (!seq.length) {
-      const at = c.sentAt;
-      const body = c.draft?.body;
-      out.push({ contact: c, at, kind: "first", step: 0, tags: body ? keep(tagFirst(c.draft!.subject, body, s)) : [], from: body ? "draft" : "none", outcome: state !== "none" ? state : at ? settled(at) : "none" });
-      continue;
-    }
-    seq.forEach((m, i) => {
-      // The first email gets the person's outcome; a follow-up gets it only when it is the email they answered.
-      const answered = state !== "none" && (i === 0 || i === seq.length - 1);
-      out.push({ contact: c, at: m.at, kind: i ? "followup" : "first", step: i, tags: keep(i ? m.followUp : m.first), from: "gmail", outcome: answered ? state : settled(m.at), ...(i ? { gap: Math.round((Date.parse(m.at) - Date.parse(seq[i - 1].at)) / DAY), first: keep(seq[0].first) } : {}) });
-    });
+    // Not read from Gmail: the dates in the tracker. Someone you'd met by then wasn't cold, and an answer after a follow-up is the follow-up's.
+    const at = c.sentAt;
+    if (at && meetingsOf(c, now).some((x) => x.at < Date.parse(at))) continue;
+    const next = c.followUpLog?.[0]?.at ?? (c.followUps === 1 ? c.lastTouchAt : undefined);
+    const later = state !== "none" && c.followUps > 0 && !(c.repliedAt && next && c.repliedAt < next);
+    const text = c.draft?.body;
+    out.push({ contact: c, key: `${c.id}:0`, at, kind: "first", step: 0, tags: text ? keep(tagFirst(c.draft!.subject, text, s)) : [], from: text ? "draft" : "none", outcome: state !== "none" && !later ? state : at ? settled(at) : "none", ...(later ? { later } : {}), ...(state !== "none" && !later && c.repliedAt ? { answeredAt: c.repliedAt } : {}) });
   }
   return out;
 }
+
+/** The cold emails only, sent and about to be sent: what reply rates are made of. */
+export const emailRows = (contacts: Contact[], s: Settings, now = Date.now()): EmailRow[] => everyEmail(contacts, s, now).filter(isCold);
 
 /* ---------------- Analytics ---------------- */
 

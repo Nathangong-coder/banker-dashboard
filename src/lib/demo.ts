@@ -3,6 +3,7 @@ import type { JobApplication } from "./apply";
 import { EMPTY_APPLY } from "./apply";
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "./defaults";
 import { tagSent, taggerKey } from "./emailTags";
+import { meetingsOf } from "./emailTimeline";
 import { fillPlaceholders, followUpTemplate } from "./template";
 import { cyclesFor, gradYearFor, newCycle } from "./onboarding";
 import type { AiUsageLog } from "./aiUsage";
@@ -290,7 +291,22 @@ export function demoState() {
     const as: Contact = { ...c, school: i % 7 === 6 ? "" : c.school, profile: text ? { text, source: "paste", capturedAt: c.sentAt } : undefined };
     const sent = (id: string, at: string, t: Template) => tagSent({ id, at, subject: fillPlaceholders(t.subject, as, settings, {}, THREE_PARAGRAPH_BASE), text: fillPlaceholders(t.body, as, settings, {}, THREE_PARAGRAPH_BASE) }, settings);
     const times = c.mail?.messages.filter((m) => m.dir === "out").map((m) => m.at) ?? [c.sentAt, ...(c.followUps && c.lastTouchAt ? [c.lastTouchAt] : [])];
-    c.emailTags = { key, at: new Date().toISOString(), emails: times.map((at, n) => sent(`demo-e-${i}-${n}`, at, n ? followUpTemplate({ ...as, followUps: n - 1 }, DEFAULT_TEMPLATES)! : OUTREACH_TEMPLATE)) };
+    const emails = times.map((at, n) => sent(`demo-e-${i}-${n}`, at, n ? followUpTemplate({ ...as, followUps: n - 1 }, DEFAULT_TEMPLATES)! : OUTREACH_TEMPLATE));
+    const replies = (c.mail?.messages.filter((m) => m.dir === "in").map((m) => m.at) ?? (c.repliedAt ? [c.repliedAt] : [])).map((at) => ({ at, thread: "cold" }));
+    for (const m of emails) m.thread = "cold";
+    // Once in touch: a thank-you after each meeting, and a holiday note to some. Some answer those too, which isn't a reply to the cold email.
+    const warm = (id: string, at: number, subject: string, text: string, answerH?: number) => {
+      if (at > Date.now() || emails.some((m) => Math.abs(Date.parse(m.at) - at) < 3_600_000)) return;
+      emails.push(tagSent({ id: `demo-${id}-${i}`, at: new Date(at).toISOString(), subject, text, thread: id }, settings));
+      if (answerH && at + answerH * 3_600_000 < Date.now()) replies.push({ at: new Date(at + answerH * 3_600_000).toISOString(), thread: id });
+    };
+    for (const [n, x] of meetingsOf(c, Date.now()).entries()) {
+      const what = x.kind === "interview" ? "interview me" : "speak with me";
+      warm(`ty${n}`, x.at + (3 + ((i * 7) % 26)) * 3_600_000, x.kind === "interview" ? "Thank you for the interview" : "Thank you!", `Hi ${c.firstName},\n\nThank you for taking the time to ${what}! ${i % 2 ? "It was great to hear how your team works on deals from the first pitch to signing, and what you look for in a summer analyst. Your advice about getting to know the associates early has stuck with me, and I have already started on the models you mentioned. " : ""}${i % 3 === 0 ? "Is there anyone else on the team you would suggest I talk to?" : "I really appreciate it."}\n\nBest,\nAlex`, i % 5 < 3 ? 2 + ((i * 5) % 30) : undefined);
+    }
+    if (replies.length && i % 2 === 0) warm("hol", Date.parse(ago(4)) + i * 60_000, "Happy holidays!", `Hi ${c.firstName},\n\nHappy holidays! Thank you again for all your help this fall.\n\nBest,\nAlex`, i % 4 ? undefined : 6);
+    emails.sort((a, b) => a.at.localeCompare(b.at));
+    c.emailTags = { key, at: new Date().toISOString(), emails, replies: replies.sort((a, b) => a.at.localeCompare(b.at)) };
   }
   settings.tracking = { ...(settings.tracking ?? {}), on: true, since: ago(40) } as typeof settings.tracking;
   return { contacts, infoSessions, settings, tracking: { messages, mx: { "example.com": "google" as const } }, apply: { ...EMPTY_APPLY, jobs, profile: applyProfile }, aiUsage: demoAiUsage(), coverage: { hidden: [], added: [], includeStarter: false, reminders, meetings } };
