@@ -2754,7 +2754,8 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   under 768 px (`lib/usePhone.ts`; prefer `md:` classes, use the hook where rendering both layouts is heavy).
 - **Steps link to their overview:** the "Step overview" pages are gone from `navData.tsx#STAGES`; a step's number /
   name links to `/steps/<id>` everywhere (`stepHref`; side rail, View 1 · C panel, phone menu, Process menu, Pipeline
-  cards). `also: ["/steps/<id>"]` keeps the page in its step; `STEP_PAGES` keeps them in global search.
+  cards). `also: ["/steps/<id>"]` keeps the page in its step; `STEP_PAGES` keeps them in global search. Except View 2's tab strip (`SubBar`), which starts with
+  "Overview" again (owner, 2027-01-01: on a step's own page no tab was underlined, so you couldn't tell where you were).
 - **Phone menu** (`AppNav.tsx#MobileMenu`): Home, Pipeline, the 6 steps (name = overview link) with only their
   `NavPage.phone` pages, one "Settings & more" link (`/settings`, where `PhoneMore.tsx` says it's easier on a computer
   and lists every page the menu leaves out), light / dark, sign in / out.
