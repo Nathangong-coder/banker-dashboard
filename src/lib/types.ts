@@ -188,6 +188,8 @@ export interface Contact {
   /** Your mark on the Rolodex (owner, 2026-12-16): "referred" = they referred you / passed your resume along,
    *  "hide" = not a real contact (left out), "show" = keep them even though the rules would leave them out. */
   rolodex?: "referred" | "hide" | "show";
+  /** Where you filed them on the Rolodex; beats the automatic sorting (lib/rolodex.ts#circleOf). */
+  rolodexAs?: "network" | "interviewer" | "hr";
   /** The address you confirmed the saved name is right for (lib/nameCheck.ts stays quiet until the address changes). */
   nameOk?: string;
   /** Warm follow-up reminders for this person: "on" / "off" beats `settings.warmAlerts` (lib/thinkAbout.ts). */

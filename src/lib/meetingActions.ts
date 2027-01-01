@@ -62,6 +62,14 @@ export function applyMeetings(next: Meetings, opts: { now?: number; from?: numbe
   return patches.length;
 }
 
+/** You said who interviewed you (they weren't on the invite). */
+export function addInterviewer(recId: string, contactId: string) {
+  const recs = useStore.getState().coverage.meetings ?? {};
+  const r = recs[recId];
+  if (!r || r.people.includes(contactId)) return;
+  applyMeetings({ ...recs, [recId]: { ...r, people: [...r.people, contactId], added: [...(r.added ?? []), contactId] } });
+}
+
 export const KIND_WORD: Record<MeetingAnswer, string> = { chat: "Coffee chat", interview: "Interview", screen: "HR screener", no: "Not a meeting with them" };
 
 type Target = Pick<VerifyRow, "contactIds" | "at"> & { id?: string; end?: string; firm?: string; title?: string };

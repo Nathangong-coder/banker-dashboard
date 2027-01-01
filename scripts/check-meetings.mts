@@ -215,6 +215,12 @@ check("reading the same calendar again changes nothing", recordMeetings({ events
 const blank = ev("Nathan: 2nd Round Interview (Lazard)", [], { id: "r2" });
 const chatBefore = ev("Nathan <> Omar Coffee Chat", [O], { id: "cc", start: "2026-10-20T18:00:00Z", end: "2026-10-20T18:30:00Z", organizer: { self: true } });
 const interviewer = { ...omar, chatEvidence: [thanks(Date.parse(chatBefore.start) + H), thanks(T + 2 * H)] } as unknown as Contact;
+{
+  // You said who interviewed you (they weren't on the invite): still there after the calendar is read again.
+  const named: Meetings = { ...recs1, [first.id]: { ...recs1[first.id], people: [...recs1[first.id].people, "named"], added: ["named"] } };
+  const after = recordMeetings({ events: [first], contacts: [fixed], saved: named, ...window });
+  check("an interviewer you named stays when the calendar is read again", after[first.id].people.includes("named") && after === named, after[first.id]);
+}
 const recs2 = recordMeetings({ events: [blank, chatBefore], contacts: [interviewer], ...window });
 const [after] = apply(recs2, [interviewer]);
 check("same person: one coffee chat, one interview, each its own type", chatCount(after, NOW) === 1 && after.interviews?.length === 1 && after.interviews[0].ref === "r2", { r: chatRecords(after, NOW), i: after.interviews });
