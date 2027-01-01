@@ -7,9 +7,9 @@ import { StackedBars, Swatch } from "@/components/charts";
 import { Tabs } from "@/components/crm";
 import { ChartPicker, Legend, OPENED, REPLIED, ResultsView, SILENT, WeeksView, day, pct, useChartView, type ChartView } from "@/components/EmailCharts";
 import { Button, Card, Input, Modal, Select, toast } from "@/components/ui";
-import { funnel } from "@/lib/analytics";
-import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeksOf, type Group, type Rate, type Section } from "@/lib/emailInsights";
-import { GROUPS, emailRows, tagDue, tagHelp, tagList, taggerKey, validRule, withTag, type EmailRow, type EmailTag, type RowKind, type TagRule } from "@/lib/emailTags";
+import { HELP, MIN_EMAILS, answerTime, coldPath, emailOpens, groupsOf, howLong, inScope, numbersOf, outcomes, sections, starts, takeaway, weeksOf, type Group, type Rate, type Scope, type Section } from "@/lib/emailInsights";
+import { EMAIL_KINDS } from "@/lib/emailTimeline";
+import { GROUPS, everyEmail, isCold, tagDue, tagHelp, tagList, taggerKey, validRule, withTag, type EmailRow, type EmailTag, type TagRule } from "@/lib/emailTags";
 import { segmentOf, tierIndex } from "@/lib/segments";
 import { waitingByTie, withExpected } from "@/lib/tieCompare";
 import type { Contact } from "@/lib/types";
@@ -18,7 +18,8 @@ import { useSession } from "@/lib/session";
 import { cn, fmtDate, uid } from "@/lib/util";
 
 /**
- * Analytics → Replies & opens (owner, 2026-12-27). Every section is the same card: one question, a few ways to split the
+ * Analytics → Cold emails, Thank-yous, All emails (owner, 2026-12-27; split 2027-01-01: "this should be purely analytics for
+ * cold-email"). One page drawn for three sets of emails. Every section is the same card: one question, a few ways to split the
  * emails, and the groups drawn in the way you picked (components/EmailCharts.tsx; no split pies: the owner didn't like
  * them). Opened and replied are always drawn alike. "What do these numbers mean?" opens the help next to the page; each
  * section's question mark opens it at that section. Numbers: lib/emailInsights.ts; tags: lib/emailTags.ts.
@@ -32,7 +33,10 @@ const PERIODS = [
   { id: "30", label: "Last 30 days", days: 30 },
 ] as const;
 
-export function RepliesAndOpens() {
+export type Page = "cold" | "thanks" | "all";
+const NOUN: Record<Scope, string> = { first: "first emails", followup: "follow-ups", thanks: "thank-yous", all: "emails" };
+
+export function RepliesAndOpens({ page }: { page: Page }) {
   const contacts = useStore((s) => s.contacts);
   const settings = useStore((s) => s.settings);
   const templates = useStore((s) => s.templates);
@@ -40,22 +44,27 @@ export function RepliesAndOpens() {
   const added = useStore((s) => s.coverage.added);
   const tracking = useStore((s) => s.tracking);
   const [now] = useState(() => Date.now());
-  const [kind, setKind] = useState<RowKind>("first");
+  const [cold, setCold] = useState<"first" | "followup">("first");
+  const kind: Scope = page === "cold" ? cold : page;
   const [only, setOnly] = useState("");
   const [period, setPeriod] = useState<(typeof PERIODS)[number]["id"]>("all");
   const [help, setHelp] = useState<string | null>(null);
   const [view, setView] = useChartView();
 
   const tags = useMemo(() => tagList(settings), [settings]);
-  const all = useMemo(() => emailRows(contacts, settings, now), [contacts, settings, now]);
-  const opens = useMemo(() => emailOpens(tracking.messages, tracking.mx), [tracking]);
+  const all = useMemo(() => everyEmail(contacts, settings, now), [contacts, settings, now]);
+  const opens = useMemo(() => emailOpens(tracking.messages, tracking.mx, all), [tracking, all]);
   const tiers = useMemo(() => tierIndex(targets, added ?? []), [targets, added]);
   const list = useMemo(() => sections(kind, { settings, templates, tiers }), [kind, settings, templates, tiers]);
-  const ofKind = useMemo(() => all.filter((r) => r.kind === kind), [all, kind]);
-  const rows = useMemo(() => {
-    const days = PERIODS.find((p) => p.id === period)!.days;
-    return withTag(ofKind, only, tags).filter((r) => !days || !r.at || now - Date.parse(r.at) < days * 86_400_000);
-  }, [ofKind, only, tags, period, now]);
+  const ofKind = useMemo(() => all.filter((r) => inScope(r, kind)), [all, kind]);
+  const recent = useCallback(
+    (r: EmailRow) => {
+      const days = PERIODS.find((p) => p.id === period)!.days;
+      return !days || !r.at || now - Date.parse(r.at) < days * 86_400_000;
+    },
+    [period, now],
+  );
+  const rows = useMemo(() => withTag(ofKind, only, tags).filter(recent), [ofKind, only, tags, recent]);
   const waiting = useMemo(() => waitingByTie(contacts, settings), [contacts, settings]);
   const present = useMemo(() => new Set(ofKind.flatMap((r) => r.tags)), [ofKind]);
   const reset = () => {
@@ -66,10 +75,12 @@ export function RepliesAndOpens() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={kind} aria-label="Which emails" className="w-auto" onChange={(e) => (setKind(e.target.value as RowKind), setOnly(""))}>
-          <option value="first">First emails</option>
-          <option value="followup">Follow-ups</option>
-        </Select>
+        {page === "cold" && (
+          <Select value={cold} aria-label="Which emails" className="w-auto" onChange={(e) => (setCold(e.target.value as typeof cold), setOnly(""))}>
+            <option value="first">First emails</option>
+            <option value="followup">Follow-ups</option>
+          </Select>
+        )}
         <Select value={period} aria-label="Sent when" className="w-auto" onChange={(e) => setPeriod(e.target.value as typeof period)}>
           {PERIODS.map((p) => (
             <option key={p.id} value={p.id}>
@@ -77,21 +88,23 @@ export function RepliesAndOpens() {
             </option>
           ))}
         </Select>
-        <Select value={only} aria-label="Only emails tagged" className="w-auto max-w-[240px]" onChange={(e) => setOnly(e.target.value)}>
-          <option value="">Every kind of email</option>
-          {GROUPS.filter((g) => tags.some((t) => t.group === g && present.has(t.id))).map((g) => (
-            <option key={g} value={`group:${g}`}>
-              Only {g}
-            </option>
-          ))}
-          {tags
-            .filter((t) => present.has(t.id))
-            .map((t) => (
-              <option key={t.id} value={t.id}>
-                Only {t.label}
+        {page === "cold" && (
+          <Select value={only} aria-label="Only emails tagged" className="w-auto max-w-[240px]" onChange={(e) => setOnly(e.target.value)}>
+            <option value="">Every wording</option>
+            {GROUPS.filter((g) => tags.some((t) => t.group === g && present.has(t.id))).map((g) => (
+              <option key={g} value={`group:${g}`}>
+                Only {g}
               </option>
             ))}
-        </Select>
+            {tags
+              .filter((t) => present.has(t.id))
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  Only {t.label}
+                </option>
+              ))}
+          </Select>
+        )}
         <TagNow />
         <span className="ml-auto">
           <ChartPicker value={view} onChange={setView} />
@@ -104,15 +117,17 @@ export function RepliesAndOpens() {
       {rows.some((r) => r.outcome !== "upcoming") ? (
         <>
           <Overview rows={rows} opens={opens} kind={kind} now={now} onHelp={setHelp} />
+          {page === "cold" && !only && <LeftOut rows={all.filter((r) => !isCold(r)).filter(recent)} onHelp={() => setHelp("which")} />}
+          {page === "all" && <People rows={rows} now={now} onHelp={() => setHelp("starts")} />}
           <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-3", view === "results" && "xl:grid-cols-2")}>
             {list.map((x, i) => (
-              <SectionCard key={`${kind}:${x.id}`} section={x} view={view} now={now} rows={rows} opens={opens} tags={tags} tiers={tiers} waiting={kind === "first" ? waiting : undefined} onHelp={() => setHelp(`s:${x.id}`)} className={cn(view === "results" && (x.id === "who" || (i === list.length - 1 && (list.length - 1) % 2 === 1)) && "xl:col-span-2")} />
+              <SectionCard key={`${kind}:${x.id}`} section={x} view={view} now={now} rows={rows} opens={opens} tags={tags} tiers={tiers} waiting={kind === "first" ? waiting : undefined} onHelp={() => setHelp(`s:${x.id}`)} className={cn(view === "results" && (x.id === "who" || (i === list.length - 1 && list.filter((y) => y.id !== "who").length % 2 === 1)) && "xl:col-span-2")} />
             ))}
           </div>
         </>
       ) : (
         <Card className="p-6 text-[13px] text-ink-2">
-          No {kind === "first" ? "first emails" : "follow-ups"} match this.{" "}
+          {only || period !== "all" ? `No ${NOUN[kind]} match this.` : `No ${NOUN[kind]} yet. They show up here by themselves once Coverage has read your sent mail.`}{" "}
           {(only || period !== "all") && (
             <button type="button" className={link} onClick={reset}>
               Show all of them
@@ -120,17 +135,17 @@ export function RepliesAndOpens() {
           )}
         </Card>
       )}
-      <OwnTags rows={all} />
-      {help && <HelpPanel at={help} sections={list} tags={tags} onClose={() => setHelp(null)} />}
+      {page === "cold" && <OwnTags rows={all} />}
+      {help && <HelpPanel scope={kind} at={help} sections={list} tags={tags} onClose={() => setHelp(null)} />}
     </>
   );
 }
 
 /* ---------------- the totals ---------------- */
 
-function Overview({ rows, opens, kind, now, onHelp }: { rows: EmailRow[]; opens: Map<string, boolean>; kind: RowKind; now: number; onHelp: (id: string) => void }) {
+function Overview({ rows, opens, kind, now, onHelp }: { rows: EmailRow[]; opens: Map<string, boolean>; kind: Scope; now: number; onHelp: (id: string) => void }) {
   const n = useMemo(() => numbersOf(rows, opens), [rows, opens]);
-  const f = useMemo(() => funnel([...new Set(rows.filter((r) => r.outcome !== "upcoming").map((r) => r.contact))]), [rows]);
+  const facts = useMemo(() => factsOf(rows, kind, now), [rows, kind, now]);
   const weeks = useMemo(() => weeksOf(rows, opens, 12, now), [rows, opens, now]);
   const on = useStore((s) => !!s.settings.tracking?.on);
   const series = [
@@ -147,15 +162,10 @@ function Overview({ rows, opens, kind, now, onHelp }: { rows: EmailRow[]; opens:
             <Figure title="Replied" color={REPLIED} rate={n.replied} note={`${n.replied.n} of ${plural(n.replied.of, "email")}`} onHelp={() => onHelp("replied")} />
           </div>
           <dl className="mt-5 divide-y divide-line border-t border-line text-[13px]">
-            {[
-              { label: kind === "followup" ? "People followed up with" : "People emailed", n: f.emailed },
-              { label: "Wrote back", n: f.replied },
-              { label: "Had a chat", n: f.chatted },
-              { label: "Referred you", n: f.referred },
-            ].map((x) => (
-              <div key={x.label} className="flex justify-between py-1.5">
-                <dt className="text-ink-2">{x.label}</dt>
-                <dd className="num font-semibold">{x.n}</dd>
+            {facts.map(([label, v]) => (
+              <div key={label} className="flex justify-between py-1.5">
+                <dt className="text-ink-2">{label}</dt>
+                <dd className="num font-semibold">{v}</dd>
               </div>
             ))}
           </dl>
@@ -175,6 +185,124 @@ function Overview({ rows, opens, kind, now, onHelp }: { rows: EmailRow[]; opens:
         </div>
       </div>
     </Card>
+  );
+}
+
+/** The few facts next to the two numbers. */
+function factsOf(rows: EmailRow[], kind: Scope, now: number): [string, ReactNode][] {
+  const sent = rows.filter((r) => r.outcome !== "upcoming");
+  const people = new Set(sent.map((r) => r.contact.id)).size;
+  const t = answerTime(sent);
+  const usual: [string, ReactNode] = ["Usual time to answer", t === undefined ? "—" : howLong(t)];
+  if (kind === "first") {
+    const f = coldPath(sent, now);
+    return [
+      ["People emailed cold", f.emailed],
+      ["Answered the first email", f.atOnce],
+      ["Answered a follow-up", f.later],
+      ["Answered, then had a chat", f.chatted],
+      ["Answered, then referred you", f.referred],
+    ];
+  }
+  if (kind === "followup") return [["People followed up with", people], usual];
+  if (kind === "thanks") return [["People thanked", people], usual, ["Referred you after it", new Set(sent.filter((r) => r.contact.referral?.at && r.at && r.contact.referral.at > r.at).map((r) => r.contact.id)).size]];
+  return [["Emails sent", sent.length], ["People", people], usual];
+}
+
+/** What isn't cold, so nobody has to wonder whether it was counted. */
+function LeftOut({ rows, onHelp }: { rows: EmailRow[]; onHelp: () => void }) {
+  const count = (...k: EmailRow["kind"][]) => rows.filter((r) => k.includes(r.kind)).length;
+  const parts = [
+    [count("answer", "checkin"), "email", "emails", " once you were in touch"],
+    [count("thanks", "interview"), "thank-you", "thank-yous", ""],
+    [count("holiday"), "holiday note", "holiday notes", ""],
+    [count("session", "intro"), "email", "emails", " after an event or introduction"],
+  ] as const;
+  const said = parts.filter((p) => p[0]).map(([n, one, many, rest]) => plural(n, one, many) + rest);
+  if (!said.length) return null;
+  return (
+    <p className="px-1 text-[13px] text-ink-2">
+      Not cold, so not counted here: {said.join(", ")}.{" "}
+      <Link href="/analytics?tab=all" className={link}>
+        See all emails
+      </Link>
+      <span className="ml-1 inline-block align-middle">
+        <Ask label="Which emails are cold?" onClick={onHelp} />
+      </span>
+    </p>
+  );
+}
+
+/** All emails: how each relationship started and how far it went, and how fast each kind is answered. */
+function People({ rows, now, onHelp }: { rows: EmailRow[]; now: number; onHelp: () => void }) {
+  const list = useMemo(() => starts(rows, now), [rows, now]);
+  const speed = useMemo(() => EMAIL_KINDS.map((k) => ({ ...k, rows: rows.filter((r) => r.kind === k.id && r.answeredAt) })).filter((k) => k.rows.length), [rows]);
+  // A share of a handful of people says nothing: just the count.
+  const share = (n: number, of: number, phone = true) => (
+    <td className={cn("num py-2 pl-3 text-right whitespace-nowrap text-ink-2", !phone && "max-sm:hidden")}>
+      {n}
+      <span className="ml-1.5 inline-block w-9 text-muted max-sm:hidden">{of < MIN_EMAILS ? "" : `${Math.round((100 * n) / of)}%`}</span>
+    </td>
+  );
+  const th = (label: string, more = "pl-3 text-right!") => <th className={cn("pb-1.5 align-bottom text-[12px] font-normal! text-muted", more)}>{label}</th>;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+      <Card className="p-5">
+        <h3 className="mb-3 flex items-center gap-1 text-[14px] font-semibold">
+          How you got in touch
+          <Ask label="How is this counted?" onClick={onHelp} />
+        </h3>
+        <div className="relative overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead>
+              <tr className="border-b border-line">
+                {th("First contact", "text-left!")}
+                {th("People")}
+                {th("Wrote back", "pl-3 text-right! sm:pr-[42px]")}
+                {th("Had a chat", "pl-3 text-right! sm:pr-[42px] max-sm:hidden")}
+                {th("Referred you", "pl-3 text-right! sm:pr-[42px]")}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {list.map((x) => (
+                <tr key={x.id}>
+                  <td className="py-2 text-ink">{x.label}</td>
+                  <td className="num py-2 pl-3 text-right font-semibold">{x.people}</td>
+                  {share(x.replied, x.people)}
+                  {share(x.chatted, x.people, false)}
+                  {share(x.referred, x.people)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card className="p-5">
+        <h3 className="mb-3 text-[14px] font-semibold">How fast they answer</h3>
+        {speed.length ? (
+          <table className="w-full text-[13px]">
+            <thead>
+              <tr className="border-b border-line">
+                {th("Your email", "text-left!")}
+                {th("Answers")}
+                {th("Usual time")}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {speed.map((k) => (
+                <tr key={k.id} title={k.help}>
+                  <td className="py-2 text-ink">{k.label}</td>
+                  <td className="num py-2 pl-3 text-right text-ink-2">{k.rows.length}</td>
+                  <td className="num py-2 pl-3 text-right font-semibold whitespace-nowrap">{howLong(answerTime(k.rows) ?? 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="text-[13px] text-muted">Nobody has answered yet.</p>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -200,7 +328,7 @@ const Ask = ({ label, onClick }: { label: string; onClick: () => void }) => (
 
 /* ---------------- one question ---------------- */
 
-const SHOWN = 8;
+const SHOWN = 9;
 
 function SectionCard({ section, view, now, rows, opens, tags, tiers, waiting, onHelp, className }: { section: Section; view: ChartView; now: number; rows: EmailRow[]; opens: Map<string, boolean>; tags: EmailTag[]; tiers: Map<string, string>; waiting?: Map<string, Contact[]>; onHelp: () => void; className?: string }) {
   const [lensId, setLens] = useState(section.lenses[0].id);
@@ -292,7 +420,7 @@ function NotEmailed({ people, rate }: { people: Contact[]; rate: Rate }) {
 /* ---------------- help ---------------- */
 
 /** The help, next to the page so both can be read together. `at` = which answer to open ("replied", "s:who"). */
-function HelpPanel({ at, sections, tags, onClose }: { at: string; sections: Section[]; tags: EmailTag[]; onClose: () => void }) {
+function HelpPanel({ at, scope, sections, tags, onClose }: { at: string; scope: Scope; sections: Section[]; tags: EmailTag[]; onClose: () => void }) {
   const settings = useStore((s) => s.settings);
   const [open, setOpen] = useState(at);
   const [seen, setSeen] = useState(at);
@@ -320,7 +448,7 @@ function HelpPanel({ at, sections, tags, onClose }: { at: string; sections: Sect
       {open === id && <div className="space-y-2 px-4 pb-4 text-ink-2">{body}</div>}
     </li>
   );
-  const groupsIn = (id: string) => (id === "who" ? tags.filter((t) => t.category === "connection") : id === "hook" ? tags.filter((t) => ["extra", "ask", "opener"].includes(t.category)) : id === "version" ? tags.filter((t) => ["approach", "followup", "yours"].includes(t.category)) : []);
+  const groupsIn = (id: string) => (scope === "thanks" || scope === "all" ? [] : id === "who" ? tags.filter((t) => t.category === "connection") : id === "hook" ? tags.filter((t) => ["extra", "ask", "opener"].includes(t.category)) : id === "version" ? tags.filter((t) => ["approach", "followup", "yours"].includes(t.category)) : []);
   return (
     <aside ref={box} role="dialog" aria-label="What these numbers mean" className="panel-in fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-panel text-[13px] shadow-[0_0_24px_rgba(0,0,0,0.18)] sm:w-[400px]">
       <div className="flex items-center border-b border-line px-4 py-3">
@@ -332,7 +460,7 @@ function HelpPanel({ at, sections, tags, onClose }: { at: string; sections: Sect
       <div className="flex-1 overflow-y-auto overscroll-contain pb-8">
         <h3 className="px-4 pt-4 pb-1 text-[12px] text-muted">Reading the page</h3>
         <ul>
-          {HELP.map((h) =>
+          {HELP.filter((h) => !h.only || h.only.includes(scope)).map((h) =>
             item(
               h.id,
               h.q,
@@ -381,23 +509,25 @@ const OUTCOME: Record<EmailRow["outcome"], string> = { engaged: "Replied", quiet
 function EmailList({ rows, tags, opens }: { rows: EmailRow[]; tags: EmailTag[]; opens: Map<string, boolean> }) {
   const [n, setN] = useState(50);
   const label = new Map(tags.map((t) => [t.id, t.label]));
+  const kinds = new Map(EMAIL_KINDS.map((k) => [k.id, k.label]));
   const sorted = [...rows].sort((a, b) => Number(!!a.at) - Number(!!b.at) || (b.at ?? "").localeCompare(a.at ?? ""));
   return (
     <>
       <ul className="divide-y divide-line text-[13px]">
         {sorted.slice(0, n).map((r) => (
-          <li key={`${r.contact.id}:${r.step}`} className="py-2">
+          <li key={r.key} className="py-2">
             <div className="flex flex-wrap items-baseline gap-x-2">
               <Link href={`/person?id=${encodeURIComponent(r.contact.id)}`} className="font-semibold text-ink hover:underline">
                 {r.contact.name}
               </Link>
               <span className="text-ink-2">{r.contact.bank}</span>
               <span className="ml-auto text-muted">
-                {opens.get(`${r.contact.id}:${r.step}`) && (r.outcome === "none" || r.outcome === "waiting") ? "Opened, no answer" : OUTCOME[r.outcome]}
+                {opens.get(r.key) && (r.outcome === "none" || r.outcome === "waiting") ? "Opened, no answer" : r.later ? "Answered a follow-up" : OUTCOME[r.outcome]}
+                {r.answeredAt && r.at ? ` after ${howLong(Date.parse(r.answeredAt) - Date.parse(r.at))}` : ""}
                 {r.at ? ` · ${r.step ? `follow-up #${r.step}, ` : ""}${fmtDate(r.at)}` : ""}
               </span>
             </div>
-            <div className="mt-0.5 text-[12px] text-muted">{r.tags.map((t) => label.get(t)).filter(Boolean).join(" · ")}</div>
+            <div className="mt-0.5 text-[12px] text-muted">{isCold(r) ? r.tags.map((t) => label.get(t)).filter(Boolean).join(" · ") : kinds.get(r.kind)}</div>
           </li>
         ))}
       </ul>
