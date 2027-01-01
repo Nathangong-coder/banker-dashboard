@@ -11,7 +11,7 @@ import { digestText, nightPlan, sendWhatsAppDigest, textTime, upcomingDigests, w
 import { officeGapItems, officeGaps } from "@/lib/officeGaps";
 import { download, fmtDate } from "@/lib/util";
 import { Badge, Button, Card, CardHeader, Checkbox, toast } from "@/components/ui";
-import { progressFor, useServerStatus } from "@/lib/serverSync";
+import { asksFrom, progressFor, useServerStatus } from "@/lib/serverSync";
 import { AutoSendCard } from "@/components/AutoSend";
 import { TelegramSetup, removeTelegram } from "@/components/TelegramSetup";
 
@@ -67,7 +67,7 @@ export function Reminders() {
   const test = async (channel: "telegram" | "ntfy" | "twilio" | "whatsapp") => {
     setBusy(`test-${channel}`);
     try {
-      const wa = channel === "whatsapp" || channel === "telegram" ? whatsappDigest(contacts, banks, settings.followUp, { progress: progressFor(useStore.getState()), layout: settings.textLayout }) : null;
+      const wa = channel === "whatsapp" || channel === "telegram" ? whatsappDigest(contacts, banks, settings.followUp, { progress: progressFor(useStore.getState()), layout: settings.textLayout, asksAt: asksFrom(useStore.getState()) }) : null;
       if (wa) {
         const n = await sendWhatsAppDigest(wa, (title, message) => send(channel, message, undefined, title));
         toast.ok(`Sent${n > 1 ? ` as ${n} messages` : ""}. Check your phone.`);
@@ -472,7 +472,7 @@ function NightTextPreview() {
   const coverage = useStore((s) => s.coverage);
   const next = useMemo(() => {
     const st = useStore.getState();
-    const plan = nightPlan(contacts, banks, followUp, 2);
+    const plan = nightPlan(contacts, banks, followUp, 2, [], asksFrom(st));
     const day = Object.keys(plan).sort()[0] ?? null;
     let office: ReturnType<typeof officeGapItems> = [];
     try {
@@ -480,7 +480,7 @@ function NightTextPreview() {
     } catch {
       /* coverage couldn't be built */
     }
-    const d = whatsappDigest(contacts, banks, followUp, { progress: progressFor(st), extraItems: office, maxLen: 4000, layout: st.settings.textLayout });
+    const d = whatsappDigest(contacts, banks, followUp, { progress: progressFor(st), extraItems: office, maxLen: 4000, layout: st.settings.textLayout, asksAt: asksFrom(st) });
     return d ? { day: day ?? d.day, messages: d.messages } : null;
   }, [contacts, banks, followUp, coverage]);
   return (

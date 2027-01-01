@@ -12,7 +12,8 @@ import { useStore } from "./store";
 import { callApi } from "./api";
 import { aiReady, googleClientId } from "./keys";
 import { applicationEmails, gmailReadableQuietly, labelMessages } from "./gmail";
-import { applicationQuery, firmOf, labelFor, repairPersonJobs, matchJob, ruleRead, statusAfter, summerOf, type AppEmail, type AppEmailRead } from "./appEmails";
+import { UNNAMED_ROLE, applicationQuery, firmOf, labelFor, repairPersonJobs, matchJob, ruleRead, statusAfter, summerOf, unnamedProgram, type AppEmail, type AppEmailRead } from "./appEmails";
+import { roleIn } from "./appliedWatch";
 import type { JobApplication } from "./apply";
 import { uid } from "./util";
 import { canonBank } from "./banks";
@@ -85,6 +86,8 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
     // Never a person's name as the firm (yours, or a banker replying in an interview thread; 2026-12-18).
     const tracked = new Set(jobs.filter((j) => j.url).map((j) => canonBank(j.company)));
     r.company = firmOf(r, e, me, (n) => tracked.has(canonBank(n)));
+    // The role from the email's text when the subject (or the AI) didn't give one.
+    r.role ||= roleIn(e.subject, e.text) ?? "";
     const job = matchJob(r, jobs);
     let summer = r.summer;
     if (job) {
@@ -112,7 +115,7 @@ async function run({ interactive }: { interactive: boolean }): Promise<MailScan>
       if (status === "confirmed") scan.confirmed++;
       scan.added++;
       jobs = [
-        { id: uid("job"), company: r.company, role: r.role || "Application", url: "", status, submittedAt: e.date, summer: r.summer, emails: [note], portalUrl: portalLinkIn(e.text), atsSender: addressOf(e.from), createdAt: new Date().toISOString() },
+        { id: uid("job"), company: r.company, role: r.role || UNNAMED_ROLE, ...(r.role ? {} : { program: unnamedProgram(e) }), url: "", status, submittedAt: e.date, summer: r.summer, emails: [note], portalUrl: portalLinkIn(e.text), atsSender: addressOf(e.from), createdAt: new Date().toISOString() },
         ...jobs,
       ];
     }

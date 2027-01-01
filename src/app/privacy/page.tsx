@@ -82,6 +82,10 @@ export default function PrivacyPage() {
         </li>
         <li>Your time zone, so reminders arrive at 9 PM your time.</li>
         <li>
+          If you turn on the daily digest email: the time you picked, and the same reminder lists as above. The server sends it from your own Gmail to your own address, never to anyone
+          else, and keeps only the day and subject of the last one.
+        </li>
+        <li>
           If you allow <b>reply tracking</b> (read-only Gmail): the names and email addresses of the people in your tracker you&apos;ve emailed or talked
           to, and for each one what Gmail showed: dates you emailed them and they replied, Gmail message and thread IDs, other addresses they wrote
           from, and people they added to a reply (name and email). The text of their newest replies (at most 1,500 characters each, quoted history
@@ -146,7 +150,7 @@ export default function PrivacyPage() {
       <p>
         With your permission, {SITE.name} uses Google&apos;s Gmail API. In your browser it can read your sent mail and replies to people in your tracker (to
         fill in when you emailed them and whether they replied) and create drafts. On our server, with automatic sending on, it can send drafts you
-        scheduled (the <code>gmail.compose</code> permission). If you also allow read-only Gmail access (<code>gmail.readonly</code>), the server
+        scheduled and, if you turn it on, the daily digest email to yourself (the <code>gmail.compose</code> permission). If you also allow read-only Gmail access (<code>gmail.readonly</code>), the server
         searches your mail every hour (people you were recently in touch with) or every six hours (everyone else) for messages to or from the people
         your dashboard tracks, and reads the headers of those threads (from, to, cc, subject, date) and the text of their replies, to know whether you
         thanked them, whether they replied, and whether they introduced you to someone. To count your coffee chats it also searches your sent
@@ -158,7 +162,7 @@ export default function PrivacyPage() {
         recruiting teams and reads them, to see which firms confirmed your application, invited you to interview, sent a test, made an offer or said no; it keeps the firm, role, date, interview time or deadline, and the ids of the emails it
         has read, not their text. It reads nothing else in your mailbox, and keeps only what
         section 2 lists. If an AI model is set up in your dashboard, your browser sends those reply texts to it to spot referrals and promises, and those recent emails to decide which conversations still need an email from you. If you also allow read-only Calendar access
-        (<code>calendar.events.readonly</code>), the server reads that day&apos;s events once in the evening (9 PM your time), only
+        (<code>calendar.events.readonly</code>), the server reads that day&apos;s events in the evening (at 9 PM your time, and when it sends your digest email), only
         to list the people you met so you remember to thank them, log the conversation and connect on LinkedIn. With Telegram, ntfy or WhatsApp reminders on, it also reads the next few hours of your calendar
         every hour to find info sessions (events titled like &ldquo;… Info Session&rdquo;) and text you before and after each one, and it lists
         your info sessions for the dashboard&apos;s Info sessions page and your phone&apos;s capture page. When you open the dashboard&apos;s Calendar

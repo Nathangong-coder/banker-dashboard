@@ -6,5 +6,5 @@ import type { Template } from "./types";
  */
 export const REPLY_NAME = /^\s*(?:smart )?reply\s*[:\-–]\s*/i;
 export const isReplyTemplate = (t: Pick<Template, "id" | "name">) => t.id.startsWith("tpl_reply_") || REPLY_NAME.test(t.name);
-/** The templates a first email can use. */
-export const firstEmailTemplates = (templates: Template[]) => templates.filter((t) => t.kind === "initial" && !isReplyTemplate(t));
+/** The templates a first email can use ("I applied" goes to people you already know: lib/applyEmail.ts). */
+export const firstEmailTemplates = (templates: Template[]) => templates.filter((t) => t.kind === "initial" && !isReplyTemplate(t) && t.id !== "tpl_applied");

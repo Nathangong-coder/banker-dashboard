@@ -1,7 +1,7 @@
 import { SyncBody as Body } from "@/lib/serverSyncBody";
 import { cleanLayout } from "@/lib/textLayout";
 import { HttpError, errorResponse } from "@/lib/server/http";
-import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, authAccount, db, dropSends, getSends, putSend, saveAccount, seal, type QueuedSend } from "@/lib/server/accounts";
+import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_MAIL_NOTE, authAccount, db, dropSends, getSends, putSend, saveAccount, seal, type QueuedSend } from "@/lib/server/accounts";
 import { ensureTick, queueSendJob } from "@/lib/server/jobs";
 import { ntfyServer } from "@/lib/server/ntfy";
 import { channelsOf } from "@/lib/nightChannels";
@@ -58,6 +58,8 @@ export async function POST(req: Request) {
     else if (b.openings) next.openings = b.openings;
     if (b.applied === null) delete next.applied;
     else if (b.applied) next.applied = b.applied;
+    if (b.digestEmail === null) delete next.digestEmail;
+    else if (b.digestEmail) next.digestEmail = b.digestEmail;
     if (b.whatsapp === null) delete next.whatsapp;
     else if (b.whatsapp) next.whatsapp = { phone: seal(b.whatsapp.phone), apiKey: seal(b.whatsapp.apiKey) };
     if (b.ntfy === null) delete next.ntfy;
@@ -79,7 +81,7 @@ export async function POST(req: Request) {
       await putSend(a.id, q);
       await queueSendJob(req, a.id, s.draftId, s.sendAt);
     }
-    if (channelsOf(next).length || next.google?.read || next.tracking?.on) await ensureTick(req);
+    if (channelsOf(next).length || next.digestEmail || next.google?.read || next.tracking?.on) await ensureTick(req);
 
     // Reply tracking: drop texts already read, then check whoever is due (short budget; the hourly tick does the rest).
     let tracking: Awaited<ReturnType<typeof trackStates>> | undefined;
@@ -100,7 +102,7 @@ export async function POST(req: Request) {
     const { hits: opens, more: moreOpens } = b.opens ? await readHits(a.id, 500) : { hits: [], more: false };
 
     const after = await getSends(a.id);
-    const [lastDigestDay, lastDigestError, lastDigestNote] = await Promise.all([db().get<string>(DIGEST_DAY(a.id)), db().get<string>(DIGEST_ERR(a.id)), db().get<string>(DIGEST_NOTE(a.id))]);
+    const [lastDigestEmail, lastDigestDay, lastDigestError, lastDigestNote] = await Promise.all([next.digestEmail ? db().get<string>(DIGEST_MAIL_NOTE(a.id)) : null, db().get<string>(DIGEST_DAY(a.id)), db().get<string>(DIGEST_ERR(a.id)), db().get<string>(DIGEST_NOTE(a.id))]);
     return Response.json({
       email: next.google?.email ?? null,
       whatsapp: !!next.whatsapp,
@@ -113,6 +115,7 @@ export async function POST(req: Request) {
       lastDigestDay,
       lastDigestError,
       lastDigestNote,
+      lastDigestEmail,
       sends: Object.values(after),
       opens,
       moreOpens,

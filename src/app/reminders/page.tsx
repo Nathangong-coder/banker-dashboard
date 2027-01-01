@@ -7,6 +7,7 @@ import { markServerConnected, syncServer, useServerStatus } from "@/lib/serverSy
 import { Button, Card, CardHeader, PageHeader, toast } from "@/components/ui";
 import { Checklists } from "@/components/Checklists";
 import { phonesOf } from "@/lib/phone";
+import { DigestEmailCard } from "@/components/DigestEmailCard";
 import { Reminders } from "@/components/RemindersPanel";
 import { TextBuilder } from "@/components/TextBuilder";
 
@@ -64,6 +65,7 @@ export default function RemindersPage() {
   return (
     <>
       <PageHeader title="Reminders" sub="Your 9 PM text and where reminders go." />
+      <DigestEmailCard />
       <Checklists />
       <Card className="mb-3">
         <CardHeader

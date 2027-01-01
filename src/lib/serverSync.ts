@@ -33,6 +33,8 @@ import { OPEN_DAYS } from "./pixel";
 import { matchTrackedSends, refreshMx, registerSwept } from "./trackingActions";
 import type { SweptWire } from "./trackingView";
 import { trackingArmOf } from "./outreach";
+import { applyAsks } from "./applyAsks";
+import { digestMailFor } from "./digestEmail";
 import { ntfyFor } from "./nightChannels";
 import { telegramFor } from "./telegram";
 import { applyStages, stageTodos, type SeenStage } from "./stageWatch";
@@ -59,6 +61,8 @@ export interface ServerStatus {
   lastDigestError?: string | null;
   /** The last 9 PM text: how many messages and CallMeBot's reply, or "nothing to send tonight". */
   lastDigestNote?: string | null;
+  /** The last digest email: "2027-01-01: sent, 5 to do", or why it didn't go. */
+  lastDigestEmail?: string | null;
   /** Opening alerts: when the server last read Adventis' emails / the career boards, and how many banks it saw open. */
   openings?: { found: number; mailAt?: string; boardsAt?: string; error?: string };
   /** "You applied" texts: when the server last read application emails, and the newest confirmation it found. */
@@ -224,6 +228,10 @@ function withOfficeGaps(plan: ReturnType<typeof nightPlan>, st: ReturnType<typeo
   return Object.fromEntries(Object.entries(plan).map(([day, d]) => [day, { ...d, items: [...d.items, ...items] }]));
 }
 
+/** Application emails owed as of a moment (lib/applyAsks.ts), for tonight's list and the previews. */
+export const asksFrom = (st: ReturnType<typeof useStore.getState>) => (now: number) =>
+  applyAsks({ contacts: st.contacts, jobs: st.apply.jobs, targets: st.targets, board: st.coverage.processAt, asks: st.coverage.asks, targetSummer: targetSummer([st.apply.profile.gradDate, st.settings.profile.year]) }, now);
+
 /** Your top 10 as the server keeps it (no dates / flags). */
 const tasteBody = (t: Taste | null) => (t ? { firms: t.firms.slice(0, 10).map((f) => ({ key: f.key, name: f.name, teams: f.teams, ...(f.offices ? { offices: f.offices } : {}) })), offices: t.offices } : null);
 
@@ -321,19 +329,23 @@ export function syncServer(): Promise<ServerStatus | null> {
     // The 9 PM text goes out when any channel is on (owner, 2026-12-18: ntfy, since CallMeBot ran out).
     const telegram = telegramFor(st.settings);
     const textOn = whatsappOn || !!ntfy || !!telegram;
+    const digestEmail = digestMailFor(st.settings);
+    // Tonight's list goes up for the texts or the digest email.
+    const nightOn = textOn || !!digestEmail;
     const body = {
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Los_Angeles",
       whatsapp: whatsappOn ? { phone: k.whatsappPhone, apiKey: k.whatsappApiKey } : null,
       ntfy,
       telegram,
-      digests: textOn ? withOfficeGaps(nightPlan(st.contacts, st.banks, st.settings.followUp, 14, reminderRows(st.contacts, st.coverage.reminders)), st) : {},
-      progress: textOn ? progressFor(st) : undefined,
+      digestEmail,
+      digests: nightOn ? withOfficeGaps(nightPlan(st.contacts, st.banks, st.settings.followUp, 14, reminderRows(st.contacts, st.coverage.reminders), asksFrom(st)), st) : {},
+      progress: nightOn ? progressFor(st) : undefined,
       // Your top 10 (kept on the server for notifications).
       taste: tasteBody(tasteOf(st)),
       // Your own text's layout (null = Standard); the server renders tonight's text with it.
       textLayout: st.settings.textLayout ?? null,
       // People you're talking to, so the server can match today's Google Calendar events to them for thank-you reminders.
-      people: textOn ? calendarPeople(st.contacts) : [],
+      people: nightOn ? calendarPeople(st.contacts) : [],
       // What each meeting around now was, as sorted here (with your answers): the texts never call an interview a chat.
       meetings: meetingsNear(st.coverage.meetings),
       // Everyone the server should watch in Gmail for replies, thank-yous and intros (used only with read access).
@@ -385,7 +397,7 @@ export function syncServer(): Promise<ServerStatus | null> {
         await drainOpens(r);
         await trackingUpkeep();
       }
-      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, ntfy: r.ntfy, telegram: r.telegram, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, openings: seenOpen && { ...seenOpen, found: seenOpen.found.length }, applied: seenApplied, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
+      const status: ServerStatus = { email: r.email, whatsapp: r.whatsapp, ntfy: r.ntfy, telegram: r.telegram, calendar: r.calendar, gmailRead: r.gmailRead, docs: r.docs, lastDigestDay: r.lastDigestDay, lastDigestError: r.lastDigestError, lastDigestNote: r.lastDigestNote, lastDigestEmail: r.lastDigestEmail, openings: seenOpen && { ...seenOpen, found: seenOpen.found.length }, applied: seenApplied, syncedAt: new Date().toISOString(), error: problems.length ? problems.join("; ") : undefined };
       useServerStatus.setState({ status });
       return status;
     } catch (e) {

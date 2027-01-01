@@ -43,6 +43,7 @@ export function kindLabel(m: Pick<TrackedMessage, "kind" | "step">): string {
   if (m.kind === "reply") return "Reply";
   if (m.kind === "test") return "Test to yourself";
   if (m.kind === "check-in") return "Check-in";
+  if (m.kind === "applied") return "Application email";
   return "Sent from Gmail";
 }
 

@@ -1,82 +1,25 @@
 import { cleanLayout } from "@/lib/textLayout";
 import { errorResponse } from "@/lib/server/http";
-import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, getSends, loadAccount, localNow, type Account } from "@/lib/server/accounts";
-import { accessToken, infoSessionsOf, listEvents, plainText } from "@/lib/server/google";
+import { DIGEST_DAY, DIGEST_ERR, DIGEST_NOTE, DIGEST_PART, accountIds, appUrl, captureUrl, db, loadAccount, localNow, type Account } from "@/lib/server/accounts";
+import { accessToken, infoSessionsOf, listEvents } from "@/lib/server/google";
 import { verifyQstash } from "@/lib/server/jobs";
-import { trackAccount, trackStates, type TrackState } from "@/lib/server/gmailTrack";
+import { trackAccount, trackStates } from "@/lib/server/gmailTrack";
 import { runApplied } from "@/lib/server/applied";
 import { runOpenings } from "@/lib/server/openings";
 import { ensureWatch } from "@/lib/server/gmailPush";
 import { sweepDrafts } from "@/lib/server/draftSweep";
 import { PgStore } from "@/lib/server/store";
-import { planItems } from "@/lib/server/tonight";
+import { digestTick } from "@/lib/server/digestMail";
+import { answersOf, eventOf, gatherNight, timeIn, type Listed } from "@/lib/server/night";
 import { sendOn, textSecrets } from "@/lib/server/texts";
 import { alertNewMail } from "@/lib/server/replyAlert";
 import { channelNote, channelParts, channelsOf, sendEverywhere, type ChannelTally, type NightChannel } from "@/lib/nightChannels";
-import { LABELS, TEXT_HOUR, afterCallLines, jobRunLine, nextTextDay, nightMessages, type CallPerson, type DigestItem } from "@/lib/digestFormat";
-import { meetingReader, type MeetingAnswer } from "@/lib/meetingKind";
+import { TEXT_HOUR, afterCallLines, nightMessages } from "@/lib/digestFormat";
+import { meetingReader } from "@/lib/meetingKind";
 import { THANK_WITHIN } from "@/lib/meetings";
 import { followUpTiming, reminderDue } from "@/lib/infoSessions";
 
 export const maxDuration = 300;
-
-/**
- * Calls from Google Calendar (owner, 2026-11-21: the text "isn't syncing with gcal"; it only read today's events):
- * - the last 7 days: a matched person with no email to them since the call started → thank-you (today's) / thank-you
- *   still owed (earlier days), interviews too; a chat / interview with nobody you track only for today, by its title;
- * - tomorrow: each call or interview → "Calls tomorrow: prep".
- * What counts is lib/meetingKind.ts: group events, clubs, friends and errands are left out.
- * Fails soft: the text still goes out without them, with a note.
- */
-async function calendarItems(a: Account, day: string, tracked: Record<string, TrackState> = {}): Promise<{ items: DigestItem[]; met: CallPerson[]; note?: string }> {
-  if (!a.google?.calendar) return { items: [], met: [] };
-  try {
-    const now = Date.now();
-    const events = (await listEvents(await accessToken(a), new Date(now - 7 * 86_400_000).toISOString(), new Date(now + 40 * 3600_000).toISOString())).filter((e) => !e.allDay);
-    const tomorrow = localNow(a.tz, new Date(now + 24 * 3600_000)).day;
-    const people = a.people ?? [];
-    const items: DigestItem[] = [];
-    const met: CallPerson[] = [];
-    const listed = new Set<string>();
-    const answers = answersOf(a);
-    const read = meetingReader({ people, banks: [...(a.applied?.banks ?? []), ...(a.openings?.banks ?? [])].map((b) => b.name) });
-    for (const e of events) {
-      const at = new Date(e.start);
-      const eDay = localNow(a.tz, at).day;
-      const m = read(eventOf(e, answers));
-      const interview = m.kind === "interview" || m.kind === "screen";
-      if (m.kind !== "chat" && !interview) continue;
-      if (eDay === tomorrow && at.getTime() > now) {
-        // An interview is one line by its title; a chat is one per person.
-        const who = !interview && m.people.length ? m.people.map((p) => ({ id: p.contactId, name: `${p.name}${p.bank ? ` (${p.bank})` : ""}` })) : [{ id: `cal:${e.id}`, name: e.summary || "Call" }];
-        for (const w of who) {
-          if (listed.has(`prep:${w.id}`)) continue;
-          listed.add(`prep:${w.id}`);
-          items.push({ contactId: w.id, name: `${w.name} at ${timeIn(a.tz, at)}`.slice(0, 200), label: LABELS.prepTomorrow });
-        }
-        continue;
-      }
-      if (at.getTime() > now || (interview && !m.thank)) continue;
-      for (const p of m.people) {
-        if (!interview && eDay === day && !met.some((x) => x.contactId === p.contactId)) met.push({ contactId: p.contactId, name: p.name, bank: p.bank, linkedin: p.linkedin });
-        // Thanked = any email to them after the call started (Gmail, read by the server when it can), or done by hand.
-        const thanked = [p.thankedAt, tracked[p.contactId]?.result.lastEmailedAt].filter(Boolean).sort().pop();
-        if ((thanked && thanked >= e.start) || listed.has(p.contactId)) continue;
-        listed.add(p.contactId);
-        items.push({ contactId: p.contactId, name: p.name, email: p.email, label: eDay === day ? LABELS.thankToday : LABELS.thankOwed });
-      }
-      if (!m.people.length && eDay === day) items.push({ contactId: `cal:${e.id}`, name: e.summary || "Untitled call", email: e.attendees[0], label: LABELS.thankToday });
-    }
-    return { items, met };
-  } catch (e) {
-    return { items: [], met: [], note: `(Couldn't read Google Calendar: ${(e as Error).message.slice(0, 80)})` };
-  }
-}
-
-type Listed = Awaited<ReturnType<typeof listEvents>>[number];
-/** What the dashboard (or you) already sorted each event as; the server's own rules cover the rest. */
-const answersOf = (a: Account) => new Map((a.meetings ?? []).map((m) => [m.id, m.kind]));
-const eventOf = (e: Listed, answers: Map<string, MeetingAnswer>) => ({ id: e.id, title: e.summary, allDay: e.allDay, attendees: e.attendees, organizer: e.organizer, about: plainText(e.description).slice(0, 600), answer: answers.get(e.id) });
 
 /**
  * After an interview (owner, 2026-12-24: "a thank-you email needed to be sent within 2 hours"): one text as soon as the
@@ -110,7 +53,6 @@ async function interviewThanks(a: Account, app: string, events: Listed[]) {
   return sent;
 }
 
-const shortDay = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "numeric", day: "numeric" }).format(new Date(iso));
 
 /**
  * The 9 PM text, every night (owner, 2026-11-21), as up to three messages (digestFormat.ts#nightMessages):
@@ -125,52 +67,19 @@ async function nightText(a: Account, app: string) {
   // Claim tonight first, so an overlapping run can't send it twice.
   const prev = await db().getset<string>(DIGEST_DAY(id), day);
   if (prev === day) return false;
-  const tracked = a.google?.read ? await trackStates(id) : {};
-  const plan = a.digests[day];
-  const sends = Object.values(await getSends(id));
-  const cal = await calendarItems(a, day, tracked);
-  const calIds = new Set(cal.items.map((i) => i.contactId));
-  const fromPlan = planItems(a, day, tracked, sends, calIds, true);
-  const items = [...cal.items, ...fromPlan.items];
-  const until = nextTextDay(day);
-  const queued = sends.filter((s) => {
-    if (s.status !== "queued") return false;
-    const d = localNow(a.tz, new Date(s.sendAt)).day;
-    return d > day && d <= until;
-  }).length;
-
-  // Everyone you talked to today: on the calendar, or a call / chat the dashboard knows about (thank-you items).
-  const people = a.people ?? [];
-  const met = [...cal.met];
-  for (const it of items)
-    if (it.label === LABELS.thankToday && !met.some((m) => m.contactId === it.contactId)) {
-      const p = people.find((x) => x.contactId === it.contactId);
-      if (p) met.push({ contactId: p.contactId, name: p.name, bank: p.bank, linkedin: p.linkedin });
-    }
-  // Already logged today's conversation on the dashboard: no need to ask.
-  const toLog = met.filter((m) => {
-    const at = people.find((p) => p.contactId === m.contactId)?.loggedAt;
-    return !at || localNow(a.tz, new Date(at)).day < day;
-  });
+  const n = await gatherNight(a, app, day);
   const todoExtra: string[] = [];
-  if (toLog.length || (!met.length && items.some((i) => i.label === LABELS.thankToday))) todoExtra.push(...afterCallLines(toLog, app, day));
-  if (cal.note) todoExtra.push(cal.note);
-  // The plan comes from the dashboard: say so when it's old (it's only refreshed while Coverage is open somewhere).
-  const planAge = a.planAt ? Date.now() - Date.parse(a.planAt) : Infinity;
-  if (!plan || planAge > 3 * 86_400_000)
-    todoExtra.push(`⚠️ Coverage last synced ${a.planAt ? shortDay(a.planAt, a.tz) : "a while ago"}: open it (${app}) so replies, check-ins and follow-ups here are current.`);
-
+  if (n.toLog.length || n.unnamedCalls) todoExtra.push(...afterCallLines(n.toLog, app, day));
+  if (n.calendarNote) todoExtra.push(n.calendarNote);
+  if (n.stale) todoExtra.push(`⚠️ ${n.stale}`);
   const outreachExtra: string[] = [];
-  const ahead = Math.max(queued, plan?.queued ?? 0);
-  if (ahead) outreachExtra.push(`Already scheduled before tomorrow night: ${ahead}`);
-  const jobLine = jobRunLine(a.jobRun, day, app);
-  if (jobLine) outreachExtra.push(jobLine);
+  if (n.ahead) outreachExtra.push(`Already scheduled before tomorrow night: ${n.ahead}`);
+  if (n.jobLine) outreachExtra.push(n.jobLine);
 
-  const progressAge = a.progress ? Date.now() - Date.parse(a.progress.at) : Infinity;
   const messages = nightMessages({
-    items,
+    items: n.items,
     progress: a.progress,
-    progressNote: a.progress && progressAge > 36 * 3600_000 ? `(as of ${shortDay(a.progress.at, a.tz)})` : undefined,
+    progressNote: n.progressNote,
     todoExtra,
     outreachExtra,
     app,
@@ -212,7 +121,6 @@ async function nightText(a: Account, app: string) {
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const weekdayIn = (tz: string, at: Date) => WEEKDAYS.indexOf(new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(at));
-const timeIn = (tz: string, at: Date) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(at);
 
 /**
  * Info-session reminders (any day, every hourly tick): a text 1–2 h before each timed info session on your calendar,
@@ -275,6 +183,7 @@ export async function POST(req: Request) {
     let tracked = 0;
     let openings = 0;
     let applied = 0;
+    let emails = 0;
     for (const id of await accountIds()) {
       const a = await loadAccount(id);
       if (!a) continue;
@@ -295,6 +204,8 @@ export async function POST(req: Request) {
         // Banks that opened (Adventis emails, career boards): kept for the dashboard, texted when a channel is on.
         openings += await runOpenings(a, appUrl(req), send, done.apps).catch((e: Error) => (console.warn(`[openings] ${a.id}: ${e.message.slice(0, 200)}`), 0));
       }
+      // The daily digest email (lib/server/digestMail.ts): its own switch, with or without a text channel.
+      if (a.digestEmail) emails += Number(await digestTick(a, req).catch((e: Error) => (console.warn(`[digest-email] ${a.id}: ${e.message.slice(0, 200)}`), false)));
       if (!channelsOf(a).length) continue;
       try {
         sessionTexts += await infoSessionReminders(a, req);
@@ -306,7 +217,7 @@ export async function POST(req: Request) {
     // Postgres keeps expired rows until they are deleted (Redis drops them by itself).
     const store = db();
     if (store instanceof PgStore) await store.sweepExpired().catch((e: Error) => console.warn(`[store] sweep: ${e.message}`));
-    return Response.json({ sent, sessionTexts, tracked, openings, applied });
+    return Response.json({ sent, sessionTexts, tracked, openings, applied, emails });
   } catch (e) {
     return errorResponse(e);
   }

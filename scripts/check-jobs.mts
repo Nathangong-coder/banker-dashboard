@@ -287,7 +287,7 @@ eq("the search covers ATS senders and confirmation subjects, never sent mail", [
   const text = appliedText(g, "https://x.app");
   eq(
     "the text names the firm, role and each person with a link",
-    [text.includes("Applied: Piper Sandler* (2028 Investment Banking Summer Analyst)"), text.includes("• Marlene Monteilh (referred you): https://x.app/person?id=ref"), text.includes("• Kevin Shen (you talked)")],
+    [text.includes("Applied: Piper Sandler* (2028 Investment Banking Summer Analyst)"), text.includes("• Marlene Monteilh (referred you): https://x.app/application-emails?firm=piper%20sandler&id=ref"), text.includes("• Kevin Shen (you talked)")],
     [true, true, true],
   );
   eq("nobody talked to: says so", appliedText(appliedGroups([job({ company: "Lazard" })], contacts), "o").includes("Nobody you've talked to there yet"), true);

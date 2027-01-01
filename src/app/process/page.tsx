@@ -28,6 +28,7 @@ import type { Cycle } from "@/lib/processTracker";
 import { cycleName, sponsorWarning } from "@/lib/onboarding";
 import { DeskFocusPicker } from "@/components/DeskFocus";
 import { Tabs } from "@/components/crm";
+import { AppliedLately } from "@/components/AppliedLately";
 import { ProcessByBank } from "@/components/ProcessByBank";
 import { ProcessPhone } from "@/components/ProcessPhone";
 import { usePhone } from "@/lib/usePhone";
@@ -196,6 +197,8 @@ export default function ProcessPage() {
           { id: "bank", label: "Steps by bank" },
         ]}
       />
+
+      <AppliedLately />
 
       {view === "board" && !phone && <Legend />}
 

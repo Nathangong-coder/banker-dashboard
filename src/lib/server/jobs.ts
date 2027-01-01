@@ -46,6 +46,20 @@ export async function queueReplyJob(req: Request, acct: string, item: string, at
   });
 }
 
+export const DIGEST_PATH = "/api/server/run-digest";
+/** Ask QStash to send tonight's digest email at the minute you picked (the tick only runs on the hour). */
+export async function queueDigestJob(req: Request, acct: string, day: string, at: Date) {
+  const notBefore = Math.floor(at.getTime() / 1000);
+  await qstash().publishJSON({
+    url: `${appUrl(req)}${DIGEST_PATH}`,
+    body: { acct, day },
+    notBefore,
+    retries: 2,
+    deduplicationId: `digest-${acct}-${notBefore}`.replace(/[^A-Za-z0-9_-]/g, ""),
+    label: "coverage-digest",
+  });
+}
+
 /** The hourly digest tick (created once; upserts by id). Skipped off Vercel, where QStash can't reach localhost. */
 export async function ensureTick(req: Request) {
   if (!process.env.VERCEL) return;

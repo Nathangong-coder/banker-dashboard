@@ -22,7 +22,7 @@ export const queueOf = (i: Pick<TodoItem, "kind">): Queue => (i.kind === "follow
  * Emails you'd write to this person: once one is on its way to them, these wait (they're on Scheduled). Reminders,
  * chats to confirm and referral steps aren't emails, so they stay on Today.
  */
-const EMAIL_KINDS = new Set<TodoItemKind>(["follow_up", "reply", "thank", "check_in", "quiet"]);
+const EMAIL_KINDS = new Set<TodoItemKind>(["follow_up", "reply", "thank", "check_in", "quiet", "ask"]);
 
 export interface Queues {
   today: TodoItem[];

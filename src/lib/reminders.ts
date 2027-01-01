@@ -4,6 +4,7 @@ import { nextAction } from "./followups";
 import { LABELS, TEXT_HOUR, afterCallLines, isTextDay, isTodoLabel, nextTextDay, nightMessages, type DigestItem, type NightProgress } from "./digestFormat";
 import { referralRows } from "./referralRows";
 import { chatsToCheck } from "./chatEvidence";
+import { asksDue, othersNote, type AskRow } from "./applyAsks";
 import { dueReminders, referrers, todoFor, type ReminderRow } from "./thinkAbout";
 
 export interface DayDigest {
@@ -53,9 +54,9 @@ const QUIET_STATUSES = ["replied", "call_scheduled", "done", "ignored"];
  * The evening WhatsApp text for today as the server sends it (lib/digestFormat.ts#nightMessages): big banks, to-do,
  * outreach. Without the server, calendar calls aren't in it. Null when there's nothing to say.
  */
-export function whatsappDigest(contacts: Contact[], banks: Record<string, BankMeta>, s: Settings["followUp"], opts: { progress?: NightProgress; extraItems?: DigestItem[]; maxLen?: number; layout?: TextLayout | null } = {}) {
+export function whatsappDigest(contacts: Contact[], banks: Record<string, BankMeta>, s: Settings["followUp"], opts: { progress?: NightProgress; extraItems?: DigestItem[]; maxLen?: number; layout?: TextLayout | null; asksAt?: (now: number) => AskRow[] } = {}) {
   const today = localDay(new Date());
-  const plan = nightPlan(contacts, banks, s, 1)[today] ?? { items: [], queued: 0 };
+  const plan = nightPlan(contacts, banks, s, 1, [], opts.asksAt)[today] ?? { items: [], queued: 0 };
   const items = [...plan.items, ...(opts.extraItems ?? [])];
   const extras = nightExtras(plan, contacts, today);
   const app = typeof window !== "undefined" ? window.location.origin : "";
@@ -126,8 +127,9 @@ export function relationshipItem(c: Contact, day: string, horizonEnd: Date, isRe
  * (relationshipItem), and every follow-up due by the end of the next text night (overdue keeps rolling forward), so
  * tomorrow's emails get scheduled tonight instead of on the day. The dashboard re-sends this whenever it's open, and
  * the server adds today's Google Calendar calls and drops people its own sends have since followed up with.
+ * `asksAt` = the application emails owed as of a moment (lib/applyAsks.ts).
  */
-export function nightPlan(contacts: Contact[], banks: Record<string, BankMeta>, s: Settings["followUp"], days = 14, reminders: ReminderRow[] = []) {
+export function nightPlan(contacts: Contact[], banks: Record<string, BankMeta>, s: Settings["followUp"], days = 14, reminders: ReminderRow[] = [], asksAt?: (now: number) => AskRow[]) {
   const out: Record<string, { items: DigestItem[]; queued: number }> = {};
   const actions = contacts.map((c) => ({ c, a: nextAction(c, s, banks[`${c.bank}|${c.region}`]) })).filter(({ a }) => a.kind === "follow_up" && !a.unknownDate && a.due);
   for (let i = 0; i < days; i++) {
@@ -139,14 +141,23 @@ export function nightPlan(contacts: Contact[], banks: Record<string, BankMeta>, 
     const items: DigestItem[] = [];
     const seen = new Set<string>();
     const isRef = referrers(contacts);
+    // You applied and nobody there knows: one line per firm. That email is the check-in, so there's no second nudge for them.
+    const asks = asksAt ? asksDue(asksAt(i ? horizon.getTime() : Date.now())) : [];
+    const asked = new Set(asks.map((r) => r.pick.c.id));
     for (const c of contacts) {
       const it = relationshipItem(c, day, horizon, isRef);
+      if (it && asked.has(c.id) && (it.label === LABELS.checkIn || it.label === LABELS.quiet)) continue;
       if (it) {
         items.push(it);
         seen.add(c.id);
       }
     }
     for (const { c, a } of actions) if (!seen.has(c.id) && a.due! <= horizon) items.push({ contactId: c.id, name: c.name, email: c.email || undefined, label: a.label });
+    for (const r of asks) {
+      const { c } = r.pick;
+      seen.add(c.id);
+      items.push({ contactId: c.id, name: `${c.name} (${r.firm})${othersNote(r)}`.slice(0, 200), email: c.email || undefined, label: LABELS.askReferral });
+    }
     // Referrals: email the person you were referred to, and tell the referrer how it went (their follow-ups are above).
     for (const r of referralRows(contacts)) {
       if (!r.due || new Date(r.due) > horizon || !/^(Email |Tell )/.test(r.next)) continue;

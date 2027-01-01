@@ -7,7 +7,8 @@
 import type { JobApplication } from "./apply";
 import type { FoundJob } from "./jobFinder";
 import type { Contact } from "./types";
-import { canonBank } from "./banks";
+import { STARTER_TARGETS, canonBank, type TargetBank } from "./banks";
+import { SECTOR_TARGETS } from "./sectors";
 import { programKind } from "./programs";
 import { talkedTo } from "./bankWork";
 
@@ -49,6 +50,30 @@ export function newlyApplied(jobs: JobApplication[], now = Date.now()): JobAppli
   );
 }
 
+/** How far back an application you made with Coverage closed still moves its bank on the Process board. */
+const LATE_DAYS = 45;
+/** Applied too long ago for a text, and never noticed (Coverage was closed for days): the bank still moves to Applied. */
+export function lateApplied(jobs: JobApplication[], now = Date.now()): JobApplication[] {
+  return jobs.filter((j) => {
+    const age = j.submittedAt ? now - Date.parse(j.submittedAt) : NaN;
+    return j.addedBy !== "ai" && APPLIED_STATUSES.has(j.status) && !j.appliedNoticeAt && age > NOTICE_DAYS * DAY && age <= LATE_DAYS * DAY && programKind(j) !== "insight" && !!canonBank(j.company);
+  });
+}
+
+/** Banks you applied to that aren't on your list yet, so they get a card on the Process board. Only firms on the built-in lists: an email's guess at a firm's name never makes a bank. */
+export function banksToAdd(jobs: JobApplication[], have: Iterable<string>): TargetBank[] {
+  const known = new Set(have);
+  const out: TargetBank[] = [];
+  for (const j of jobs) {
+    const key = canonBank(j.company);
+    const t = known.has(key) ? undefined : [...STARTER_TARGETS, ...SECTOR_TARGETS].find((x) => canonBank(x.name) === key);
+    if (!t) continue;
+    known.add(key);
+    out.push({ name: t.name, tier: t.tier, source: "manual" });
+  }
+  return out;
+}
+
 /** Who to tell at that firm: anyone you've talked to (reply, call, chat) or who referred you. Referrers first, then the latest. */
 export function peopleToTell(bankKey: string, contacts: Contact[]): Contact[] {
   const last = (c: Contact) => [c.lastHeardAt, c.call?.at, ...(c.chats ?? []).map((x) => x.at)].filter(Boolean).sort().pop() ?? "";
@@ -82,6 +107,8 @@ export const whyTell = (c: Contact) => (c.referral ? "referred you" : c.chats?.l
 
 /** One firm in the text. `day` = "YYYY-MM-DD", your day you applied. */
 export interface AppliedBlock {
+  /** canonBank key, for the link. */
+  key?: string;
   firm: string;
   roles: string[];
   day: string;
@@ -92,14 +119,16 @@ function block(b: AppliedBlock, origin: string): string {
   const roles = [...new Set(b.roles.filter((r) => r && r !== "Application"))].slice(0, 3).join("; ");
   const head = `✅ *Applied: ${b.firm}*${roles ? ` (${roles})` : ""}, ${Number(b.day.slice(5, 7))}/${Number(b.day.slice(8, 10))}`;
   if (!b.people.length) return `${head}\nNobody you've talked to there yet.`;
-  return [head, `Tell them you applied:`, ...b.people.map((c) => `• ${c.name} (${c.why}): ${origin}/person?id=${encodeURIComponent(c.id)}`)].join("\n");
+  // One of them is enough (owner, 2027-01-01: "one of the 5 bankers from BofA"): each link opens that email, ready to edit.
+  const firm = b.key ? `firm=${encodeURIComponent(b.key)}&` : "";
+  return [head, b.people.length > 1 ? `Tell one of them and ask for a referral:` : `Tell them and ask for a referral:`, ...b.people.map((c) => `• ${c.name} (${c.why}): ${origin}/application-emails?${firm}id=${encodeURIComponent(c.id)}`)].join("\n");
 }
 
 /** The text: what you applied to, then who to tell (each with a link to their page). */
 export function appliedText(groups: AppliedGroup[], origin: string): string {
   return groups
     .map((g) =>
-      block({ firm: g.firm, roles: g.jobs.map((j) => j.role), day: ymd(Date.parse(g.jobs[0].submittedAt!)), people: g.people.map((c) => ({ id: c.id, name: c.name, why: whyTell(c) })) }, origin),
+      block({ key: g.key, firm: g.firm, roles: g.jobs.map((j) => j.role), day: ymd(Date.parse(g.jobs[0].submittedAt!)), people: g.people.map((c) => ({ id: c.id, name: c.name, why: whyTell(c) })) }, origin),
     )
     .join("\n\n");
 }

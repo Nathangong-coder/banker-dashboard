@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, GraduationCap, HeartHandshake, Layers, Mail, MailCheck, NotebookPen, Presentation, RefreshCcwDot, Search, Send, Settings2, Sheet, Sparkles, Workflow, Wrench } from "lucide-react";
+import { Archive, Puzzle, BarChart3, BellRing, BookUser, Inbox, ListTodo, MessagesSquare, Tags, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Coffee, FileText, Flame, FlaskConical, Home, LayoutGrid, GraduationCap, HeartHandshake, Layers, Mail, MailCheck, MailPlus, NotebookPen, Presentation, RefreshCcwDot, Search, Send, Settings2, Sheet, Sparkles, Workflow, Wrench } from "lucide-react";
 
 /** An ice cube (owner, 2026-11-22: "cold outreach" with an ice-cube logo); lucide has none. Same API as a lucide icon. */
 export function IceCube({ className }: { className?: string }) {
@@ -145,7 +145,8 @@ export const STAGES: NavCategory[] = [
     job: "Apply to this cycle's programs and track each firm's process",
     pages: [
       { href: "/process", label: "Process tracker", icon: Workflow, hint: "Each firm's recruiting step, Watching to Offer, and each bank's steps", phone: true },
-      { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Where each application stands, from your emails and portals", shortcut: true },
+      { href: "/application-emails", label: "Application emails", icon: MailPlus, hint: "You applied: tell someone you know there and ask for a referral", phone: true },
+      { href: "/applications?tab=status", label: "Application status", icon: BriefcaseBusiness, hint: "Every bank you applied to, when, and where each one stands", shortcut: true },
     ],
   },
   {
@@ -201,7 +202,7 @@ export const MORE: NavCategory[] = [
     icon: MailCheck,
     pages: [
       { href: "/tracking", label: "Email tracking", icon: MailCheck, hint: "Who opened your emails, and when" },
-      { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text: what's in it, when it updates, where it goes" },
+      { href: "/reminders", label: "Reminders", icon: BellRing, hint: "Your 9 PM text and daily digest email: what's in them, when, where they go" },
       { href: "/inbox", label: "Clean inbox", icon: Archive, hint: "Sort your Gmail inbox: keep what matters, archive the rest" },
     ],
   },
@@ -275,6 +276,7 @@ export const SETTINGS_INDEX: { label: string; href: string; words: string }[] = 
   { label: "Outreach rules: shared ties", href: "/settings?tab=outreach", words: "outreach rules school hometown heritage volunteer sports subject affinity" },
   { label: "API keys & AI model", href: "/settings?tab=data", words: "api keys apollo hunter serper brave ai model gemini openai anthropic claude deepseek jev fallback quota" },
   { label: "Reminders & texts", href: "/settings?tab=reminders", words: "reminders whatsapp 9 pm text callmebot ntfy twilio sms digest automatic sending" },
+  { label: "Daily digest email", href: "/reminders#digest-email", words: "digest email daily summary to do list 9:30 pm evening email reminder" },
   { label: "Account & Google", href: "/settings?tab=account", words: "account google gmail connect calendar sign out delete download everything" },
   { label: "Appearance", href: "/settings?tab=appearance", words: "appearance theme dark mode light colors" },
   { label: "Backup & admin", href: "/settings?tab=backup", words: "backup export import restore admin analytics consent" },

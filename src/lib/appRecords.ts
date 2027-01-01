@@ -285,6 +285,16 @@ export function buildRecords(input: RecordInput): AppRecord[] {
   return [...recs.values()].sort((a, b) => Number(!!b.conflict) - Number(!!a.conflict) || Number(isEnding(a.stage)) - Number(isEnding(b.stage)) || RANK[b.stage] - RANK[a.stage] || a.firm.localeCompare(b.firm));
 }
 
+/** You sent this application in (whatever came of it). */
+export const hasApplied = (r: Pick<AppRecord, "stage" | "submittedAt">) => !!r.submittedAt || !["to_apply", "in_progress", "withdrawn"].includes(r.stage);
+
+/** How Coverage knows you applied, in a few words: "their email", "you marked it", "your spreadsheet". */
+const HOW: Record<AppSource, string> = { email: "their email", portal: "you checked their portal", extension: "you marked it submitted", sheet: "your spreadsheet", board: "your Process board", tracker: "My list", you: "you set it" };
+export const howKnown = (r: Pick<AppRecord, "evidence">) => {
+  const e = r.evidence.filter((x) => RANK[x.stage] >= 2);
+  return e.length ? HOW[(e.find((x) => x.source === "email") ?? e[0]).source] : "";
+};
+
 export function stageCounts(recs: AppRecord[]) {
   const out = { open: 0, interviewing: 0, offers: 0, closed: 0, check: 0 };
   for (const r of recs) {

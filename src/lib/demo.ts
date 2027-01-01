@@ -170,7 +170,9 @@ function contact([name, bank, region, team, position, status, sent, extra]: P, i
 
 /** `junior` = the summer analyst summer (the Process board); the one before it is the Sophomore summer page. */
 const jobsFor = (junior: number): Partial<JobApplication>[] => [
-  { company: "Goldman Sachs", role: `${junior} Summer Analyst, Investment Banking`, status: "submitted", location: "San Francisco, CA" },
+  { company: "Goldman Sachs", role: `${junior} Summer Analyst, Investment Banking`, status: "submitted", submittedAt: ago(6), location: "San Francisco, CA" },
+  // Confirmed today by their email: "Applied today" on the Process tracker, and an application email to send.
+  { company: "Jefferies", role: `${junior} Investment Banking Summer Analyst`, status: "confirmed", submittedAt: ago(0, 12), location: "San Francisco, CA", emails: [{ id: "demo-app-1", kind: "confirmation", at: ago(0, 12), subject: "Thank you for applying to Jefferies" }] },
   { company: "Morgan Stanley", role: `${junior - 1} Sophomore Analyst Program`, status: "applying", location: "New York, NY" },
   { company: "Evercore", role: "Summer Analyst, Advisory", status: "saved", location: "San Francisco, CA", deadline: ahead(9).slice(0, 10) },
   { company: "J.P. Morgan", role: `${junior} Investment Banking Summer Analyst Program`, status: "interview", location: "San Francisco, CA" },

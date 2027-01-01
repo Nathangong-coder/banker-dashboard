@@ -27,6 +27,8 @@ export const LABELS = {
   /** A chat only one source shows (calendar with no thank-you, or a thank-you with no meeting): not counted until you say (lib/chatEvidence.ts). */
   confirmChat: "Chats to confirm (calendar and email disagree)",
   referral: "Referral to-do",
+  /** You applied and nobody you know there has heard it from you (lib/applyAsks.ts): one line per firm. */
+  askReferral: "You applied: ask for a referral",
   moveOn: "Move on?",
   fillOffices: "Offices to fill (find people / start emailing)",
   /** Calls on your calendar tomorrow (the server reads them): a prep link each. */
@@ -34,9 +36,9 @@ export const LABELS = {
 } as const;
 
 /** Section order: tonight's thank-yous, then people who replied, then cold outreach (last chances first). */
-const ORDER: string[] = [LABELS.thankToday, LABELS.infoSession, LABELS.thankOwed, LABELS.replyOwed, LABELS.reminder, LABELS.confirmChat, LABELS.referral, LABELS.quiet, LABELS.checkIn, LABELS.prepTomorrow, LABELS.moveOn, LABELS.fillOffices];
+const ORDER: string[] = [LABELS.thankToday, LABELS.infoSession, LABELS.thankOwed, LABELS.replyOwed, LABELS.askReferral, LABELS.reminder, LABELS.confirmChat, LABELS.referral, LABELS.quiet, LABELS.checkIn, LABELS.prepTomorrow, LABELS.moveOn, LABELS.fillOffices];
 /** Follow-ups (people already in flight) go before "move on?" and new offices to fill. */
-const sectionRank = (label: string) => {
+export const sectionRank = (label: string) => {
   const n = label.match(/^Follow-up #(\d+)/)?.[1];
   if (n) return ORDER.indexOf(LABELS.moveOn) - 1 + Number(n) / 100;
   const i = ORDER.indexOf(label);
@@ -197,7 +199,7 @@ export function progressLines(p: NightProgress, max = 10): string[] {
 /* ---------------- the three messages (owner, 2026-11-21: "too long… 2-3 messages") ---------------- */
 
 /** Message 2: people waiting on you. Message 3: new outreach (follow-ups, offices to fill). */
-const TODO = new Set<string>([LABELS.thankToday, LABELS.infoSession, LABELS.thankOwed, LABELS.replyOwed, LABELS.reminder, LABELS.confirmChat, LABELS.referral, LABELS.quiet, LABELS.checkIn, LABELS.prepTomorrow]);
+const TODO = new Set<string>([LABELS.thankToday, LABELS.infoSession, LABELS.thankOwed, LABELS.replyOwed, LABELS.askReferral, LABELS.reminder, LABELS.confirmChat, LABELS.referral, LABELS.quiet, LABELS.checkIn, LABELS.prepTomorrow]);
 export const isTodoLabel = (label: string) => TODO.has(label);
 
 /**
@@ -247,7 +249,7 @@ export function nightMessages(o: {
     if (!blocks.length && !extra.length) return;
     out.push(...split([title, ...blocks, ...extra].join("\n\n"), maxLen));
   };
-  group("✅ *To-do*", isTodoLabel, () => `${o.app}/followups`, o.todoExtra);
+  group("✅ *To-do*", isTodoLabel, (l) => (l === LABELS.askReferral ? `${o.app}/application-emails` : `${o.app}/followups`), o.todoExtra);
   group("📬 *Outreach*", (l) => !isTodoLabel(l), (l) => (l === LABELS.fillOffices ? `${o.app}/coverage` : `${o.app}/followups`), o.outreachExtra);
   return out;
 }
@@ -293,7 +295,7 @@ function layoutMessages(o: Parameters<typeof nightMessages>[0], layout: TextLayo
       const list = o.items.filter((it) => isTodoLabel(it.label) && (b.preset !== "must_do" || MUST_DO.has(it.label)));
       const extra = o.todoExtra ?? [];
       if (!list.length && !extra.length) return "";
-      return ["✅ *To-do*", ...sections(list, b.perKind ?? 8, b.preset !== "names_only", () => `${o.app}/owed`), ...extra].join("\n\n");
+      return ["✅ *To-do*", ...sections(list, b.perKind ?? 8, b.preset !== "names_only", (l) => (l === LABELS.askReferral ? `${o.app}/application-emails` : `${o.app}/owed`)), ...extra].join("\n\n");
     }
     if (b.type === "cold") {
       const list = o.items.filter((it) => !isTodoLabel(it.label) && (b.preset === "followups_offices" || it.label !== LABELS.fillOffices));

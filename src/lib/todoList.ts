@@ -3,6 +3,7 @@ import { reminderRows, todoFor, warmAlertsVersion, type Reminder } from "./think
 import { chatsToCheck } from "./chatEvidence";
 import { thankBy, unnamedThanks, verifyRows, type Meetings } from "./meetings";
 import { referralRows } from "./referralRows";
+import { asksDue, type AskRow } from "./applyAsks";
 import type { BankMeta, Contact, Settings } from "./types";
 import { canonBank } from "./banks";
 import { tasteRank, type Taste } from "./taste";
@@ -14,7 +15,7 @@ import { tasteRank, type Taste } from "./taste";
  * the key that dismisses it (`contact.dismissed`), so "this is wrong" takes it off everywhere: here, the lists and the
  * 9 PM text.
  */
-export type TodoItemKind = "reply" | "thank" | "check_in" | "quiet" | "follow_up" | "reminder" | "chat" | "referral";
+export type TodoItemKind = "reply" | "thank" | "check_in" | "quiet" | "follow_up" | "reminder" | "chat" | "referral" | "ask";
 
 export interface TodoItem {
   key: string;
@@ -32,6 +33,8 @@ export interface TodoItem {
   chatDay?: string;
   /** A meeting to verify, or an interview whose interviewer isn't in your tracker (coverage.meetings id). */
   meetingId?: string;
+  /** An application email (lib/applyAsks.ts): the firm's bank key. */
+  askKey?: string;
   /** A thank-you for an interview: due at that time, not just that day. */
   timed?: true;
   /** A follow-up not due yet (day 5–6: draft ahead). */
@@ -69,9 +72,14 @@ function personItems(c: Contact, bank: BankMeta | undefined, fu: Settings["follo
   return out;
 }
 
-export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now(), taste?: Taste | null, meetings?: Meetings): TodoItem[] {
+export function todoItems(contacts: Contact[], banks: Record<string, BankMeta | undefined>, fu: Settings["followUp"], reminders: Record<string, Reminder> | undefined, now = Date.now(), taste?: Taste | null, meetings?: Meetings, asks?: AskRow[]): TodoItem[] {
   const week = now + 7 * 86_400_000;
-  const out: TodoItem[] = contacts.flatMap((c) => personItems(c, banks[`${c.bank}|${c.region}`], fu, now));
+  const due = asksDue(asks ?? []);
+  // The application email is the check-in: no second nudge for the person it's for.
+  const asked = new Set(due.map((r) => r.pick.c.id));
+  const out: TodoItem[] = contacts.flatMap((c) => personItems(c, banks[`${c.bank}|${c.region}`], fu, now)).filter((i) => !(i.c && asked.has(i.c.id) && (i.kind === "check_in" || i.kind === "quiet")));
+  const nine = new Date(now).setHours(9, 0, 0, 0);
+  for (const r of due) out.push({ key: `ask:${r.key}`, kind: "ask", c: r.pick.c, title: `Ask ${r.pick.c.name} for a referral`, why: r.why, due: new Date(nine).toISOString(), askKey: r.key });
   const byId = new Map(contacts.map((c) => [c.id, c]));
   if (meetings) {
     // One question per meeting (lib/meetings.ts#verifyRows covers the per-person ones above too).
@@ -130,7 +138,7 @@ export function todoBoard(items: TodoItem[]) {
   const board = {
     cold: { due: follow.filter((i) => !i.soon), soon: follow.filter((i) => i.soon) },
     warm: { reply: of("reply"), thank: of("thank"), checkIn: of("check_in", "quiet") },
-    other: { reminders: of("reminder"), chats: of("chat"), referrals: of("referral") },
+    other: { reminders: of("reminder"), chats: of("chat"), referrals: of("referral", "ask") },
   };
   return {
     ...board,

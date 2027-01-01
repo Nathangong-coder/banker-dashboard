@@ -28,6 +28,12 @@ export const CMD = {
     kv.delete(k);
     return v;
   },
+  GETSET: (k, v) => {
+    const was = live(k) ?? null;
+    kv.set(k, v);
+    exp.delete(k);
+    return was;
+  },
   INCR: (k) => (kv.set(k, String(Number(live(k) ?? 0) + 1)), Number(kv.get(k))),
   EXPIRE: (k, s) => (live(k) === undefined ? 0 : (exp.set(k, Date.now() + Number(s) * 1000), 1)),
   TTL: (k) => (live(k) === undefined ? -2 : exp.has(k) ? Math.ceil((exp.get(k) - Date.now()) / 1000) : -1),

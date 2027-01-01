@@ -37,6 +37,9 @@ export interface AppEmailRead {
   summer?: number;
 }
 
+/** Confirmation wording, for firms that write from their own address under a subject that doesn't say it ("… Application Update"). */
+const RECEIVED_PHRASES = ["received your application", "application has been received", "application was received", "application has been submitted", "application was submitted", "thank you for applying", "thank you for your application", "thank you for submitting your application"];
+
 /** Words in the email itself, for news whose subject and sender say nothing ("BMO Financial Group - U.S. Banking … - R260030865"). */
 const NEWS_PHRASES = ["not be moving forward", "not be proceeding", "with other candidates", "regret to inform", "unable to offer you", "pleased to offer you", "round interview", "your candidacy"];
 
@@ -54,6 +57,8 @@ export function applicationQuery(days = 180, news = false): string {
     "your application",
     "application submitted",
     "application confirmation",
+    "application update",
+    "application status",
     "thank you for your application",
     "thank you for your interest",
     "next steps",
@@ -88,7 +93,7 @@ export function applicationQuery(days = 180, news = false): string {
     "criteriacorp.com",
     "shl.com",
   ];
-  return `newer_than:${days}d -in:sent -in:chats (${[...subjects.map((s) => `subject:"${s}"`), ...senders.map((d) => `from:${d}`), ...(news ? NEWS_PHRASES.map((s) => `"${s}"`) : [])].join(" OR ")})`;
+  return `newer_than:${days}d -in:sent -in:chats (${[...subjects.map((s) => `subject:"${s}"`), ...senders.map((d) => `from:${d}`), ...RECEIVED_PHRASES.map((s) => `"${s}"`), ...(news ? NEWS_PHRASES.map((s) => `"${s}"`) : [])].join(" OR ")})`;
 }
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -199,6 +204,13 @@ export function repairPersonJobs(jobs: JobApplication[], me: string): JobApplica
   return out;
 }
 
+/** What the scan calls an application whose email never says which program. */
+export const UNNAMED_ROLE = "Application";
+/** An email that names no program but is about an early one (a diversity line in the footer doesn't count). */
+const EARLY_PROGRAM = /\b(?:(?:early )?insights? (?:day|days|week|program|programme|series|event)|sophomore|freshman|first[- ]year|spring week|externship|fellowship|explor(?:e|atory) program|leadership (?:summit|forum))\b/i;
+/** The program kind to store on an application whose email names no program; undefined = your Summer Analyst one. */
+export const unnamedProgram = (e: Pick<AppEmail, "subject" | "text">): "insight" | undefined => (EARLY_PROGRAM.test(`${e.subject}\n${e.text.slice(0, 2500)}`) ? "insight" : undefined);
+
 /** The rules-only read of an email (no AI). */
 export function ruleRead(e: AppEmail): AppEmailRead {
   return { id: e.id, kind: kindOf(e.subject, e.text), company: companyOf(e.from, e.subject), role: roleOf(e.subject), summer: summerOf(`${e.subject}\n${e.text}`) };
@@ -217,6 +229,8 @@ export function matchJob(r: AppEmailRead, jobs: JobApplication[]): JobApplicatio
   if (!firm) return undefined;
   const same = jobs
     .filter((j) => canonBank(j.company) === firm || (j.company.length > 3 && r.company.toLowerCase().includes(j.company.toLowerCase())))
+    // A new confirmation isn't the insight program you'd already applied to there.
+    .filter((j) => r.kind !== "confirmation" || programKind(j) !== "insight" || (r.role ? programKind({ role: r.role }) !== "sa" : ["saved", "applying", "submitted"].includes(j.status)))
     // A no ends only the application it's about: an insight day's, or another summer's, isn't the Summer Analyst one's.
     .filter((j) => r.kind !== "rejection" || !((r.role && j.role && (programKind({ role: r.role }) === "insight") !== (programKind(j) === "insight")) || (r.summer && j.summer && r.summer !== j.summer)));
   if (same.length <= 1) return same[0];

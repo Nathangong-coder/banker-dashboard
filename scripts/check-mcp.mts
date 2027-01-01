@@ -104,7 +104,7 @@ ok("one bank: people + application", b.banks.length === 1 && b.people.length ===
 ok("JP Morgan isn't Morgan Stanley", !b.people.some((p: R) => p.name === "Sofia Alvarez"));
 ok("every bank", (await run("bank_coverage")).total > 15);
 const jobs = await run("list_applications");
-ok("applications", jobs.total === 4, jobs);
+ok("applications", jobs.total === 5, jobs);
 ok("scheduled", (await run("scheduled_emails")).total === 0);
 await run("emails_to_schedule");
 await run("confirm_scheduled");

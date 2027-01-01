@@ -13,6 +13,9 @@ const SUMMER_ANALYST = /summer (analyst|associate|intern(ship)?)|\bsa\b|investme
 /** What kind of program a job / application row is (your override on the job wins). */
 export function programKind(j: { role?: string; program?: ProgramKind; description?: string }): ProgramKind {
   if (j.program) return j.program;
+  // The firm's email confirmed an application without naming the program (appEmails.ts#UNNAMED_ROLE; an insight day's email
+  // is marked as one). It counts as this cycle's Summer Analyst application, or the bank never left "Networking" (2027-01-01).
+  if (/^\s*application\s*$/i.test(j.role ?? "")) return "sa";
   // "2028 Investment Banking Summer Internship – Early Careers" (Wells Fargo): the HR team's name, not an early program.
   const title = (j.role ?? "").replace(/(,|\s[-–—])\s*early careers?\b/i, "");
   // The title decides; the description only breaks a tie (postings for insight programs mention "summer analyst" a lot).
