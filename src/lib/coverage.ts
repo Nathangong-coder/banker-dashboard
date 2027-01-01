@@ -111,6 +111,8 @@ export type CoverageSettings = {
   opened?: Record<string, import("./applied").OpenedAt>;
   /** What each meeting was: chat, interview, HR screener or neither, and your answers (lib/meetings.ts). Event id → record. */
   meetings?: import("./meetings").Meetings;
+  /** Application emails (lib/applyAsks.ts): what you decided per firm (not needed, drafted, asked). Bank key → decision. */
+  asks?: import("./applyAsks").Asks;
   /** Banks you put back on Outreach after an HR screener (key → when). */
   screenOk?: Record<string, string>;
   /** A firm is / isn't a bank, set by you (else: a tier from your lists, or a known bank = bank; anything else = other). */

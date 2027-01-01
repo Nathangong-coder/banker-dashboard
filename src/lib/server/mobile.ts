@@ -62,7 +62,7 @@ interface Attachment {
 export const MESSAGE_ID = /^<[^<>\s]{1,300}>$/;
 
 /** RFC 2822 message like the dashboard's (gmail.ts#buildMime): plain text + Gmail-style HTML, the resume attached. */
-export function mime(d: { to: string; bcc?: string; subject: string; body: string; font?: string; attachment?: Attachment; inReplyTo?: string }) {
+export function mime(d: { to: string; bcc?: string; subject: string; body: string; font?: string; attachment?: Attachment; inReplyTo?: string; /** Ready-made versions instead of `body` (the digest email). */ alt?: { text: string; html: string } }) {
   const id = randomBytes(8).toString("hex");
   const alt = `alt_${id}`;
   const mixed = `mix_${id}`;
@@ -73,9 +73,9 @@ export function mime(d: { to: string; bcc?: string; subject: string; body: strin
     `Content-Type: multipart/alternative; boundary="${alt}"`,
     "",
     `--${alt}`,
-    part("text/plain", bodyToPlain(d.body).replace(/\n/g, "\r\n")),
+    part("text/plain", (d.alt?.text ?? bodyToPlain(d.body)).replace(/\n/g, "\r\n")),
     `--${alt}`,
-    part("text/html", bodyToHtml(d.body, d.font)),
+    part("text/html", d.alt?.html ?? bodyToHtml(d.body, d.font)),
     `--${alt}--`,
   ].join("\r\n");
   if (!d.attachment) return [...headers, alternative].join("\r\n");

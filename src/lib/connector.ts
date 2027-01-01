@@ -1,3 +1,5 @@
+import { targetSummer } from "./programs";
+import { applyAsks, type Asks } from "./applyAsks";
 import { STAGES, STAGE_LABEL, STAGE_TO_JOB, type AppStage } from "./appRecords";
 import { fillScheduling, schedulingOf } from "./scheduling";
 import { JOB_STATUSES, type JobApplication } from "./apply";
@@ -45,11 +47,12 @@ export interface Book {
     processAt?: Record<string, string>;
     processColumns?: ProcessColumn[];
     tierOf?: Record<string, string>;
+    asks?: Asks;
   };
 }
 
 /** Docs a tool needs: people, banks, applications, the coverage maps and settings (never saved keys: see `bookFrom`). */
-export const wantedDoc = (k: string) => /^(c:|b:|aj:|cm:(reminders|processAt|tierOf)\u0000|cov$|s:(settings|taste)$)/.test(k);
+export const wantedDoc = (k: string) => /^(c:|b:|aj:|cm:(reminders|processAt|tierOf|asks)\u0000|cov$|s:(settings|taste)$)/.test(k);
 
 export function bookFrom(docs: Docs): Book {
   const s = fromDocs(docs) as { contacts?: Contact[]; banks?: Book["banks"]; apply?: { jobs?: JobApplication[] }; settings?: Partial<Settings>; taste?: Taste | null; coverage?: Book["coverage"] };
@@ -183,13 +186,15 @@ const jobRow = (ctx: ToolContext, j: JobApplication): Out => ({
   link: /^https:/.test(j.url) ? j.url : undefined,
 });
 
-const TODO_KIND: Record<TodoItem["kind"], string> = { reply: "reply owed", thank: "thank-you owed", check_in: "check-in", quiet: "went quiet", follow_up: "follow-up", reminder: "reminder", chat: "confirm a chat", referral: "referral step" };
+const TODO_KIND: Record<TodoItem["kind"], string> = { reply: "reply owed", thank: "thank-you owed", check_in: "check-in", quiet: "went quiet", follow_up: "follow-up", reminder: "reminder", chat: "confirm a chat", referral: "referral step", ask: "tell them you applied and ask for a referral" };
 const KINDS: ConversationKind[] = ["coffee_chat", "call", "info_session", "in_person", "email", "other"];
 
 function todos(ctx: ToolContext, b: Book, contacts: Contact[]) {
   // A module setting in the shared rules (each browser has one user; here it's set per request, with no await between).
   setWarmAlerts(b.settings.warmAlerts);
-  return todoItems(contacts, b.banks, b.settings.followUp, b.coverage.reminders, ctx.now, b.taste);
+  // The workbook isn't here: application emails go by the tracked applications and the Process board.
+  const asks = applyAsks({ contacts, jobs: b.jobs, targets: [], board: b.coverage.processAt, asks: b.coverage.asks, targetSummer: targetSummer(b.settings.profile?.year, new Date(ctx.now)) }, ctx.now);
+  return todoItems(contacts, b.banks, b.settings.followUp, b.coverage.reminders, ctx.now, b.taste, undefined, asks);
 }
 
 /* ---------------- schemas ---------------- */
@@ -683,6 +688,9 @@ export const CONNECTOR_TOOLS: ConnectorTool[] = [
       if (t.kind === "reminder" && t.reminderId) {
         const r = b.coverage.reminders?.[t.reminderId] ?? { id: t.reminderId, due: t.due.slice(0, 10), note: t.title, contactId: t.c?.id, bank: t.c?.bank, createdAt: at, source: "found" as const };
         await ctx.write({ [`cm:reminders\u0000${t.reminderId}`]: { ...r, done: at } });
+      } else if (t.kind === "ask" && t.askKey && t.c) {
+        const d = b.coverage.asks?.[t.askKey] ?? {};
+        await ctx.write({ [`cm:asks\u0000${t.askKey}`]: { ...d, drafted: undefined, asked: [...(d.asked ?? []), { contactId: t.c.id, at }] } });
       } else {
         const c = t.c && b.contacts.find((x) => x.id === t.c!.id);
         if (!c || t.kind === "referral") throw new Error("That one is settled in Coverage itself (Follow-ups → Referrals).");

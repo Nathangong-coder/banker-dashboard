@@ -62,6 +62,9 @@ npm run check:smartreply                      # Smart reply: made-up emails of e
 npm run check:replyalert                      # Reply alerts: who decides what an email is about, what may go out in one press, the call's words, the examples
 npm run check:replyalert:live                 # the same end to end: built site, stand-ins for Gmail / Twilio / Pushover / Jev / AI / QStash [-- --shots <folder>]
 npm run try:reply                             # what real models write back to made-up emails (keys from .env) [-- --model provider:model,… --email "…"]
+npm run check:asks                            # application emails: who to ask at a firm you applied to, when it goes quiet; a firm's confirmation → the Process tracker
+npm run check:digestemail                     # daily digest email: what's in it, each name's link, the message Gmail gets
+npm run check:digestemail:live                # the same end to end: built site, stand-ins for Gmail / QStash: the alarm, once a day, a retry
 npm run check:stages                          # application news from email (interview, test, offer, no): reading, one text each, jobs, to-dos
 npm run check:store                           # Postgres store answers like Upstash Redis for every call the server makes (.env.local + .env.neon)
 npm run db:setup / db:migrate [-- --dry-run]  # create the Postgres tables / copy Redis → Postgres (see "Server storage")
@@ -3012,6 +3015,25 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **/analytics tabs** (`?tab=`): Cold emails (with one line on what was left out) | Thank-yous (chat or interview, length, asks something, how soon) | All emails (every kind, how you got in touch, how fast they answer) | AI usage.
 - "Replied" people on Bank coverage, Rolodex and the firm score still means "ever wrote back": those are about the relationship.
 - Tested 2027-01-01: 82 of the owner's real sent emails (read only, not in the repo), the server route against a stand-in Gmail, the demo at 1440 / 390 px. **Not run:** the page with the owner's real account (needs a deploy).
+
+## Application emails, daily digest email, where you applied (owner, 2027-01-01; `check:asks`, `check:digestemail`, `check:digestemail:live`)
+
+- **Why:** "application emails - when i applied to a firm and need a referral from a person… one of the 5 bankers from BofA"; "a daily digest… via an email (at like 9:30 PM)… more cost-efficient than
+  text"; "how do i see which banks i applied to… make sure it can auto-update the process tracker tab".
+- **Application emails** (`/application-emails`, Step 5; `lib/applyAsks.ts` pure, `useApplyAsks`, `askActions.ts`): ONE reminder per FIRM, never per person: an SA application for your summer (sent in, no
+  interview / answer yet, ≤ 90 days) and nobody you've talked to there has heard. It picks who to ask (introduced you > talked > wrote back; never HR, where your own Rolodex filing beats the title) and counts the others. Goes quiet by itself when your
+  Gmail conversation shows an email after that day that says you applied; no answer in 7 days = the next person; an email that doesn't say so is shown, not counted. Yours: "Not needed here" /
+  "I already told X" (`coverage.asks`, `cm:` docs). It replaces the old "Tell X you applied" reminder per person, and that person's check-in while it's owed.
+  - Words = template `tpl_applied` ("I applied (referral)", the owner's wording; never offered as a first email). **Never write "referring me" / "refer me" in it**: `rolodex.ts` reads that as them referring you.
+  - On What you owe, Pipeline, the 9 PM text, the "Applied" text (links open the email), the digest and the connector. Drafts only, never sent.
+- **Digest email** (`lib/digestEmail.ts` pure, `lib/server/digestMail.ts`; switch + preview on Reminders, `settings.digestEmail {on, at}`, off by default): from your own Gmail to you, same list as the 9 PM
+  text (`lib/server/night.ts#gatherNight` is the one place both read from), works with no text channel. The hourly tick sets a QStash alarm for the minute (`run-digest`, signed); a missed one goes with the next
+  tick; `digestmail:<id>` = the day it went (freed when Gmail refuses). Nothing to do = no email. Like the text, it's only as fresh as the last open tab.
+- **Where you applied:** Process tracker's first line ("Applied today: … (their email)", `AppliedLately.tsx`), and Application status has an Applied column + "Applied, newest first" (`?view=applied`).
+- **Process tracker bugs fixed:** a firm's "Application Update" confirmation that names no role (Bank of America's) wasn't in the Gmail search, and a job with the role "Application" counted as no
+  program, so the bank stayed in Watching / Networking. Applications found 4–45 days late move their bank too (no late text), and a known bank that isn't on your list is added (`applied.ts#banksToAdd`).
+- Tested 2027-01-01: the checks above, the 127.0.0.1 demo at 1400 / 390 px (console clean). **Not run:** real Gmail (the scan on real confirmations, a real digest email), a deployed QStash alarm, Claude in Chrome
+  (no signed-in browser in a cloud session), whether phones notify you about an email you sent yourself.
 
 ## Rolodex sorts itself: networking, interviewers, HR (owner, 2027-01-01; `check:rolodex`, `check:meetings`)
 

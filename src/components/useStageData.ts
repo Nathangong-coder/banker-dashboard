@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
+import { useApplyAsks } from "@/components/useApplyAsks";
 import { todoItems, type TodoItem } from "@/lib/todoList";
 import { useTaste } from "@/lib/tasteActions";
 import { freshJobs } from "@/lib/jobFinder";
@@ -31,7 +32,8 @@ export function useStageData(): { cards: StageCard[]; items: TodoItem[]; now: nu
   const { views } = useBankViews(false);
   const [now] = useState(() => Date.now());
 
-  const items = useMemo(() => todoItems(contacts, banks, fu, reminders, now, taste, meetings), [contacts, banks, fu, reminders, now, taste, meetings]);
+  const asks = useApplyAsks(now);
+  const items = useMemo(() => todoItems(contacts, banks, fu, reminders, now, taste, meetings, asks), [contacts, banks, fu, reminders, now, taste, meetings, asks]);
   const cards = useMemo(() => {
     const fresh = finder ? freshJobs(finder.found, jobs, finder.dismissed) : [];
     const rules = rulesOf(finder?.rules, gradDate, sectors);

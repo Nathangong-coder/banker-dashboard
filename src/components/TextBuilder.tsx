@@ -6,7 +6,7 @@ import { Button, Card, Checkbox, Menu, Select, toast } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/util";
 import { whatsappDigest } from "@/lib/reminders";
-import { progressFor, syncServer } from "@/lib/serverSync";
+import { asksFrom, progressFor, syncServer } from "@/lib/serverSync";
 import {
   BLOCK_LABEL,
   BLOCK_PRESETS,
@@ -62,7 +62,7 @@ export function TextBuilder() {
 
   // The preview: every bank + the warm list (progressFor all), the same render as the server's.
   const progress = useMemo(() => progressFor(useStore.getState(), { all: true }), [contacts, banks, fu]); // eslint-disable-line react-hooks/exhaustive-deps
-  const preview = useMemo(() => whatsappDigest(contacts, banks, fu, { progress, layout: draft ?? null })?.messages ?? [], [contacts, banks, fu, progress, draft]);
+  const preview = useMemo(() => whatsappDigest(contacts, banks, fu, { progress, layout: draft ?? null, asksAt: asksFrom(useStore.getState()) })?.messages ?? [], [contacts, banks, fu, progress, draft]);
 
   const edit = (fn: (l: TextLayout) => void) => {
     const l = clone(draft ?? STANDARD_LAYOUT);

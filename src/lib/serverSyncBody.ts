@@ -12,6 +12,8 @@ export const SyncBody = z.object({
   ntfy: z.object({ server: z.string().url().max(200), topic: z.string().min(3).max(64).regex(/^[\w-]+$/) }).nullable().optional(),
   /** Your Telegram bot for the same texts (sealed on the server). null = off; undefined = leave as is. */
   telegram: z.object({ token: z.string().regex(BOT_TOKEN).max(120), chat: z.string().regex(CHAT_ID) }).nullable().optional(),
+  /** The daily digest email: minutes after midnight in `tz`. null = off; undefined = leave as is. */
+  digestEmail: z.object({ at: z.number().int().min(0).max(1439) }).nullable().optional(),
   digests: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.object({ items: z.array(Item).max(400), queued: z.number().int().min(0) })).optional(),
   /** People today's calendar events are matched against (thank-you reminders). */
   people: z

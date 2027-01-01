@@ -8,6 +8,7 @@ import { useStore } from "@/lib/store";
 import { useExtensionBridge } from "@/lib/applyBridge";
 import { useSaveShortcut } from "./useSaveShortcut";
 import { coldDueCount } from "@/lib/followupsOverview";
+import { useApplyAsks } from "@/components/useApplyAsks";
 import { todoItems } from "@/lib/todoList";
 import { queueCounts } from "@/lib/queues";
 import { upkeepPatches } from "@/lib/contactUpkeep";
@@ -27,7 +28,7 @@ import { sendWhatsAppDigest, textTime, whatsappDigest } from "@/lib/reminders";
 import { sendPhone, type PhoneChannel } from "@/lib/phone";
 import { telegramFor } from "@/lib/telegram";
 import { alertText, newlyDue } from "@/lib/followUpAlerts";
-import { syncServer } from "@/lib/serverSync";
+import { asksFrom, syncServer } from "@/lib/serverSync";
 import { setSignatureLogoSource } from "@/lib/gmail";
 import { savedSignatureLogo } from "@/lib/signatureLogo";
 import { Logo } from "./Logo";
@@ -158,7 +159,7 @@ function useDailyWhatsApp(ready: boolean) {
         timer = setTimeout(run, Math.min(at.getTime() - now.getTime() + 1000, 2 ** 31 - 1));
         return;
       }
-      const digest = whatsappDigest(s.contacts, s.banks, s.settings.followUp, { layout: s.settings.textLayout });
+      const digest = whatsappDigest(s.contacts, s.banks, s.settings.followUp, { layout: s.settings.textLayout, asksAt: asksFrom(s) });
       const key = `whatsapp:${digest?.day ?? now.toLocaleDateString("en-CA")}`;
       if (!digest || s.scheduled[key]) return;
       // Other open tabs: only one sends.
@@ -308,15 +309,16 @@ function useServerSync(ready: boolean) {
     const t = setTimeout(run, wait);
     // Before the 9 PM text: a tab open between 7 and 9 PM sends a fresh plan (at most hourly), so tonight's list
     // reflects today even with a 6-hour (or manual) background schedule.
+    const nightEnds = Math.max(21, settings.digestEmail?.on ? Number(settings.digestEmail.at.slice(0, 2)) + 1 : 0);
     const evening = setInterval(() => {
       const h = new Date().getHours();
-      if (h >= 19 && h < 21 && Date.now() - lastServerSync.at > 3600_000) void run();
+      if (h >= 19 && h < nightEnds && Date.now() - lastServerSync.at > 3600_000) void run();
     }, 10 * 60_000);
     return () => {
       clearTimeout(t);
       clearInterval(evening);
     };
-  }, [ready, syncing, sends, settings.followUp, settings.keys.whatsappPhone, settings.keys.whatsappApiKey, settings.keys.ntfyTopic, settings.keys.ntfyServer, settings.alerts]);
+  }, [ready, syncing, sends, settings.followUp, settings.keys.whatsappPhone, settings.keys.whatsappApiKey, settings.keys.ntfyTopic, settings.keys.ntfyServer, settings.alerts, settings.digestEmail]);
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -413,9 +415,10 @@ export function Shell({ children }: { children: ReactNode }) {
     const i = setInterval(() => setClock(Date.now()), 10 * 60_000);
     return () => clearInterval(i);
   }, []);
+  const asks = useApplyAsks(clock);
   // One job per page (spec 2026-12-18): Today counts only its own queue (what you owe people talking to you), Send
   // emails the follow-ups due, Scheduled what's on its way: every to-do in exactly one queue (lib/queues.ts).
-  const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock, undefined, meetings), contacts, clock, settings), [contacts, banks, fu, reminders, meetings, clock, settings]);
+  const counts = useMemo(() => queueCounts(todoItems(contacts, banks, fu, reminders, clock, undefined, meetings, asks), contacts, clock, settings), [contacts, banks, fu, reminders, meetings, asks, clock, settings]);
   // Counts sit on the tool that clears them (owner, 2026-12-19: the 7 stages): Inbox → What you owe, Follow-ups →
   // Follow-ups due. Today is a dashboard and has no count of its own.
   const badge = (href: string) => (href === "/owed" ? counts.today : href === "/followups" ? counts.followUpsDue : href === "/info-sessions" ? toReview : 0);

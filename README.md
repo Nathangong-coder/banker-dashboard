@@ -42,6 +42,7 @@ Follow-ups are due 7 days after your last email (Follow-up #1, then #2). After 2
 | ntfy push | ✅ | ✅ up to 3 days | Install the app and subscribe to a topic |
 | WhatsApp via CallMeBot | ✅ (personal use) | ❌ send-now only | Message the bot once to get a key |
 | Browser notification | ✅ | ❌ only while the dashboard is open | Click Enable |
+| Daily digest email | ✅ | ✅ every day at the time you pick | Connect Google, then Reminders → Daily digest email |
 | Twilio SMS | ❌ ~$1/mo number + ~1¢/text | ✅ 15 min – 35 days | See below |
 
 **Free and zero-effort:** download the .ics now and then, and your phone calendar handles the alerts. Add ntfy if you want real push notifications.

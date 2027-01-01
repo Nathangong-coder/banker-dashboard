@@ -43,6 +43,8 @@ export interface Account {
   ntfy?: { server: string; topic: string };
   /** Your own Telegram bot for the same texts (owner, 2026-12-22): token + your chat id, both sealed. */
   telegram?: { token: string; chat: string };
+  /** The daily digest email (lib/server/digestMail.ts): minutes after midnight, your time. Absent = off. */
+  digestEmail?: { at: number };
   /** Local day (YYYY-MM-DD in `tz`) → what the 9 PM text says. */
   digests: Record<string, { items: DigestItem[]; queued: number }>;
   /** When the dashboard last pushed `digests` (the text says "as of …" when it's old). */
@@ -166,7 +168,7 @@ export async function deleteAccount(id: string) {
     const index = phoneIndex(unseal(a.phone.sealed));
     if ((await db().get<string>(index)) === id) await db().del(index);
   }
-  await db().del(KEY(id), `phv:${id}`, `phv:${id}:n`, SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id), APPLIED(id), ...REPLY_KEYS(id));
+  await db().del(KEY(id), `phv:${id}`, `phv:${id}:n`, SENDS(id), DIGEST_DAY(id), DIGEST_ERR(id), DIGEST_NOTE(id), DIGEST_PART(id), DIGEST_MAIL(id), DIGEST_MAIL_NOTE(id), INBOX(id), TRACK(id), `opens:${id}`, `gtok:${id}`, `ghist:${id}`, `gwatch:${id}`, OPENINGS(id), APPLIED(id), ...REPLY_KEYS(id));
   if (a?.applied?.banks.length) await db().del(...a.applied.banks.map((b) => appliedClaim(id, bookKey(b.key))));
   // Claude connector tokens (lib/server/oauth.ts keeps their keys in this set).
   const tokens = ((await db().smembers(`oauthtok:${id}`)) ?? []) as string[];
@@ -247,6 +249,9 @@ export const DIGEST_ERR = (id: string) => `digesterr:${id}`;
 export const DIGEST_NOTE = (id: string) => `digestnote:${id}`;
 /** "<day>|<n>": how many of tonight's messages already went out (a retry sends only the rest). */
 export const DIGEST_PART = (id: string) => `digestpart:${id}`;
+/** The day whose digest email was sent (or had nothing to say), and what happened, shown on Reminders. */
+export const DIGEST_MAIL = (id: string) => `digestmail:${id}`;
+export const DIGEST_MAIL_NOTE = (id: string) => `digestmailnote:${id}`;
 
 export async function getSends(id: string) {
   return ((await db().hgetall<Record<string, QueuedSend>>(SENDS(id))) ?? {}) as Record<string, QueuedSend>;
@@ -292,6 +297,12 @@ export function localNow(tz: string, at = new Date()) {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(at));
   return { day, hour };
+}
+
+/** Minutes after midnight on their clock. */
+export function localMinutes(tz: string, at = new Date()) {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at).split(":").map(Number);
+  return h * 60 + m;
 }
 
 // ---- Phone capture (info sessions): capture token, inbox, Twilio number index ----

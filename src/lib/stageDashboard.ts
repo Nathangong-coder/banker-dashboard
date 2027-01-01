@@ -5,6 +5,7 @@
  * pages use (lib/queues.ts, todoList, the Process board's columns), so the dashboard never disagrees with a page.
  * Pure; `npm run check:queues` covers it.
  */
+import { askHref } from "./applyAsks";
 import type { Contact, InfoSession } from "./types";
 import type { JobApplication } from "./apply";
 import type { TodoItem } from "./todoList";
@@ -137,6 +138,7 @@ export function stageCards(x: DashboardInput): StageCard[] {
   };
 
   // 6. Apply
+  const asks = kind("ask");
   const open = jobs.filter((j) => (j.status === "saved" || j.status === "applying") && !j.addedBy);
   const soon = open.filter((j) => j.deadline && Date.parse(j.deadline) - now < 7 * DAY && Date.parse(j.deadline) >= now - DAY);
   const submitted = jobs.filter((j) => ["submitted", "confirmed", "interview", "offer"].includes(j.status)).length;
@@ -144,11 +146,13 @@ export function stageCards(x: DashboardInput): StageCard[] {
     stage: 5,
     stats: [
       { n: open.length, label: "to apply to", urgent: soon.length > 0 },
-      { n: soon.length, label: "due this week", urgent: soon.length > 0 },
+      asks.length ? { n: asks.length, label: asks.length === 1 ? "application email to send" : "application emails to send", urgent: true } : { n: soon.length, label: "due this week", urgent: soon.length > 0 },
       { n: submitted, label: "submitted" },
     ],
     next: soon[0]
       ? { text: `Apply to ${soon[0].company} by ${new Date(soon[0].deadline!).toLocaleDateString("en-US", { month: "numeric", day: "numeric" })}`, href: "/applications" }
+      : asks[0]?.c
+        ? { text: `${asks[0].title} (${asks[0].c.bank})`, href: askHref(asks[0].askKey!) }
       : x.jobsToReview
         ? { text: `Review ${plural(x.jobsToReview, "new posting")}`, href: "/applications?find=1" }
         : undefined,

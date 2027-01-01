@@ -103,7 +103,7 @@ export function sentMatches(messages: TrackedMessage[], contacts: Contact[]): { 
       return after(c.followUpLog?.find((x) => x.step === n)?.at) ?? (c.followUps === n ? after(c.lastTouchAt) : undefined);
     }
     if (m.kind === "thank-you") return after(c.sentAt) ?? after(c.lastEmailedAt);
-    if (m.kind === "reply" || m.kind === "check-in") return after(c.lastEmailedAt) ?? after(c.lastTouchAt);
+    if (m.kind === "reply" || m.kind === "check-in" || m.kind === "applied") return after(c.lastEmailedAt) ?? after(c.lastTouchAt);
     return undefined;
   };
   // One send = one tracked email. Several unsent entries for the same email (a draft re-made after Gmail dropped it)

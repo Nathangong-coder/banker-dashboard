@@ -473,6 +473,27 @@ Best,
 };
 
 /**
+ * After you apply: the email to someone you already know there (owner, 2027-01-01; the wording is the one they send
+ * themselves). `{{thanks}}`, `{{program}}` and `{{referral_ask}}` are filled by lib/applyEmail.ts.
+ */
+export const APPLIED_TEMPLATE: Template = {
+  id: "tpl_applied",
+  name: "I applied (referral)",
+  whenToUse: "After you apply: tell someone you know at the firm, and ask them to put in a word (Application emails).",
+  kind: "initial",
+  attachResume: false,
+  subject: "My application to {{bank}}",
+  body: `Hi {{first_name}},
+
+{{thanks}}
+
+I am excited about the opportunity to work at {{bank}} and have applied to the {{program}}.{{referral_ask}} I'll keep you posted on my recruitment progress. Thanks again for your support!
+
+Best,
+{{my_first_name}}`,
+};
+
+/**
  * The holiday a check-in is for, from the date. Each value reads right in "enjoying the {{holiday}} break" and "a
  * happy {{holiday}}": Thanksgiving (November), holiday (December), New Year (early January).
  */

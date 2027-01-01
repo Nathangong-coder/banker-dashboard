@@ -7,7 +7,7 @@ import type { JobApplication } from "@/lib/apply";
 import { canonBank } from "@/lib/banks";
 import { portalFor } from "@/lib/portals";
 import { targetSummer } from "@/lib/programs";
-import { STAGES, STAGE_LABEL, STAGE_TO_JOB, SOURCE_LABEL, buildRecords, isEnding, stageCounts, type AppRecord, type AppStage } from "@/lib/appRecords";
+import { STAGES, STAGE_LABEL, STAGE_TO_JOB, SOURCE_LABEL, buildRecords, hasApplied, isEnding, stageCounts, type AppRecord, type AppStage } from "@/lib/appRecords";
 import { Badge, Card, Empty, Input, Select, toast } from "@/components/ui";
 import { cn, uid } from "@/lib/util";
 
@@ -36,7 +36,13 @@ const DOT: Record<AppStage, string> = {
   rejected: "bg-red",
   withdrawn: "bg-line-2",
 };
-type View = "open" | "check" | "all";
+type View = "open" | "applied" | "check" | "all";
+/** "today", "yesterday", "Dec 14" by your own calendar day. */
+const ago = (iso: string) => {
+  const at = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const n = Math.round((at(new Date()) - at(new Date(iso))) / 86_400_000);
+  return n === 0 ? "Today" : n === 1 ? "Yesterday" : day(iso);
+};
 
 export function ApplyStatus() {
   const jobs = useStore((s) => s.apply.jobs);
@@ -46,7 +52,7 @@ export function ApplyStatus() {
   const targets = useStore((s) => s.targets);
   const gradDate = useStore((s) => s.apply.profile.gradDate);
   const classYear = useStore((s) => s.settings.profile.year);
-  const [view, setView] = useState<View>("open");
+  const [view, setView] = useState<View>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "applied" ? "applied" : "open"));
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
 
@@ -61,7 +67,8 @@ export function ApplyStatus() {
     });
   }, [jobs, targets, board, gradDate, classYear]);
   const counts = stageCounts(records);
-  const shown = records.filter((r) => (view === "all" ? true : view === "check" ? !!r.conflict : !isEnding(r.stage) || !!r.conflict) && (!q || `${r.firm} ${r.program}`.toLowerCase().includes(q.toLowerCase())));
+  const list = view === "applied" ? records.filter(hasApplied).sort((a, b) => (b.submittedAt ?? "").localeCompare(a.submittedAt ?? "")) : records;
+  const shown = list.filter((r) => (view === "all" || view === "applied" ? true : view === "check" ? !!r.conflict : !isEnding(r.stage) || !!r.conflict) && (!q || `${r.firm} ${r.program}`.toLowerCase().includes(q.toLowerCase())));
 
   if (!records.length)
     return (
@@ -92,6 +99,7 @@ export function ApplyStatus() {
         </div>
         <Select className="h-8 text-[12.5px]" value={view} onChange={(e) => setView(e.target.value as View)} aria-label="Which applications">
           <option value="open">Open + to check</option>
+          <option value="applied">Applied, newest first</option>
           <option value="check">To check only</option>
           <option value="all">All, incl. closed</option>
         </Select>
@@ -105,6 +113,7 @@ export function ApplyStatus() {
               <tr>
                 <th className="px-4 py-2 font-semibold">Application</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
+                <th className="px-2 py-2 font-semibold">Applied</th>
                 <th className="px-2 py-2 font-semibold">From</th>
                 <th className="hidden px-2 py-2 font-semibold md:table-cell">Next</th>
                 <th className="px-2 py-2 font-semibold">Portal</th>
@@ -126,6 +135,8 @@ export function ApplyStatus() {
                               {r.program}
                               {r.summer ? ` · Summer ${r.summer}` : ""}
                             </span>
+                            {/* The Applied column is off to the side on a phone. */}
+                            {r.submittedAt && <span className="block text-[12px] text-ink-2 md:hidden">Applied: {ago(r.submittedAt)}</span>}
                           </span>
                         </button>
                       </td>
@@ -142,10 +153,10 @@ export function ApplyStatus() {
                           </div>
                         )}
                       </td>
+                      <td className="num px-2 py-2 whitespace-nowrap text-ink-2">{r.submittedAt ? ago(r.submittedAt) : hasApplied(r) ? "No date" : ""}</td>
                       <td className="px-2 py-2 text-[12px] text-muted">
                         {r.from ? SOURCE_LABEL[r.from.source] : "—"}
                         {r.from?.at ? ` · ${day(r.from.at)}` : ""}
-                        {r.submittedAt && r.from?.at !== r.submittedAt && <div>submitted {day(r.submittedAt)}</div>}
                       </td>
                       <td className="hidden px-2 py-2 text-[12px] text-ink-2 md:table-cell">{r.next ?? ""}</td>
                       <td className="px-2 py-2">
@@ -157,7 +168,7 @@ export function ApplyStatus() {
                     </tr>
                     {isOpenRow && (
                       <tr className="bg-subtle">
-                        <td colSpan={5} className="px-4 pt-1 pb-3">
+                        <td colSpan={6} className="px-4 pt-1 pb-3">
                           <RecordDetail r={r} jobs={jobs} />
                         </td>
                       </tr>

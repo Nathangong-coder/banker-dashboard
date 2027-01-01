@@ -177,6 +177,8 @@ export function reminderRows(contacts: Contact[], mine: Record<string, Reminder>
     else seen.add(k);
   }
   for (const [id, r] of Object.entries(mine ?? {})) {
+    // "Tell Joe you applied", one per person: replaced by one application email per firm (lib/applyAsks.ts, 2027-01-01).
+    if (id.startsWith("applied:")) continue;
     const found = rows.get(id);
     const name = r.contactId ? contacts.find((c) => c.id === r.contactId)?.name : undefined;
     if (found) rows.set(id, { ...found, due: r.due || found.due, note: r.note || found.note, done: r.done });

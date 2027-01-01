@@ -100,7 +100,7 @@ eq("not 'not applied' in an opening alert: confirmed lately, this summer or no s
 const people = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s:CITI:${20 + i}`, name: `Person Number ${i}`, why: "you talked" }));
 const block = (firm: string, n: number): AppliedBlock => ({ firm, roles: ["2028 Investment Banking Summer Analyst"], day: "2026-12-21", people: people(n) });
 eq("the text", appliedTexts([{ ...block("Citi", 1), people: [{ id: "s:CITI:20", name: "Maya Lee", why: "referred you" }] }], "https://x.app"), [
-  { title: "Applied: Citi", text: "✅ *Applied: Citi* (2028 Investment Banking Summer Analyst), 12/21\nTell them you applied:\n• Maya Lee (referred you): https://x.app/person?id=s%3ACITI%3A20", blocks: [{ ...block("Citi", 1), people: [{ id: "s:CITI:20", name: "Maya Lee", why: "referred you" }] }] },
+  { title: "Applied: Citi", text: "✅ *Applied: Citi* (2028 Investment Banking Summer Analyst), 12/21\nTell them and ask for a referral:\n• Maya Lee (referred you): https://x.app/application-emails?id=s%3ACITI%3A20", blocks: [{ ...block("Citi", 1), people: [{ id: "s:CITI:20", name: "Maya Lee", why: "referred you" }] }] },
 ]);
 const many = appliedTexts([block("Citi", 8), block("Lazard", 8), block("Evercore", 0), block("Mizuho", 8)], "https://banker-dashboard.example.app");
 eq("several firms: messages under 1,400 characters, every firm in one", [many.every((m) => m.text.length <= 1400), many.length > 1, many.flatMap((m) => m.blocks.map((b) => b.firm))], [true, true, ["Citi", "Lazard", "Evercore", "Mizuho"]]);
