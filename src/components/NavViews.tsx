@@ -172,12 +172,18 @@ export function MainNav({ path, badge }: { path: string; badge: Badge }) {
   );
 }
 
-/** View 2's top of the page: inside a step, the 6 steps as a path; then the section's pages as small tabs. */
+/**
+ * View 2's top of the page: inside a step, the 6 steps as a path; then the section's pages as tabs. One tab is always
+ * marked (owner, 2027-01-01: "really hard for me to know which step i'm on because it isn't underlined in green,
+ * bolded"): a step's own page had no tab here, so nothing was. That's why this strip, unlike the side lists (where the
+ * step's name is marked right above its pages), starts with "Overview".
+ */
 export function SubBar({ path, badge }: { path: string; badge: Badge }) {
   const c = categoryOf(path);
   if (!c) return null;
-  const pages = pagesOf(c);
-  if (!c.stage && pages.length < 2) return null;
+  const overview: NavPage[] = c.stage ? [{ href: stepHref(c), label: "Overview", icon: c.icon, hint: c.job }] : [];
+  const pages = [...overview, ...pagesOf(c)];
+  if (pages.length < 2) return null;
   return (
     <div className="hidden border-b border-line bg-panel px-3 md:block">
       {c.stage ? (
@@ -202,7 +208,7 @@ export function SubBar({ path, badge }: { path: string; badge: Badge }) {
           })}
         </ol>
       ) : null}
-      <nav aria-label={c.label} className="flex gap-4 overflow-x-auto">
+      <nav aria-label={c.label} className={cn("flex flex-wrap gap-x-1", c.stage && "pt-1")}>
         {pages.map((p) => {
           const on = !p.shortcut && isActive(p.href, path);
           const n = badge(p.href);
@@ -212,10 +218,13 @@ export function SubBar({ path, badge }: { path: string; badge: Badge }) {
               href={p.href}
               title={p.hint}
               aria-current={on ? "page" : undefined}
-              className={cn("flex shrink-0 items-center gap-1.5 border-b-[3px] py-2 text-[12.5px]", on ? "border-brass-strong font-semibold text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+              className={cn(
+                "flex h-10 shrink-0 items-center gap-1.5 rounded-t border-b-[3px] px-3 text-[14px]",
+                on ? "border-brass-strong bg-brass-soft font-bold text-brass-ink" : "border-transparent font-medium text-ink-2 hover:border-line-2 hover:bg-hover hover:text-ink",
+              )}
             >
               {p.label}
-              {n > 0 && <span className="num text-[11.5px] font-semibold text-brass-ink">{n}</span>}
+              {n > 0 && <span className="num text-[12px] font-semibold text-brass-ink">{n}</span>}
             </Link>
           );
         })}
