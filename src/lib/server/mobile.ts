@@ -4,6 +4,7 @@ import { gunzipSync } from "node:zlib";
 import { HttpError } from "./http";
 import { db, loadAccount } from "./accounts";
 import { accessToken, gmail } from "./google";
+import { trackRaw } from "./draftSweep";
 import { getPart, pullDocs } from "./userData";
 import type { User } from "./users";
 import { bodyToHtml, bodyToPlain, normalizeSubject } from "../emailFormat";
@@ -147,7 +148,8 @@ export async function rawEmail(uid: string, d: { to: string; bcc?: string; subje
 export async function draftFromPhone(u: User, d: { to: string; bcc?: string; subject: string; body: string; resume: boolean; threadId?: string; inReplyTo?: string; draftId?: string }) {
   const a = u.accountId ? await loadAccount(u.accountId) : null;
   if (!a?.google) throw new HttpError(409, "Connect Google on the Coverage website first (Settings → Account), then try again.");
-  const { raw, attached } = await rawEmail(u.id, d);
+  const { raw: untracked, attached } = await rawEmail(u.id, d);
+  const { raw, made } = await trackRaw(a, untracked, d);
   const access = await accessToken(a);
   type Made = { id: string; message: { id: string; threadId?: string } };
   const body = JSON.stringify({ message: { raw, ...(d.threadId ? { threadId: d.threadId } : {}) } });
@@ -158,5 +160,6 @@ export async function draftFromPhone(u: User, d: { to: string; bcc?: string; sub
       })
     : null;
   const r = over ?? (await gmail<Made>(access, "/drafts", { method: "POST", body }));
+  await made({ draftId: r.id, threadId: r.message.threadId ?? d.threadId });
   return { id: r.id, messageId: r.message.id, threadId: r.message.threadId, resume: attached, url: d.threadId ? `https://mail.google.com/mail/#all/${r.message.threadId ?? d.threadId}` : `https://mail.google.com/mail/#drafts?compose=${r.message.id}` };
 }

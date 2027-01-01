@@ -9,8 +9,8 @@
 //  4. marks tracked rows in Sent / Scheduled: ✓ tracked, ✓✓ opened.
 // Nothing is added to drafts you close without sending: the image goes in only at send time.
 (() => {
-  if (window.__coverageGmail) return;
-  window.__coverageGmail = true;
+  // A copy from before the extension was updated or reloaded can't reach the worker any more: take over from it.
+  if (window.__coverageGmail?.alive?.()) return;
 
   // Every Gmail selector in one place. Written 2026-10-28 from Gmail's known markup; checked on live Gmail: pending
   // (the owner's live check, task 7 step 3). If Gmail changes, fix them here.
@@ -42,6 +42,7 @@
       return false;
     }
   };
+  window.__coverageGmail = { alive };
   const ask = (type, extra = {}) => {
     if (!alive()) return Promise.reject(new Error("The Coverage extension was reloaded: reload Gmail."));
     return chrome.runtime.sendMessage({ type, ...extra }).then((r) => {
@@ -78,14 +79,16 @@
   }
 
   function mintFor(body) {
-    if (composes.has(body)) return;
+    const had = composes.get(body);
+    // "Off" can change while an email is open (the key arrived, the switch was turned on): ask again, at most once a minute.
+    if (had && !(had.off && Date.now() - had.askedAt > 60_000)) return;
     const again = ownPixelIn(body);
     if (again) {
       // Undo send: the same email is back. Keep its id; nothing is reported until it really goes out again.
       composes.set(body, { id: again[0], url: again[1] });
       return;
     }
-    const st = { pending: true };
+    const st = { pending: true, askedAt: Date.now() };
     composes.set(body, st);
     ask("pixelMint").then(
       (r) => {
@@ -274,6 +277,16 @@
         return;
       }
       if ((e.key === "Enter" || e.key === " ") && t.closest(`${SEL.send}, ${SEL.choice}`)) onPress(e);
+    },
+    true,
+  );
+
+  // Coming back to an open email whose id never arrived.
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      const body = e.target instanceof Element ? e.target.closest(SEL.body) : null;
+      if (body && alive()) mintFor(body);
     },
     true,
   );

@@ -12,6 +12,7 @@ import { properBankName } from "@/lib/banks";
 import { normalizeBody, withSignature } from "@/lib/emailFormat";
 import { EMAIL_FONTS, type Contact, type InfoSession } from "@/lib/types";
 import { composeThankYou, recentSessions, metAt } from "@/lib/thankYou";
+import { notePixelDraft, pixelFor } from "@/lib/trackingActions";
 import { noteFor, sessionName } from "./InfoSessionActions";
 import { useOwedThanks, useSessionFollowUps } from "./PhoneHome";
 import { Input, toast } from "./ui";
@@ -115,13 +116,16 @@ function QuickEmailFlow({ mode }: { mode: QuickMode }) {
       const client = googleClientId(st.settings);
       await connectGmail(client);
       const resume = draft.resume ? await blobs.resume() : null;
-      await upsertDraft(client, undefined, {
+      const pixel = await pixelFor({ to: draft.to, subject: draft.subject, kind: "thank-you", contactId: c.id });
+      const made = await upsertDraft(client, undefined, {
         to: draft.to.trim(),
         subject: draft.subject,
         body: normalizeBody(draft.body),
         attachment: resume ?? undefined,
         font: EMAIL_FONTS[st.settings.emailStyle.font]?.css,
+        pixel,
       });
+      notePixelDraft(pixel, made);
       st.updateContact(c.id, {}, { at: new Date().toISOString(), type: "note", note: kind === "chat" ? "Thank-you put in Gmail drafts" : `Info session email put in Gmail drafts (${session?.title ?? ""})` });
       setStep("done");
     } catch (e) {

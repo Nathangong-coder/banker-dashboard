@@ -195,4 +195,5 @@ export async function makeTrackingTest(): Promise<string> {
 export async function checkOpensNow(): Promise<void> {
   const { syncServer } = await import("./serverSync");
   await syncServer();
+  await (await import("./sentPixelsRun")).syncSentPixels();
 }

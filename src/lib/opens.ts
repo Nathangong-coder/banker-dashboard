@@ -27,6 +27,8 @@ export interface TrackedMessage {
   sentAt?: string;
   gmailDraftId?: string;
   threadId?: string;
+  /** The sent email's Gmail id, once it was found in your Sent folder (lib/sentPixels.ts). */
+  messageId?: string;
   /** sweep = the server added the image to a draft you wrote in Gmail (lib/server/draftSweep.ts). */
   source: "coverage" | "gmail" | "claude" | "sweep";
   hits: RawHit[];
