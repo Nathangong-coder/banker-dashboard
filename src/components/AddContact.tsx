@@ -7,7 +7,7 @@ import Link from "@/components/Link";
 import { canonBank } from "@/lib/banks";
 import { addManualContact, type NewContact } from "@/lib/actions";
 import { allocateRow, detectRegion } from "@/lib/workbook";
-import { REGIONS, type CellRef, type Region } from "@/lib/types";
+import { REGIONS, type CellRef, type Contact, type Region } from "@/lib/types";
 import { Button, Field, Input, Modal, Select, Textarea, toast } from "./ui";
 import { LocationTeamFields } from "./LocationTeam";
 
@@ -19,6 +19,7 @@ export function AddContactModal({
   defaultBank,
   initial,
   row,
+  onAdded,
 }: {
   open: boolean;
   onClose: () => void;
@@ -27,15 +28,16 @@ export function AddContactModal({
   initial?: Partial<NewContact>;
   /** The spreadsheet row this person lives in, when turning a grid row into a contact. */
   row?: CellRef;
+  onAdded?: (c: Contact) => void;
 }) {
   return (
     <Modal open={open} onClose={onClose} title={row ? `Make row ${row.row} a contact` : "Add a contact"}>
-      {open && <Form onClose={onClose} defaultBank={defaultBank} initial={initial} row={row} />}
+      {open && <Form onClose={onClose} defaultBank={defaultBank} initial={initial} row={row} onAdded={onAdded} />}
     </Modal>
   );
 }
 
-function Form({ onClose, defaultBank, initial, row }: { onClose: () => void; defaultBank?: string; initial?: Partial<NewContact>; row?: CellRef }) {
+function Form({ onClose, defaultBank, initial, row, onAdded }: { onClose: () => void; defaultBank?: string; initial?: Partial<NewContact>; row?: CellRef; onAdded?: (c: Contact) => void }) {
   const contacts = useStore((s) => s.contacts);
   const tables = useStore((s) => s.tables);
   const hasWorkbook = useStore((s) => !!s.workbook);
@@ -72,6 +74,7 @@ function Form({ onClose, defaultBank, initial, row }: { onClose: () => void; def
     if (Object.values(errors).some(Boolean)) return;
     try {
       const c = addManualContact(d, toSheet, row);
+      onAdded?.(c);
       toast.ok(
         row
           ? `${c.name} is now a contact (row ${row.row} of "${row.sheet}"). Enrich can look up their email.`

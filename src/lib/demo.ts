@@ -141,6 +141,9 @@ const PEOPLE: P[] = [
   ["Rosa Delgado", "PJT Partners", "NY", "Generalist", "Associate", "replied", 9, wroteBack("sr1", 9, [0, 7], `Hi Alex,\n\nHappy to chat. Does ${soonDay()} at 2pm ET work for a quick call? My cell is 212-555-0148.\n\nBest,\nRosa`)],
   ["Julian Hart", "Rothschild & Co", "NY", "Generalist", "Analyst", "replied", 10, wroteBack("sr2", 10, [0, 8], "Hi Alex,\n\nThanks for the note. I'd be glad to talk, can you send over a few times that work for you in the afternoon?\n\nJulian")],
   ["Theo Lindgren", "Perella Weinberg Partners", "SF", "Tech", "Associate", "replied", 11, wroteBack("sr3", 11, [0, 6], "Hi Alex,\n\nGood to hear from a Bruin. Could you send me your resume? I'll pass it along to our recruiting team.\n\nWhat got you interested in banking?\n\nTheo")],
+  // Met through an application (Rolodex): a campus recruiter, and a banker who interviewed you.
+  ["Hannah Voss", "Wells Fargo", "SF", "Tech", "Campus Recruiter", "replied", undefined, { repliedAt: ago(12), lastHeardAt: ago(12), lastEmailedAt: ago(11) }],
+  ["Victor Amari", "Wells Fargo", "SF", "Tech", "Vice President", "replied", undefined, { repliedAt: ago(5), lastHeardAt: ago(5), lastEmailedAt: ago(4) }],
 ];
 
 function contact([name, bank, region, team, position, status, sent, extra]: P, i: number): Contact {
@@ -256,6 +259,8 @@ export function demoState() {
     meet("demo-mt-1", "Sam Whitaker", 2, { kind: "interview", sure: false, why: "They wrote to you first about the Summer Analyst program, but the title reads like a chat" }),
     meet("demo-mt-2", "Ella Fischer", 5, { kind: "screen", sure: false, title: "Interview with Mizuho: Students & Graduates", why: "It's with recruiting / HR, but no round is named" }),
     meet("demo-mt-3", "Nina Kowalski", 6, { kind: "interview", round: "First round", title: "First Round Interview (Wells Fargo)", why: "The title says “first round”" }),
+    meet("demo-mt-5", "Victor Amari", 6, { kind: "interview", round: "First round", title: "First Round Interview (Wells Fargo)", why: "The title says “first round”" }),
+    ["demo-mt-6", { id: "demo-mt-6", at: ago(10, 14), end: ago(10, 14.5), title: "First Round Interview (J.P. Morgan)", kind: "interview", round: "First round", sure: true, why: "The title says “first round”", people: [], firm: "J.P. Morgan" }] as [string, MeetingRec],
     meet("demo-mt-4", "Marcus Chen", 9, { why: "You sent the invite" }),
   ]);
   for (const p of meetingPatches(meetings, contacts, { now: Date.now() })) Object.assign(contacts.find((c) => c.id === p.id)!, p.patch);

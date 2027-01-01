@@ -52,6 +52,7 @@ eq("one row per firm; someone you only cold emailed isn't asked", two.map((r) =>
 eq("one of the five: the others are mentioned", [othersNote(two[0]), othersNote(two[1])], [", or one of 4 others", ""]);
 eq("someone who introduced you comes before someone you only talked to", rows([...bofa, person("ref", "Gus Hale", "Bank of America", { referral: { at: ago(12), source: "manual" } as never })], [job("Bank of America")])[0].pick?.c.id, "ref");
 eq("left / declined / recruiter / shared inbox aren't asked", rows([person("l", "Hal Ito", "UBS", { outcome: { kind: "left", at: ago(1), confirmed: true } as never }), person("r", "Ida Jones", "UBS", { position: "Campus Recruiter" })], [job("UBS")])[0].state, "nobody");
+eq("your own filing on the Rolodex beats the title: HR isn't asked, a banker with an HR-sounding title is", [rows([person("joe", "Joe Made", "UBS", { chats: chat(10), rolodexAs: "hr" })], [job("UBS")])[0].state, rows([person("r", "Ida Jones", "UBS", { position: "Campus Recruiter", chats: chat(10), rolodexAs: "network" })], [job("UBS")])[0].pick?.c.id], ["nobody", "r"]);
 
 // It goes quiet by itself.
 const told = (d: number, text: string, heard?: number) => rows([person("joe", "Joe Made", "UBS", wrote(ago(d), text, heard === undefined ? undefined : ago(heard))), person("kim", "Kim Lowe", "UBS")], [job("UBS", { submittedAt: ago(12) })])[0];

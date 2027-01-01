@@ -36,6 +36,8 @@ export interface MeetingRec {
   summer?: number;
   /** Your contacts in it. */
   people: string[];
+  /** Interviewers you named yourself (they weren't on the invite): kept when the calendar is read again. */
+  added?: string[];
   firm?: string;
   /** What the emails that set it up say (never the emails themselves), and when they were read. */
   mail?: MeetingMail;
@@ -142,7 +144,8 @@ export function recordMeetings(args: { events: CalendarEvent[]; contacts: Contac
       signs: m.signs?.length ? m.signs.slice(0, 6) : undefined,
       round: m.round,
       summer: m.summer,
-      people: ids.length ? ids : (old?.people ?? []),
+      added: old?.added,
+      people: [...new Set([...(ids.length ? ids : (old?.people ?? [])), ...(old?.added ?? [])])],
       firm: m.firm ?? byId.get(ids[0])?.bank ?? old?.firm,
     });
   };
@@ -216,6 +219,14 @@ export function interviewLinks(recs: Meetings, contacts: Contact[]): Map<string,
     }
   for (const l of out.values()) l.sort((a, b) => a.at.localeCompare(b.at));
   return out;
+}
+
+/** Interviews you've had where nobody who interviewed you is saved: HR sent the invite, or the interviewer isn't in the tracker. */
+export function withoutInterviewer(recs: Meetings | undefined, contacts: Contact[], now = Date.now()): MeetingRec[] {
+  const known = new Set(contacts.flatMap((c) => (c.interviews ?? []).filter((x) => !x.scheduler).map((x) => x.ref)));
+  return Object.values(recs ?? {})
+    .filter((r) => r.kind === "interview" && settled(r) && !!r.firm && Date.parse(r.at) <= now && !known.has(r.id))
+    .sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /** The status someone goes back to when a call turns out not to be one. */

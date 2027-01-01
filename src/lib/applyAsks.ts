@@ -92,11 +92,11 @@ export function toldAt(c: Contact, from: number, asked?: string): Pick<AskPerson
   return last ? { emailedSince: last } : {};
 }
 
-/** Someone it makes sense to ask: you've talked or they wrote back, a real person, still there, who hasn't said no. */
+/** Someone it makes sense to ask: you've talked or they wrote back, a real person, still there, who hasn't said no. Your own filing on the Rolodex decides who is HR. */
 function canAsk(c: Contact) {
   if (!talkedTo(c) && !c.referral) return false;
   if (c.outcome && ["left", "declined", "bounced"].includes(c.outcome.kind)) return false;
-  return !c.mail?.otherPerson && !isRoleMailbox(c) && !isRecruiter(c);
+  return !c.mail?.otherPerson && !isRoleMailbox(c) && (c.rolodexAs ? c.rolodexAs !== "hr" : !isRecruiter(c));
 }
 
 /** A chat or call that counts, not just emails. */
