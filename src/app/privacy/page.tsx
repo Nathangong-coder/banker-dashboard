@@ -152,7 +152,7 @@ export default function PrivacyPage() {
         thanked them, whether they replied, and whether they introduced you to someone. To count your coffee chats it also searches your sent
         mail for chat thank-you wording and reads the text of those emails you wrote (not the quoted history) to check it really is a
         thank-you; that text isn&apos;t stored, only the date and which person it went to. It also reads the outreach emails you sent to the people in your tracker and sends their text to your browser, which works out what kind of email each one was (for example
-        &ldquo;tailored&rdquo; or &ldquo;same university&rdquo;) for your Analytics page; only those tags and the email&apos;s id and date are kept, and nothing is labelled or changed in Gmail. With opening alerts on, it also reads the recruiting updates Adventis
+        &ldquo;tailored&rdquo; or &ldquo;same university&rdquo;) for your Analytics page, along with the dates those people wrote back; only those tags, the email&apos;s id, thread, length and date, and the dates of their replies are kept, and nothing is labelled or changed in Gmail. With opening alerts on, it also reads the recruiting updates Adventis
         (adventiscg.com) emails you, to see which banks opened applications; it keeps the bank, posting title, office and date, and the ids of the
         emails it has read, not their text. With applied texts, application news or opening alerts on, it also searches the last few days for emails from application systems and
         recruiting teams and reads them, to see which firms confirmed your application, invited you to interview, sent a test, made an offer or said no; it keeps the firm, role, date, interview time or deadline, and the ids of the emails it

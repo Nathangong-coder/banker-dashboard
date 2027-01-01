@@ -1,3 +1,4 @@
+import { timelineOf } from "./emailTimeline";
 import type { BankType } from "./bankTypes";
 import { openSummary, type TrackedMessage } from "./opens";
 import { recipientTz, zonedDate } from "./sendWindow";
@@ -81,9 +82,17 @@ export function touchesOf(c: Contact, o: { bankKey: string; type: BankType; now?
     const t = iso ? Date.parse(iso) : NaN;
     if (!Number.isNaN(t) && !near(t, dateOnly(new Date(t)) ? 36 * HOUR_MS : 12 * HOUR_MS)) outs.push(t);
   }
-  const sent = outs.filter((t) => t <= now).sort((a, b) => a - b);
+  // Read from Gmail: only what really was cold, without holiday notes, thank-yous and people who wrote first (lib/emailTimeline.ts).
+  const items = c.emailTags?.replies ? timelineOf(c, now) : undefined;
+  const coldOnes = items?.filter((x) => x.kind === "first" || x.kind === "followup");
+  if (items && !coldOnes!.length) return [];
+  const warmAt = items?.filter((x) => x.kind !== "first" && x.kind !== "followup").map((x) => Date.parse(x.m.at));
+  const ends = Math.min(...(warmAt?.length ? warmAt : [Infinity]));
+  const sent = outs.filter((t) => t <= now && t < ends - 60_000).sort((a, b) => a - b);
   if (!sent.length) return [];
   const heard = [...(c.mail?.messages ?? []).filter((m) => m.dir === "in").map((m) => Date.parse(m.at)), c.repliedAt ? Date.parse(c.repliedAt) : NaN].filter((t) => t >= sent[0]).sort((a, b) => a - b)[0];
+  // An answer to something else you sent later isn't an answer to a cold email.
+  const won = !coldOnes || coldOnes.some((x) => x.answeredAt);
   const cold = heard === undefined ? sent : sent.filter((t) => t <= heard);
   const tz = recipientTz(c);
   return cold.map((t, i) => {
@@ -102,10 +111,10 @@ export function touchesOf(c: Contact, o: { bankKey: string; type: BankType; now?
       at: new Date(t).toISOString(),
       wd: s.wd,
       hour: dateOnly(new Date(t)) ? undefined : s.hour,
-      replied: heard !== undefined && i === cold.length - 1,
+      replied: won && heard !== undefined && i === cold.length - 1,
       opened: m && (opens > 0 || settled) ? opens > 0 : undefined,
       opens,
-      settled: settled || (heard !== undefined && i === cold.length - 1),
+      settled: settled || (won && heard !== undefined && i === cold.length - 1),
     };
   });
 }

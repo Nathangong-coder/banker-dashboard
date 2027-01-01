@@ -4,14 +4,15 @@
  * are recognized, your own tags win, follow-ups and answers are counted on the right email, and the numbers add up.
  */
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, FOLLOW_UP_NEW, ORIGINAL_BASE, OUTREACH_TEMPLATE, THREE_PARAGRAPH_BASE } from "../src/lib/defaults";
-import { TAILORED, emailRows, readInTurns, tagDue, tagFirst, tagFollowUp, tagList, tagHelp, tagSent, taggerKey, validRule, withTag, type SentEmail } from "../src/lib/emailTags";
+import { TAILORED, everyEmail, emailRows, readInTurns, tagDue, tagFirst, tagFollowUp, tagList, tagHelp, tagSent, taggerKey, validRule, withTag, type SentEmail } from "../src/lib/emailTags";
 import { OUTREACH_EXPERIMENT_IDS as X, composeOutreach, tailorCandidates } from "../src/lib/outreach";
 import { putQuestion } from "../src/lib/draftSlots";
 import { plainQuestion } from "../src/lib/tailorFacts";
 import { withSignature } from "../src/lib/emailFormat";
 import { fillPlaceholders } from "../src/lib/template";
-import { HELP, MIN_EMAILS, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeklyGroups, weeksOf } from "../src/lib/emailInsights";
+import { HELP, MIN_EMAILS, answerTime, coldPath, howLong, inScope, starts, emailOpens, groupsOf, numbersOf, outcomes, sections, takeaway, weeklyGroups, weeksOf } from "../src/lib/emailInsights";
 import { learnPlain, tieNote, waitingByTie, withExpected } from "../src/lib/tieCompare";
+import { realReplies, type MailMsg } from "../src/lib/replyTracking";
 import type { TrackedMessage } from "../src/lib/opens";
 import type { Contact, Settings } from "../src/lib/types";
 
@@ -113,7 +114,7 @@ const rows = (c: Contact) => emailRows([c], S, NOW);
 const silent = rows(read([sent(20, first.body), sent(13, fu(1)), sent(5, fu(2))], {}));
 ok(silent.map((r) => `${r.kind}${r.step}:${r.outcome}`).join() === "first0:none,followup1:none,followup2:none" && silent[1].tags.join() === "followup-usual" && silent[2].tags.join() === "followup-usual", "no answer: a first email and two usual follow-ups", silent.map((r) => [r.step, r.outcome, r.tags]));
 const answered = rows(read([sent(20, first.body), sent(13, fu(1)), sent(9, "Hi Jordan, Thursday at 3 works for me!"), sent(4, "Thank you for taking the time to speak with me today!")], { status: "replied", repliedAt: day(11), lastHeardAt: day(1) }));
-ok(answered.map((r) => `${r.kind}${r.step}:${r.outcome}`).join() === "first0:engaged,followup1:engaged", "an answer counts for the person and the email they answered; later emails aren't cold ones", answered.map((r) => [r.step, r.outcome]));
+ok(answered.map((r) => `${r.kind}${r.step}:${r.outcome}`).join() === "first0:none,followup1:engaged" && answered[0].later, "an answer after a follow-up is the follow-up's; the first email knows one came later; later emails aren't cold ones", answered.map((r) => [r.step, r.outcome]));
 ok(FOLLOW_UP_NEW.every((t) => tagFollowUp("Re: x", fillPlaceholders(t.body, person(), S), S).join() === "followup-new"), "the new follow-up wording is told apart from the usual one");
 ok(!rows(read([sent(9, "It was great meeting you at the Northgate Info Session yesterday.")], {})).length, "someone met at an info session first isn't a cold email");
 ok(rows(read([sent(1, first.body)], {}))[0].outcome === "waiting", "sent yesterday: not counted yet");
@@ -121,6 +122,48 @@ const draft = rows(person({ status: "drafted", draft: { subject: first.subject, 
 ok(draft.outcome === "upcoming" && draft.tags.includes("tailored-v1") && draft.tags.includes("tie-school"), "an email about to be sent is tagged from its draft");
 ok(rows(person({ status: "sent", sentAt: day(9), draft: { subject: first.subject, body: first.body, createdAt: "" } }))[0].tags.includes("tailored-v1"), "sent but not read from Gmail yet: the draft's tags");
 ok(!rows(read([sent(20, first.body)], { outcome: { kind: "bounced" } as never })).length, "a bounced email isn't counted");
+
+console.log("\n— Only cold emails count, and a reply counts once (owner, 2027-01-01)");
+{
+  // Made-up people with the same shape as real threads. `re` = replies to a thread, on that day.
+  type M = [day: number, subject: string, text: string, thread?: string];
+  const talk = (mine: M[], theirs: [day: number, thread?: string][], over: Partial<Contact> = {}) =>
+    person({ status: "replied", sentAt: day(mine[0][0]), ...over, emailTags: { key: taggerKey(S), at: day(0), emails: mine.map(([d, subject, text, thread]) => tagSent({ id: `m${d}`, at: day(d), subject, text, thread: thread ?? "a" }, S)), replies: theirs.map(([d, thread]) => ({ at: day(d), thread: thread ?? "a" })) } });
+  const see = (c: Contact) => everyEmail([c], S, NOW).map((r) => `${r.kind}${r.outcome === "engaged" || r.outcome === "quiet" ? "+" : ""}`).join();
+  const cold: M = [40, first.subject, first.body];
+  const is = (c: Contact, want: string, msg: string) => ok(see(c) === want, msg, see(c));
+  const HOL: M = [6, "Happy Thanksgiving!", "Hi Jordan,\n\nWith Thanksgiving being today, I just wanted to let you know that I am really grateful for your support. Just from speaking to you, I got to learn so much.\n\nBest,\nAlex", "h"];
+  is(talk([cold, HOL], [[5, "h"]]), "first,holiday+", "only answered the Thanksgiving note: the cold email got nothing");
+  is(talk([HOL], [[5, "h"]]), "holiday+", "met in person, first email is a holiday note: not a cold email");
+  is(talk([cold, [30, "Re: x", "Hi Jordan, Thursday at 3 works!"], [10, "Re: x", fu(1)]], [[35], [8]]), "first+,answer,checkin+", "they answered, then you followed up: the cold email counts once, the rest isn't cold");
+  is(talk([cold], [[35], [34], [20]]), "first+", "three replies to one email are one answer");
+  is(talk([cold, [33, "Re: x", fu(1)], [26, "Re: x", fu(2)]], [[24]]), "first,followup,followup+", "the second follow-up got the answer, and only that one");
+  const INT: M = [3, "Thanks for the Interview + a list for your trip", "Hi Jordan,\n\nThanks again for speaking with me today! It was great to hear about your time at Northgate.\n\nBest,\nAlex", "t"];
+  is(talk([[12, "Re: First Round Interview with Northgate", "Hi Jordan, It's nice to meet you, thanks for reaching out! Here is my availability for the week.", "i"], INT], [[13, "i"], [2.8, "t"]]), "answer,interview+", "they wrote first to set up an interview, then answered your thank-you: nothing cold");
+  is(talk([cold, INT], [[2.8, "t"]], { interviews: [{ at: day(3.2), ref: "e", kind: "interview" }] }), "first,interview+", "a cold email they ignored, an interview, a thank-you they answered: the cold email still got nothing");
+  is(talk([cold, [5, "Thank you!", "Hi Jordan, Thank you for taking the time to speak with me today!", "t"]], [[30], [4, "t"]], { interviews: [{ at: day(5.1), ref: "e", kind: "interview" }] }), "first+,interview+", "“thank you for your time” on the day of an interview is an interview thank-you");
+  is(talk([cold, [33, "Re: x", "Hi Jordan, I hope you had a great Thanksgiving weekend! I just wanted to follow up on my last email. Wishing you a happy holiday season!"]], []), "first,followup", "a cold follow-up that mentions the holidays is still a cold follow-up");
+  is(talk([[20, "Referred by Maya Lin - Fellow Washingtonian", "Hi Jordan, My name is Alex. I was chatting with Maya."]], []), "intro", "“Referred by” isn't cold");
+  is(talk([cold], [], { metAt: [{ sessionId: "s", at: day(41) }] as never }), "session", "met at an info session: never cold");
+  is(talk([cold, [30, "Happy New Year", "Hi Jordan, Happy New Year!", "h"]], [[20, "a"]]), "first+,holiday", "a reply in the cold thread goes to the cold email, whatever you sent elsewhere since");
+  is({ ...talk([cold], []), status: "call_scheduled", call: { at: day(30), eventId: "x", link: "", invited: true }, chats: [{ id: "c", at: day(30), kind: "call" }] as never }, "first+", "no email back, but you had the call: that's an answer to the email before it");
+  const old = person({ status: "replied", sentAt: day(40), followUps: 1, lastTouchAt: day(33), repliedAt: day(30) });
+  ok(rows(old)[0].outcome === "none" && rows(old)[0].later && rows({ ...old, repliedAt: day(36) })[0].outcome === "quiet" && !rows({ ...old, repliedAt: day(36) })[0].later, "not read from Gmail yet: the tracker's dates give the answer to the right email");
+  const mail = (from: string, subject: string, to = "me@x.edu", threadId = "t"): MailMsg => ({ id: subject, threadId, at: NOW, labels: [], from: { name: "", email: from }, to: [{ name: "", email: to }], cc: [], bcc: [], subject, snippet: "" });
+  ok(realReplies([mail("j@b.com", "Re: hi"), mail("j@b.com", "Automatic reply: hi"), mail("j@b.com", "Accepted: Coffee"), mail("j@b.com", "News", "list@b.com", "n"), mail("z@b.com", "Re: hi")], ["J@b.com"], ["Me@x.edu"], new Set(["t"])).length === 1, "an out-of-office, a calendar answer, a list email and someone else's email aren't replies");
+
+  const everyone = [talk([cold, HOL], [[5, "h"]]), talk([cold], [[35]]), talk([cold, [33, "Re: x", fu(1)]], [[31]]), talk([INT], [[2.8, "t"]]), talk([cold], [])];
+  const e = everyEmail(everyone, S, NOW);
+  const p = coldPath(e, NOW);
+  ok(p.emailed === 4 && p.atOnce === 1 && p.later === 1 && p.replied === 2, "4 cold: one answered the first email, one a follow-up, the holiday reply doesn't count", p);
+  const ty = e.filter((r) => inScope(r, "thanks"));
+  ok(ty.length === 1 && numbersOf(ty, new Map()).replied.n === 1 && howLong(answerTime(ty)!) === "5 h", "thank-yous have their own numbers and how long the answer took", [ty.length, answerTime(ty)]);
+  ok(starts(e, NOW).map((x) => `${x.id}:${x.people}:${x.replied}`).join() === "cold:4:3,known:1:1" && e.filter((r) => inScope(r, "all")).length === e.length, "each person once by how you got in touch", starts(e, NOW));
+  ok(new Set(e.map((r) => r.key)).size === e.length, "every email has its own key");
+  const op = emailOpens([{ id: "t", to: [], subject: "", kind: "thank-you", contactId: ty[0].contact.id, createdAt: day(3), sentAt: day(3.01), source: "coverage", seen: [], hits: [] }], { "example.com": "google" }, e);
+  ok(op.size === 1 && op.has(ty[0].key), "a tracked thank-you is found by who and when", [...op]);
+  ok(ty[0].gap === 0 && ty[0].sent!.words! > 10 && ty[0].sent!.words! < 30 && !ty[0].sent!.asks, "how soon it went out, its length without the sign-off, and whether it asks anything", ty[0].sent);
+}
 
 console.log("\n— Which sent mail to read");
 const key = taggerKey(S);
@@ -147,10 +190,10 @@ ok(v1.sent === 3 && v1.replied.of === 2 && v1.replied.rate === 0.5 && v1.replied
 const g = groupsOf(lens("connection"), all, opens).groups;
 ok(g.map((x) => `${x.label}:${x.sent}`).join() === "Same uni:4,Other uni:1", "what you share: each email once, same uni before background", g.map((x) => [x.label, x.sent]));
 let odd = 0;
-for (const kind of ["first", "followup"] as const)
+for (const kind of ["first", "followup", "thanks", "all"] as const)
   for (const s of sections(kind, ctx))
     for (const l of s.lenses) {
-      const list2 = all.concat(silent).filter((r) => r.kind === kind);
+      const list2 = all.concat(silent).filter((r) => inScope(r, kind));
       const { groups, left } = groupsOf(l, list2, opens);
       const sentN = list2.filter((r) => r.outcome !== "upcoming").length;
       if (groups.reduce((a, x) => a + x.sent, 0) + left !== sentN || !l.help || new Set(groups.map((x) => x.key)).size !== groups.length) odd++;
@@ -201,7 +244,7 @@ console.log("\n— Fellow …: a fair comparison");
 {
   // Bulge brackets answer 40% of plain emails, middle market 10%. Alumni only work at bulge brackets and answer 40% too.
   const tier = (c: Contact) => c.bank;
-  const mk = (bank: string, tag: string, n: number, yes: number) => Array.from({ length: n }, (_, i) => ({ contact: person({ bank }), at: day(20), kind: "first" as const, step: 0, tags: ["template", tag], from: "gmail" as const, outcome: i < yes ? ("engaged" as const) : ("none" as const) }));
+  const mk = (bank: string, tag: string, n: number, yes: number) => Array.from({ length: n }, (_, i) => ({ contact: person({ bank }), at: day(20), kind: "first" as const, key: `${bank}:${tag}:${i}`, step: 0, tags: ["template", tag], from: "gmail" as const, outcome: i < yes ? ("engaged" as const) : ("none" as const) }));
   const data = [...mk("BB", "tie-none", 50, 20), ...mk("MM", "tie-none", 50, 5), ...mk("BB", "tie-school", 40, 16), ...mk("MM", "tie-system", 40, 16)];
   const y = outcomes(new Map());
   const g = withExpected(groupsOf(lens("tie"), data, new Map()).groups, data, y, tier);

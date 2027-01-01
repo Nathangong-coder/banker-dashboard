@@ -196,6 +196,18 @@ export function analyzePerson(person: TrackPerson, msgs: MailMsg[], me: string[]
   };
 }
 
+/**
+ * When these addresses really wrote to you, oldest first: not an out-of-office, not a calendar answer, and not a group email
+ * you were only listed on (unless you wrote in that thread).
+ */
+export function realReplies(msgs: MailMsg[], from: string[], me: string[], myThreads: Set<string>): { at: string; thread: string }[] {
+  const [them, mine] = [new Set(from.map(lc)), new Set(me.map(lc))];
+  return msgs
+    .filter((m) => them.has(m.from.email) && !m.labels.some((l) => l === "SENT" || l === "DRAFT") && !AUTO_REPLY.test(m.subject) && !CALENDAR.test(m.subject) && ([...m.to, ...m.cc].some((a) => mine.has(a.email)) || myThreads.has(m.threadId)))
+    .sort((a, b) => a.at - b.at)
+    .map((m) => ({ at: iso(m.at), thread: m.threadId }));
+}
+
 /** The Gmail search for everything to or from these addresses since `since` (one query, both directions). */
 export function personQuery(emails: string[], since?: string) {
   const parts = emails.slice(0, 4).flatMap((e) => [`from:${e}`, `to:${e}`, `cc:${e}`, `bcc:${e}`]);

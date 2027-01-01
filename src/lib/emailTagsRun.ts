@@ -3,7 +3,7 @@
 import { useStore } from "./store";
 import { readInTurns, tagDue, taggerKey, tagSent, type SentEmail } from "./emailTags";
 
-type Wire = { read: boolean; people: { contactId: string; emails: SentEmail[] }[]; left: string[] };
+type Wire = { read: boolean; people: { contactId: string; emails: SentEmail[]; replies?: { at: string; thread: string }[] }[]; left: string[] };
 
 export interface TagRun {
   /** People whose sent emails were read and tagged. */
@@ -67,7 +67,7 @@ async function run(): Promise<TagRun> {
         const here = new Set(contacts.map((c) => c.id));
         for (const p of r.people) {
           if (!here.has(p.contactId)) continue;
-          updateContact(p.contactId, { emailTags: { key, at, emails: p.emails.map((m) => tagSent(m, settings)).slice(0, 12) } });
+          updateContact(p.contactId, { emailTags: { key, at, emails: p.emails.map((m) => tagSent(m, settings)).slice(0, 30), replies: p.replies ?? [] } });
           out.people++;
           out.emails += p.emails.length;
         }
