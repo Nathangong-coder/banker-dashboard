@@ -30,7 +30,8 @@ export type RawMsg = { id: string; threadId: string; labelIds?: string[]; snippe
 type RawPart = { mimeType?: string; body?: { data?: string }; parts?: RawPart[] };
 
 const header = (m: RawMsg, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value;
-const decode = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+/** One body part's base64url text, decoded. */
+export const decodePart = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
 const NAMED: Record<string, string> = { nbsp: " ", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”", ndash: "–", mdash: "—", bull: "•", hellip: "…", apos: "'", quot: '"', lt: "<", gt: ">", zwnj: "", shy: "" };
 const char = (n: number) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
 const unescape = (s: string) =>
@@ -57,14 +58,14 @@ export function toMsg(m: RawMsg): MailMsg {
 
 export function plainText(p: RawPart | undefined): string {
   if (!p) return "";
-  if (p.mimeType === "text/plain" && p.body?.data) return decode(p.body.data);
+  if (p.mimeType === "text/plain" && p.body?.data) return decodePart(p.body.data);
   for (const c of p.parts ?? []) {
     const t = plainText(c);
     if (t.trim()) return t;
   }
   if (p.mimeType === "text/html" && p.body?.data)
     return unescape(
-      decode(p.body.data)
+      decodePart(p.body.data)
         .replace(/<(style|script|title)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, "")
         .replace(/<(br|\/div|\/p|\/li|\/tr|\/h\d)\b[^>]*>/gi, "\n")
         .replace(/<\/td>/gi, " ")

@@ -2998,3 +2998,20 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - The sample account has a made-up My info (`demo.ts#applyProfile`), so Autofill has something to type.
 - `linkedinCapture.ts#headlineIn`: a captured profile starts with the person's name, which was saved as their title without an AI key.
 - **Not run:** real LinkedIn, real application sites, the store's own upload checks.
+
+## Email tracking: your Sent folder decides (owner, 2027-01-01: "45 seems like a very low number"; `check:opens`; extension 1.26.2)
+
+- **Why so few:** (1) since ids carry a day (2026-12-04) two private copies of the id test (`applyBridge.ts`, `extension/tracking.js`) still wanted the old shape, so every
+  email sent from Gmail was refused, image and all; (2) the extension asked for its key before the page was listening, the request was lost, and a key older than a day
+  isn't used; (3) /thank-you, the phone app and reply alerts never added an image; (4) the draft sweep skipped replies that quote a tracked email; (5) drafts to people outside the tracker never got a
+  sent date. **One id test: `pixel.ts#PIXEL_ID_RE`** (twin in `extension/pixel.js`; the check fails on a copy).
+- **Sent folder = the truth:** `api/server/sent-pixels` (Gmail read; no text returned, nothing stored) → `sentPixels.ts#reconcileSent` (pure) → `sentPixelsRun.ts`. The image inside a sent email proves it's tracked: missing entries
+  are added (with the opens already waiting as a stub), dates / `messageId` / kind filled in. Runs on opening /tracking (≤ every 10 min), in the background jobs and on "Check for opens". First run goes back to when tracking began (≤ 120 days).
+  New code that makes an email only has to put the image in.
+- **Not tracked** (chip on /tracking, "N of M sent"): emails without an image and why; kept per browser (`coverage:sentPixels:v1:<user>`), never synced. It also feeds the breakdown's "outside Coverage".
+- **Quoted images** (`mimePixel.ts#pixelsIn`): an image inside a quoted copy belongs to the older email. Ours goes above the quote, and older ones are taken out.
+- **Server-written emails:** `draftSweep.ts#trackRaw` (phone drafts, reply alerts) when tracking is on.
+- **Extension:** requests wait for the page's `ready`; open Gmail tabs are taken over after an update; the key lasts 14 days and is re-checked after one.
+- **Can't be tracked:** written and sent on a phone's Gmail app, plain text, anything already sent without an image.
+- Tested 2027-01-01 with a scratch harness (built site, in-memory store, a stand-in Gmail with 139 made-up emails, the packed Gmail-tracking extension on a stand-in compose window). **Not run:** the owner's real
+  mailbox through the new route, the extension on live Gmail, a real phone.

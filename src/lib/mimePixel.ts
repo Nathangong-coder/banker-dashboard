@@ -85,22 +85,71 @@ function decodeBody(body: string, cte: string): string | null {
 
 const wrap76 = (b64: string, eol: string) => (b64.match(/.{1,76}/g) ?? [""]).join(eol);
 
-/** Our tracking image in an email (any account's): in the raw text, or inside an encoded html part. */
+/** The parts of an email's html that are a quoted or forwarded copy of an older one (Gmail's quote block, any blockquote). */
+function quotedSpans(html: string): Span[] {
+  const out: Span[] = [];
+  const open: { tag: string; quote: boolean }[] = [];
+  let start = -1;
+  for (const m of html.matchAll(/<(\/?)(div|blockquote)\b([^>]*)>/gi)) {
+    const tag = m[2].toLowerCase();
+    if (!m[1]) {
+      const quote = tag === "blockquote" || /\bgmail_quote\b/.test(m[3]);
+      if (quote && start < 0) start = m.index;
+      open.push({ tag, quote });
+      continue;
+    }
+    // close the nearest open tag of this kind (mail html isn't always well nested)
+    let i = open.length - 1;
+    while (i >= 0 && open[i].tag !== tag) i--;
+    if (i < 0) continue;
+    open.length = i;
+    if (start >= 0 && !open.some((o) => o.quote)) {
+      out.push({ start, end: m.index + m[0].length });
+      start = -1;
+    }
+  }
+  if (start >= 0) out.push({ start, end: html.length });
+  return out;
+}
+
+/** Every tracking image in an email's html. `quoted` = it belongs to an older email this one quotes, not to this one. */
+export function pixelsIn(html: string): { id: string; quoted: boolean }[] {
+  const spans = quotedSpans(html);
+  return [...html.matchAll(new RegExp(PIXEL_PATH_RE.source, "g"))].map((m) => ({ id: m[1], quoted: spans.some((s) => m.index >= s.start && m.index < s.end) }));
+}
+
+/** Email html without its quoted / forwarded copies. */
+export function withoutQuotes(html: string): string {
+  let out = "";
+  let at = 0;
+  for (const s of quotedSpans(html)) {
+    out += html.slice(at, s.start);
+    at = s.end;
+  }
+  return out + html.slice(at);
+}
+
+/** This email's own tracking image (any account's), in the raw text or an encoded html part. An older email's image in a quoted copy doesn't count: replies to a tracked email went out untracked (2027-01-01). */
 export function hasPixel(raw: string): boolean {
-  if (PIXEL_PATH_RE.test(raw)) return true;
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
   const span = findHtml(raw, { start: 0, end: raw.length }, eol);
-  if (!span) return false;
+  if (!span) return PIXEL_PATH_RE.test(raw);
   const he = headerEnd(raw, span.start, eol);
   const body = decodeBody(raw.slice(he + eol.length * 2, span.end), headerValue(raw.slice(span.start, he), "Content-Transfer-Encoding") ?? "");
-  return !!body && PIXEL_PATH_RE.test(body);
+  return !!body && pixelsIn(body).some((p) => !p.quoted);
 }
 
 const imgTag = (url: string) => `<img src="${url.replace(/"/g, "&quot;")}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">`;
 
-/** The image before the last </div>, else before </body>, else at the end. */
-function insertImg(html: string, url: string): string {
+/** Images of older tracked emails inside a quoted copy: left in, reading this email would count as an open of those. */
+const dropPixels = (html: string) => html.replace(/<img\b[^>]*>/gi, (t) => (PIXEL_PATH_RE.test(t) ? "" : t));
+
+/** The image above the quoted copy, if there is one; else before the last </div>, else before </body>, else at the end. */
+function insertImg(before: string, url: string): string {
   const tag = imgTag(url);
+  const html = dropPixels(before);
+  const quote = quotedSpans(html)[0];
+  if (quote) return html.slice(0, quote.start) + tag + html.slice(quote.start);
   const lower = html.toLowerCase();
   const at = lower.lastIndexOf("</div>");
   const pos = at >= 0 ? at : lower.lastIndexOf("</body>");

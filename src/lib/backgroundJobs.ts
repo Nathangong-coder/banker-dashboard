@@ -70,6 +70,7 @@ export function runBackgroundJobs(opts: { manual?: boolean } = {}) {
     const { gmailConnected } = await import("./gmail");
     const { googleClientId } = await import("./keys");
     if (gmailConnected(googleClientId(st().settings))) await quietly("Syncing Gmail…", () => g.syncAllWithGmail({ interactive: false }));
+    await quietly("Checking which sent emails are tracked…", async () => (await import("./sentPixelsRun")).syncSentPixels());
     await quietly("Updating Gmail labels…", async () => (await import("./gmailLabelsRun")).autoLabels());
     // Last, so tonight's 9 PM plan the server gets is built from everything just read.
     if (server || st().settings.tracking?.on) await quietly("Syncing with the server…", async () => (await import("./serverSync")).syncServer());

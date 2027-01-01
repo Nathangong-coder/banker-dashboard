@@ -22,6 +22,18 @@
   for (const t of ["linkedinJobs", "handshakeJobs", "scheduleInGmail", "warmGmail", "findPeople", "readProfiles", "stopPeople", "agentTask", "agentStop"]) COMMANDS.add(t);
   // lab:end
   const pending = new Map();
+  // The page only listens once its data is loaded, often after this script: a request posted before that was lost, which
+  // is how the Gmail tracking key was never renewed (2027-01-01). They wait here until the page says it's listening
+  // ("ready"; an older page's "ping"), 10 s at most.
+  let waiting = [];
+  const post = (m) => (waiting ? waiting.push(m) : window.postMessage(m, location.origin));
+  const pageReady = () => {
+    if (!waiting) return;
+    const queued = waiting;
+    waiting = null;
+    for (const m of queued) window.postMessage(m, location.origin);
+  };
+  setTimeout(pageReady, 10_000);
   // After the extension is reloaded or updated, this copy (already in the open tab) can't reach it any more: every
   // chrome.* call throws "Extension context invalidated". Say so to the page (it shows "reload this tab") instead.
   const alive = () => {
@@ -56,6 +68,7 @@
     if (e.source !== window || e.origin !== location.origin) return;
     const m = e.data;
     if (!m || m.channel !== CHANNEL) return;
+    if (m.kind === "ping" || m.kind === "ready") pageReady();
     if (m.kind === "ping") hello().catch(stale);
     if (m.kind === "response" && typeof m.id === "string" && pending.has(m.id)) {
       const done = pending.get(m.id);
@@ -92,7 +105,7 @@
       clearTimeout(timer);
       sendResponse({ ok: !!m.ok, result: m.result, error: typeof m.error === "string" ? m.error : undefined });
     });
-    window.postMessage({ channel: CHANNEL, kind: "request", id, type: msg.type, payload: msg.payload }, location.origin);
+    post({ channel: CHANNEL, kind: "request", id, type: msg.type, payload: msg.payload });
     return true; // answered asynchronously
   });
 

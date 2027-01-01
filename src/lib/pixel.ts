@@ -62,5 +62,8 @@ export const pixelUrl = (base: string, id: string) => `${base}/api/o/${id}.gif`;
 /** Finds a pixel in HTML or in a Gmail image-proxy URL (`…#https://site/api/o/<id>.gif`); group 1 is the id. */
 export const PIXEL_PATH_RE = /\/api\/o\/([A-Za-z0-9_-]+\.(?:[0-9a-z]{3,6}\.)?[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{11})\.gif/;
 
+/** A whole pixel id, with or without the mint day. The one test for "is this an id": never write another (a copy without the day threw away every email sent from Gmail, 2026-12-04 to 2027-01-01). */
+export const PIXEL_ID_RE = /^[A-Za-z0-9_-]{1,60}\.(?:[0-9a-z]{3,6}\.)?[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{11}$/;
+
 /** Is this pixel id one of this account's? (Another Coverage user's tracked email opened in your Gmail isn't.) */
 export const ownPixelId = (id: string, accountId: string | undefined) => !!accountId && id.startsWith(accountId + ".");
