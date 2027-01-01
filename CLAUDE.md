@@ -774,7 +774,7 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   hand-off once that email went (`handoffSent`) and confirms a failed one found in Gmail at another time;
   `gmailScheduleRun#recheckLater` re-reads Gmail 1 and 4 min after a run with failures; `ScheduledList` re-reads on
   open when the last read is > 2 min old.
-- **Rolodex buckets** (`check:rolodex`): Referred you (`referral`, `contact.rolodex = "referred"`, or reply text like
+- **Rolodex buckets** (`check:rolodex`; HR and interviewers are in since 2027-01-01, see the last section): Referred you (`referral`, `contact.rolodex = "referred"`, or reply text like
   "forwarding / logging my resume") → Talked → Replied; left out (folded, "Put back"): shared inboxes (`isRoleMailbox`:
   ftpcareers, campus recruiting) and interview-scheduling-only threads (Lauren Falk); row ⋯ = They referred me / Not
   a referral / Remove.
@@ -3011,3 +3011,14 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **/analytics tabs** (`?tab=`): Cold emails (with one line on what was left out) | Thank-yous (chat or interview, length, asks something, how soon) | All emails (every kind, how you got in touch, how fast they answer) | AI usage.
 - "Replied" people on Bank coverage, Rolodex and the firm score still means "ever wrote back": those are about the relationship.
 - Tested 2027-01-01: 82 of the owner's real sent emails (read only, not in the repo), the server route against a stand-in Gmail, the demo at 1440 / 390 px. **Not run:** the page with the owner's real account (needs a deploy).
+
+## Rolodex sorts itself: networking, interviewers, HR (owner, 2027-01-01; `check:rolodex`, `check:meetings`)
+
+- **Why:** "can you also auto-organize the rolodex? i'm okay if you include HR people & people i got interviewed by… but just note it down so i have a clearer stats/numbers on it".
+- `rolodex.ts#circleOf` puts everyone in exactly ONE of: networking (then Referred you / Talked / Replied), Interviewed you (you only know them from the interview, even if they never wrote), HR & recruiting
+  (title, a screener call, or only interview-scheduling emails). So `rolodexStats` adds up. Someone who answered your outreach, chatted or referred you BEFORE the interview stays under networking ("+N from networking").
+- Interviews ahead, or ones Coverage isn't sure about (To verify), don't count. Still left out: shared inboxes, people you removed.
+- Your own filing (⋯ → Move to …) = `contact.rolodexAs`, beats the rules; "Sort automatically again" clears it. Grouped by how you know them or by bank (`sectionsOf`); the CSV has "How you know them" and "Interviewed you".
+- **"Who interviewed you?"** (`meetings.ts#withoutInterviewer`): interviews where only HR or nobody is on the invite. Pick a person or add one → `meetingActions.ts#addInterviewer` → `MeetingRec.added`, kept when the calendar is read again.
+- These counts are the Rolodex's only: Bank coverage and the firm score still count replies as before.
+- Click-tested on the 127.0.0.1 demo at 1440 / 390 px. **Not run:** the owner's real contacts.

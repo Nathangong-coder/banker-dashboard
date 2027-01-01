@@ -3,7 +3,8 @@
  * will be important later)"): everyone who wrote back, met you or referred you, strongest tie first.
  *   npm run check:rolodex
  */
-import { filterRolodex, rolodex, rolodexCsv, rolodexLeftOut } from "../src/lib/rolodex";
+import { withoutInterviewer, type MeetingRec } from "../src/lib/meetings";
+import { filterRolodex, groupOf, rolodex, rolodexCsv, rolodexLeftOut, rolodexStats, sectionsOf } from "../src/lib/rolodex";
 import type { Contact } from "../src/lib/types";
 
 let failed = 0;
@@ -50,7 +51,7 @@ check("declined is listed and says so", r.find((e) => e.c.id === "declined")!.fl
 check("status Replied with no date is still listed (marked by hand)", r.find((e) => e.c.id === "statusonly")!.firstReply === undefined);
 
 check("filter by text: name, bank, team", filterRolodex(r, { q: "moelis" }).length === 2 && filterRolodex(r, { q: "person replied" }).length === 1);
-check("filter by tie", filterRolodex(r, { tie: "talked" }).map((e) => e.c.id).join() === "talked");
+check("filter by tie", filterRolodex(r, { group: "talked" }).map((e) => e.c.id).join() === "talked");
 const csv = rolodexCsv(r);
 const lines = csv.trim().split("\n");
 check("CSV: header + one row each", lines.length === r.length + 1 && lines[0].startsWith("Name,Bank,"), lines.slice(0, 2));
@@ -76,12 +77,47 @@ const r2 = rolodex([
 ], now);
 const t2 = Object.fromEntries(r2.map((e) => [e.c.id, e.tie]));
 check("careers / recruiting inboxes are left out", !t2.ftpcareers && !t2.campus, t2);
-check("an interview coordinator (only interview-scheduling emails) is left out", !t2.falk, t2);
+check("an interview coordinator (only interview-scheduling emails) is in, under HR", r2.find((e) => e.c.id === "falk")?.circle === "hr", t2);
 check("passing your resume along = Referred you (Mary: logged it; Chelsea: forwarded it)", t2.mary === "referred" && t2.chelsea === "referred", t2);
 check("your own mark: Referred you (Emma Torry), hidden, or kept despite the rules", t2.emma === "referred" && !t2.hidden && t2.keptrecruiter === "replied", t2);
 const left = rolodexLeftOut([p("falk2", { name: "Lauren Falk", email: "lauren.falk@mizuhogroup.com", status: "replied", mail: { checkedAt: "x", messages: [msg("in", "Interview Confirmation", "confirmed")] } }), p("hid", { status: "replied", rolodex: "hide" })], now);
-check("left out are listed with why (so you can put them back)", left.map((x) => x.why).join("|") === "Interview scheduling only|Removed by you", left);
+check("left out are listed with why (so you can put them back)", left.map((x) => x.why).join("|") === "Removed by you", left);
 check("the referral evidence is shown as the note", r2.find((e) => e.c.id === "chelsea")?.note?.includes("forwarding my resume") === true, r2.find((e) => e.c.id === "chelsea")?.note);
+
+// It sorts itself (owner, 2027-01-01): networking, interviewers, HR; everyone once.
+const iv = (at: string, x: object = {}) => [{ at, ref: `ev:${at}`, kind: "interview" as const, round: "First round", ...x }];
+const INT = "2026-12-03T18:00:00Z";
+const r3 = rolodex([
+  // Wrote first to set the interview up; you answered, then thanked them.
+  p("wrotefirst", { status: "replied", sentAt: "2026-11-30T17:00:00Z", repliedAt: "2026-11-29T17:00:00Z", interviews: iv(INT), mail: { checkedAt: "x", messages: [msg("in", "Your interview with our team", "Are you free Thursday?", "2026-11-29T17:00:00Z"), msg("out", "Re: Your interview with our team", "Thursday works", "2026-11-30T17:00:00Z"), msg("out", "Thank you", "Thank you for the interview", "2026-12-03T22:00:00Z"), msg("in", "Re: Thank you", "Great meeting you", "2026-12-04T17:00:00Z")] } }),
+  // On the invite, never emailed you.
+  p("silent", { status: "new", sentAt: undefined, lastEmailedAt: undefined, interviews: iv(INT) }),
+  // Answered your cold email a month earlier, then interviewed you.
+  p("knew", { status: "replied", repliedAt: "2026-11-03T17:00:00Z", interviews: iv(INT) }),
+  // Ignored your cold email, then interviewed you.
+  p("ignoredyou", { interviews: iv(INT) }),
+  p("chatted", { interviews: iv(INT), chats: [{ id: "k", at: "2026-11-06T17:00:00Z", kind: "coffee_chat", notes: "x" } as never] }),
+  p("lena", { position: "Campus Recruiter", status: "replied", repliedAt: "2026-11-03T17:00:00Z", interviews: iv(INT, { scheduler: true }) }),
+  p("lenacold", { position: "Campus Recruiter" }),
+  p("screen", { interviews: iv("2026-11-20T18:00:00Z", { kind: "screen", round: undefined }) }),
+  p("ahead", { interviews: iv("2026-12-20T18:00:00Z") }),
+  p("unsure", { interviews: iv(INT, { ref: "ev:unsure" }) }),
+  p("filed", { bank: "Moelis", status: "replied", repliedAt: "2026-11-03T17:00:00Z", rolodexAs: "hr" }),
+], now, { "ev:unsure": { id: "ev:unsure", at: INT, title: "", kind: "interview", sure: false, why: "", people: ["unsure"] } });
+const g3 = Object.fromEntries(r3.map((e) => [e.c.id, groupOf(e)]));
+check("they wrote first about the interview = Interviewed you, not Replied", g3.wrotefirst === "interviewer", g3);
+check("an interviewer who never emailed you is in", g3.silent === "interviewer" && g3.ignoredyou === "interviewer", g3);
+check("someone who answered your outreach first, or had a chat with you, stays under networking", g3.knew === "replied" && g3.chatted === "talked", g3);
+check("recruiters and HR screeners are under HR; one who never answered isn't in", g3.lena === "hr" && g3.screen === "hr" && !g3.lenacold, g3);
+check("an interview still ahead, or one you haven't confirmed, doesn't count", !g3.ahead && !g3.unsure, g3);
+check("where you file someone wins", g3.filed === "hr", g3);
+const s3 = rolodexStats(r3);
+check("the numbers add up: everyone in one group", Object.values(s3.groups).reduce((a, b) => a + b, 0) === s3.people && s3.people === r3.length, s3);
+check("networking / interviewers / HR, and who's both", s3.network === 2 && s3.groups.interviewer === 3 && s3.groups.hr === 3 && s3.knewAndInterviewed === 2 && s3.banks === 2, s3);
+const b3 = sectionsOf(r3, "bank");
+check("by bank: most people first, with what they are", b3[0].title === "Evercore" && b3[0].hint === "1 talked, 1 replied, 3 interviewed you, 2 HR" && b3.reduce((a, x) => a + x.rows.length, 0) === r3.length, b3.map((x) => [x.title, x.hint]));
+const rec = (id: string, x: Partial<MeetingRec> = {}): MeetingRec => ({ id, at: INT, title: "", kind: "interview", sure: true, why: "", people: [], firm: "Evercore", ...x });
+check("interviews with no interviewer saved are listed; a known one, a guess or one ahead isn't", withoutInterviewer({ a: rec("a"), b: rec(`ev:${INT}`), c: rec("c", { sure: false }), d: rec("d", { at: "2026-12-20T18:00:00Z" }) }, r3.map((e) => e.c), now).map((x) => x.id).join() === "a");
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");
 if (failed) process.exit(1);
