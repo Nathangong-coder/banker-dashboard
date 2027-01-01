@@ -2754,7 +2754,8 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
   under 768 px (`lib/usePhone.ts`; prefer `md:` classes, use the hook where rendering both layouts is heavy).
 - **Steps link to their overview:** the "Step overview" pages are gone from `navData.tsx#STAGES`; a step's number /
   name links to `/steps/<id>` everywhere (`stepHref`; side rail, View 1 · C panel, phone menu, Process menu, Pipeline
-  cards). `also: ["/steps/<id>"]` keeps the page in its step; `STEP_PAGES` keeps them in global search.
+  cards). `also: ["/steps/<id>"]` keeps the page in its step; `STEP_PAGES` keeps them in global search. Except View 2's tab strip (`SubBar`), which starts with
+  "Overview" again (owner, 2027-01-01: on a step's own page no tab was underlined, so you couldn't tell where you were).
 - **Phone menu** (`AppNav.tsx#MobileMenu`): Home, Pipeline, the 6 steps (name = overview link) with only their
   `NavPage.phone` pages, one "Settings & more" link (`/settings`, where `PhoneMore.tsx` says it's easier on a computer
   and lists every page the menu leaves out), light / dark, sign in / out.
@@ -3022,3 +3023,20 @@ never be committed** (`*.xlsx`, `*.pdf`, `.env*` are ignored). The same goes for
 - **"Who interviewed you?"** (`meetings.ts#withoutInterviewer`): interviews where only HR or nobody is on the invite. Pick a person or add one → `meetingActions.ts#addInterviewer` → `MeetingRec.added`, kept when the calendar is read again.
 - These counts are the Rolodex's only: Bank coverage and the firm score still count replies as before.
 - Click-tested on the 127.0.0.1 demo at 1440 / 390 px. **Not run:** the owner's real contacts.
+
+## Email tracking: your Sent folder decides (owner, 2027-01-01: "45 seems like a very low number"; `check:opens`; extension 1.26.2)
+
+- **Why so few:** (1) since ids carry a day (2026-12-04) two private copies of the id test (`applyBridge.ts`, `extension/tracking.js`) still wanted the old shape, so every
+  email sent from Gmail was refused, image and all; (2) the extension asked for its key before the page was listening, the request was lost, and a key older than a day
+  isn't used; (3) /thank-you, the phone app and reply alerts never added an image; (4) the draft sweep skipped replies that quote a tracked email; (5) drafts to people outside the tracker never got a
+  sent date. **One id test: `pixel.ts#PIXEL_ID_RE`** (twin in `extension/pixel.js`; the check fails on a copy).
+- **Sent folder = the truth:** `api/server/sent-pixels` (Gmail read; no text returned, nothing stored) → `sentPixels.ts#reconcileSent` (pure) → `sentPixelsRun.ts`. The image inside a sent email proves it's tracked: missing entries
+  are added (with the opens already waiting as a stub), dates / `messageId` / kind filled in. Runs on opening /tracking (≤ every 10 min), in the background jobs and on "Check for opens". First run goes back to when tracking began (≤ 120 days).
+  New code that makes an email only has to put the image in.
+- **Not tracked** (chip on /tracking, "N of M sent"): emails without an image and why; kept per browser (`coverage:sentPixels:v1:<user>`), never synced. It also feeds the breakdown's "outside Coverage".
+- **Quoted images** (`mimePixel.ts#pixelsIn`): an image inside a quoted copy belongs to the older email. Ours goes above the quote, and older ones are taken out.
+- **Server-written emails:** `draftSweep.ts#trackRaw` (phone drafts, reply alerts) when tracking is on.
+- **Extension:** requests wait for the page's `ready`; open Gmail tabs are taken over after an update; the key lasts 14 days and is re-checked after one.
+- **Can't be tracked:** written and sent on a phone's Gmail app, plain text, anything already sent without an image.
+- Tested 2027-01-01 with a scratch harness (built site, in-memory store, a stand-in Gmail with 139 made-up emails, the packed Gmail-tracking extension on a stand-in compose window). **Not run:** the owner's real
+  mailbox through the new route, the extension on live Gmail, a real phone.

@@ -232,8 +232,8 @@ check("opensAck: a 64-char account's id|at fits", longAck.length > 80 && SyncBod
   check("ownPixelId: another account / a prefix of it / no account", !ownPixelId(id, "acct_OTHER") && !ownPixelId(id, "acct_ABC") && !ownPixelId(id, undefined) && !twin.ownPixelId(id, "acct_ABC") && !twin.ownPixelId(id, undefined));
   const ext = await import("../extension/tracking.js");
   const now = Date.now();
-  check("extension key: fresh within a day", ext.keyFresh({ key: "k", keyAt: now - 3600_000 }, now));
-  check("extension key: stale after a day, or with no time (from before keyAt)", !ext.keyFresh({ key: "k", keyAt: now - 25 * 3600_000 }, now) && !ext.keyFresh({ key: "k" }, now) && !ext.keyFresh(undefined, now));
+  check("extension key: still used after days without opening Coverage", ext.keyFresh({ key: "k", keyAt: now - 10 * 86_400_000 }, now));
+  check("extension key: stale after two weeks, or with no time (from before keyAt)", !ext.keyFresh({ key: "k", keyAt: now - 15 * 86_400_000 }, now) && !ext.keyFresh({ key: "k" }, now) && !ext.keyFresh(undefined, now));
 }
 
 // Email tracking page helpers (lib/trackingView.ts) and the thread reader's pixel stripping (lib/gmail.ts).
@@ -404,6 +404,93 @@ check("opensAck: a 64-char account's id|at fits", longAck.length > 80 && SyncBod
   check("breakdown: sent before tracking was on", b.untracked.beforeOn === 1 && b.list.beforeOn.join() === "old", b);
   check("breakdown: sent since, without the image = written outside Coverage", b.untracked.outside === 1 && b.list.outside.join() === "hand", b);
   check("breakdown: E5's no-tracking group counted apart", b.untracked.e5 === 1 && b.list.e5.join() === "e5", b);
+}
+
+/* ---------------- emails written in Gmail: the extension hands them over, whatever shape the id has ---------------- */
+{
+  const { PIXEL_ID_RE } = await import("../src/lib/pixel");
+  const fs = await import("node:fs");
+  const legacy = `${ACCT}.AbCdEfGhIjKl.AbCdEfGhIjK`;
+  for (const [who, re] of [["dashboard", PIXEL_ID_RE], ["extension", twin.PIXEL_ID_RE]] as const)
+    check(`${who}: takes the ids made today and the old ones, nothing else`, re.test(id) && re.test(tid) && re.test(legacy) && !re.test("x") && !re.test(`${id}.x`), id);
+  // 2026-12-04 to 2027-01-01 two private copies of this test refused every id with a day in it.
+  for (const f of ["src/lib/applyBridge.ts", "extension/tracking.js"]) check(`${f}: no private copy of the id test`, !/\{12\}/.test(fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8")));
+
+  const data: Record<string, unknown> = { gmailTrack: true, pixel: { key, base: "https://x.test", accountId: ACCT, keyAt: Date.now() } };
+  (globalThis as unknown as { chrome: unknown }).chrome = {
+    storage: {
+      local: {
+        get: async (k: string | string[]) => Object.fromEntries([k].flat().filter((x) => x in data).map((x) => [x, data[x]])),
+        set: async (o: object) => void Object.assign(data, o),
+        remove: async (k: string) => void delete data[k],
+      },
+    },
+    permissions: { contains: async () => true },
+  };
+  const ext = await import("../extension/tracking.js");
+  const got: { type: string; m: { id?: string } }[] = [];
+  const ask = async (type: string, m: { id?: string }) => (got.push({ type, m }), true);
+  const made = (await ext.fromGmail({ type: "pixelMint" }, ask)) as { id: string };
+  const took = await ext.fromGmail({ type: "pixelSent", id: made.id, to: ["rosa@pjtpartners.com"], subject: "Thank you for your time", at: new Date().toISOString() }, ask);
+  await ext.fromGmail({ type: "pixelSeen", items: [{ id: made.id, at: new Date().toISOString() }] }, ask);
+  await new Promise((r) => setTimeout(r, 50));
+  check("extension: an email sent from Gmail reaches the dashboard, and so do your own views", took === true && got.some((g) => g.type === "pixelSent" && g.m.id === made.id) && got.some((g) => g.type === "pixelSeen"), got);
+}
+
+/* ---------------- your Sent folder decides what's tracked (lib/sentPixels.ts) ---------------- */
+{
+  const { pixelsIn, withoutQuotes, hasPixel, addPixelToRaw } = await import("../src/lib/mimePixel");
+  const { reconcileSent } = await import("../src/lib/sentPixels");
+  type Mail = Parameters<typeof reconcileSent>[1][number];
+  const mint = () => mintPixelId(ACCT, key);
+  const img = (i: string) => `<img src="${pixelUrl("https://x.test", i)}" width="1" height="1">`;
+  const [old, own] = [await mint(), await mint()];
+  const quote = `<div class="gmail_quote gmail_quote_container"><div class="gmail_attr">On Thu, Ann wrote:</div><blockquote class="gmail_quote"><div>Hi<div>deep</div>${img(old)}</div></blockquote></div>`;
+  const px = pixelsIn(`<div dir="ltr"><div>Thanks!</div></div><br>${quote}${img(own)}`);
+  check("quoted: the older email's image isn't this one's", px.length === 2 && px[0].id === old && px[0].quoted && px[1].id === own && !px[1].quoted, px);
+  check("quoted: own text without the quoted copy", withoutQuotes(`<p>mine</p>${quote}<p>after</p>`) === "<p>mine</p><p>after</p>");
+  const raw = `To: a@gs.com\r\nContent-Type: text/html; charset="UTF-8"\r\n\r\n<div dir="ltr">Thanks!</div><br>${quote}\r\n`;
+  check("a reply quoting a tracked email isn't tracked yet", !hasPixel(raw));
+  const next = addPixelToRaw(raw, pixelUrl("https://x.test", own));
+  const html = Buffer.from((next ?? "").split("\r\n\r\n")[1] ?? "", "base64").toString();
+  const after = pixelsIn(html);
+  check("its draft gets one, above the quote, and the old image goes", !!next && hasPixel(next) && after.length === 1 && after[0].id === own && !after[0].quoted && html.includes("deep"), html);
+
+  const person = (o: object) => ({ followUps: 0, status: "replied", history: [], ...o }) as unknown as import("../src/lib/types").Contact;
+  const cs = [
+    person({ id: "rosa", name: "Rosa", email: "rosa@pjtpartners.com", sentAt: "2026-11-01T17:00:00Z", repliedAt: "2026-11-02T17:00:00Z" }),
+    person({ id: "theo", name: "Theo", email: "theo@lazard.com", status: "followed_up", followUps: 1, sentAt: "2026-10-29T15:11:00Z", lastTouchAt: "2026-12-22T17:03:00Z" }),
+  ];
+  const ids = { rosa: await mint(), club: await mint(), theo: await mint(), swept: await mint(), waiting: await mint() };
+  const hit: RawHit = { id: ids.rosa, at: "2026-12-17T20:34:00Z", ua: "Mozilla/5.0 (Windows NT 10.0) Outlook", ipHash: "h", net: "other" };
+  const entry = (o: Partial<TrackedMessage>): TrackedMessage => ({ id: "", to: [], subject: "", kind: "gmail", createdAt: "2026-12-17T20:34:00Z", source: "gmail", hits: [], seen: [], ...o });
+  const have = [
+    entry({ id: ids.rosa, hits: [hit] }), // its opens arrived, nobody said what it was
+    entry({ id: ids.theo, to: ["theo@lazard.com"], subject: "Re: x", kind: "follow-up", step: 1, contactId: "theo", createdAt: "2026-12-20T00:00:00Z", source: "coverage" }),
+    entry({ id: ids.swept, to: ["x@gs.com"], subject: "Hi", createdAt: "2026-12-18T00:00:00Z", source: "sweep", threadId: "t4" }), // no contact: never got a sent date
+    entry({ id: ids.waiting, to: ["y@gs.com"], subject: "Draft", kind: "first", createdAt: "2026-12-18T00:00:00Z", source: "coverage" }),
+  ];
+  const mail = (o: Partial<Mail>): Mail => ({ id: "m", threadId: "t", at: "2026-12-17T20:14:28Z", to: [], subject: "", quoted: [], ...o });
+  const mails = [
+    mail({ id: "m1", to: ["rosa@pjtpartners.com"], subject: "Thank you for your time", pixel: ids.rosa, thanks: true }),
+    mail({ id: "m2", at: "2026-12-13T21:09:09Z", to: ["sam@club.example.org"], subject: "Chess club bill", pixel: ids.club }),
+    mail({ id: "m3", at: "2026-12-22T17:03:00Z", to: ["theo@lazard.com"], subject: "Re: x", pixel: ids.theo }),
+    mail({ id: "m4", threadId: "t4", at: "2026-12-18T02:00:00Z", to: ["x@gs.com"], subject: "Hi", quoted: [ids.swept] }),
+    mail({ id: "m5", at: "2026-12-16T21:04:47Z", to: ["lena@baird.com"], subject: "Re: Interview", wrote: "phone" }),
+    mail({ id: "m6", at: "2026-12-23T00:00:00Z", to: ["z@gs.com"], subject: "Fwd", pixel: ids.club }),
+    mail({ id: "m7", to: ["me@ucla.edu"], subject: "note to self" }),
+  ];
+  const r = reconcileSent(have, mails, cs, ["Me@ucla.edu"]);
+  const by = new Map(r.messages.map((m) => [m.id, m]));
+  const mi = by.get(ids.rosa)!;
+  check("sent: a refused thank-you comes back, with its opens", mi.kind === "thank-you" && mi.contactId === "rosa" && mi.sentAt === mails[0].at && mi.subject === "Thank you for your time" && openSummary(mi, {}).opens === 1, mi);
+  check("sent: an email to someone outside the tracker counts too", by.get(ids.club)?.kind === "gmail" && by.get(ids.club)?.sentAt === mails[1].at, by.get(ids.club));
+  check("sent: a follow-up Coverage made keeps what it is", by.get(ids.theo)?.kind === "follow-up" && by.get(ids.theo)?.step === 1 && by.get(ids.theo)?.sentAt === mails[2].at, by.get(ids.theo));
+  check("sent: a swept draft to nobody you track gets its date (image inside the quote)", by.get(ids.swept)?.sentAt === mails[3].at, by.get(ids.swept));
+  check("sent: a draft that hasn't gone out stays waiting", !by.get(ids.waiting)?.sentAt);
+  check("sent: what went out without an image is listed with why; a copied image isn't a second email", r.untracked.map((u) => `${u.id}:${u.why}`).sort().join() === "m5:phone,m6:gmail", r.untracked);
+  const again = reconcileSent(r.messages, mails, cs, ["me@ucla.edu"]);
+  check("sent: reading the same mail again changes nothing", again.added === 0 && again.changed === 0 && again.untracked.length === 2, again);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall open-tracking checks passed");

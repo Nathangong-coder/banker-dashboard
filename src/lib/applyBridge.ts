@@ -18,7 +18,7 @@ import { reviewPending, summarize } from "./jobReviewRun";
 import { coverLetterFrom, letterPdf, templateFirm } from "./coverLetter";
 import { STARTER_TARGETS } from "./banks";
 import { openSummary } from "./opens";
-import { ownPixelId } from "./pixel";
+import { ownPixelId, PIXEL_ID_RE } from "./pixel";
 import { prepareTracking } from "./trackingActions";
 
 /**
@@ -901,7 +901,6 @@ async function agentBrief(payload: unknown) {
 
 /* ---------------- open tracking (extension's Gmail pixel; see extension/tracking.js) ---------------- */
 
-const PIXEL_ID = /^[A-Za-z0-9_-]{1,60}\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{11}$/;
 const isoOk = (v: unknown): v is string => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
 
 /** The pixel key for the extension to mint ids offline; null when tracking is off. Only to the bridge on this page. */
@@ -920,7 +919,7 @@ function pixelSent(payload: unknown) {
   const p = (payload ?? {}) as { id?: unknown; to?: unknown; subject?: unknown; at?: unknown; scheduledFor?: unknown; threadId?: unknown };
   const st = useStore.getState();
   const account = st.tracking.account;
-  if (typeof p.id !== "string" || !PIXEL_ID.test(p.id) || !ownPixelId(p.id, account)) throw new Error("Bad pixel id.");
+  if (typeof p.id !== "string" || !PIXEL_ID_RE.test(p.id) || !ownPixelId(p.id, account)) throw new Error("Bad pixel id.");
   if (!Array.isArray(p.to) || p.to.length > 20) throw new Error("Bad recipients.");
   const to = p.to.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 200).toLowerCase());
   if (!isoOk(p.at)) throw new Error("Bad time.");
@@ -950,7 +949,7 @@ function pixelSeen(payload: unknown) {
   for (const it of items.slice(0, 200)) {
     const x = it as { id?: unknown; at?: unknown };
     // Only this account's ids: someone else's tracked email you opened must not become a row here.
-    if (typeof x?.id === "string" && PIXEL_ID.test(x.id) && ownPixelId(x.id, account) && isoOk(x.at)) {
+    if (typeof x?.id === "string" && PIXEL_ID_RE.test(x.id) && ownPixelId(x.id, account) && isoOk(x.at)) {
       add(x.id, x.at);
       n++;
     }
@@ -995,6 +994,8 @@ export function useExtensionBridge(ready: boolean) {
       const m = e.data as Partial<Omit<Req, "kind">> & { kind?: string; version?: string; features?: ExtensionFeatures; build?: string };
       if (!m || m.channel !== CHANNEL) return;
       if (m.kind === "stale") useExtension.setState({ stale: true });
+      // The extension's script may have loaded after our ping: tell it we're listening, so its requests come through.
+      if (m.kind === "hello") window.postMessage({ channel: CHANNEL, kind: "ready" }, window.location.origin);
       if (m.kind === "hello" && typeof m.version === "string")
         useExtension.getState().setVersion(m.version.slice(0, 20), { fillJobs: m.features?.fillJobs === true, linkedinJobs: m.features?.linkedinJobs === true, handshakeJobs: m.features?.handshakeJobs === true, linkedinPeople: m.features?.linkedinPeople === true, gmailSchedule: m.features?.gmailSchedule === true }, m.build === "store" || m.build === "test" ? m.build : undefined);
       if (m.kind !== "request" || typeof m.id !== "string" || typeof m.type !== "string") return;

@@ -2,6 +2,7 @@ import { labelHits, openRate, openSummary, type TrackedMessage } from "./opens";
 import { tzLabel } from "./availability";
 import { recipientTz } from "./sendWindow";
 import { lastEmailOf } from "./followups";
+import type { UntrackedMail } from "./sentPixels";
 import type { Contact } from "./types";
 
 /**
@@ -81,7 +82,7 @@ const ADDR = /[^\s<>,;"]+@[^\s<>,;"]+\.[^\s<>,;"]+/g;
 export function sweptToTracked(s: SweptWire, contacts: Contact[]): TrackedMessage {
   const to = [...new Set(s.to.flatMap((x) => x.match(ADDR) ?? []).map((e) => e.toLowerCase()))];
   const c = contacts.find((x) => [x.email, ...(x.aliases ?? [])].some((e) => !!e && to.includes(e.toLowerCase())));
-  const base = { id: s.id, to, subject: s.subject, createdAt: s.at, gmailDraftId: s.draftId, threadId: s.threadId, source: "sweep" as const, hits: [], seen: [] };
+  const base = { id: s.id, to, subject: s.subject, createdAt: s.at, gmailDraftId: s.draftId || undefined, threadId: s.threadId || undefined, source: "sweep" as const, hits: [], seen: [] };
   if (!c) return { ...base, kind: "gmail" };
   if (!c.sentAt) return { ...base, contactId: c.id, kind: "first", step: 0 };
   if (c.repliedAt || c.status === "replied" || c.status === "call_scheduled") return { ...base, contactId: c.id, kind: "reply" };
@@ -337,16 +338,18 @@ export interface TrackingBreakdown {
 /**
  * Every email you've sent to a tracked person, sorted into: tracked (carried the image), sent before tracking was on,
  * E5's no-tracking group, or sent since without it ("outside": written in Gmail and scheduled straight away, from a
- * phone, or a plain-text draft). Sends = each contact's first email and each follow-up. Pure.
+ * phone, or a plain-text draft). `mails` = the untracked emails found in your Sent folder (lib/sentPixels.ts): then
+ * "outside" and "e5" are those, every kind of email. Without it they're worked out from each contact's first email and
+ * follow-ups. Pure.
  */
-export function trackingBreakdown(messages: TrackedMessage[], contacts: Contact[], since?: string): TrackingBreakdown {
+export function trackingBreakdown(messages: TrackedMessage[], contacts: Contact[], since?: string, mails?: UntrackedMail[]): TrackingBreakdown {
   const msgs = messages.filter((m) => m.kind !== "test");
   const list: TrackingBreakdown["list"] = { tracked: [], waiting: [], beforeOn: [], outside: [], e5: [] };
   const push = (k: keyof TrackingBreakdown["list"], id: string) => list[k].push(id);
   const sent = msgs.filter((m) => m.sentAt);
   for (const m of sent) push("tracked", m.contactId ?? m.id);
   for (const m of msgs) if (!m.sentAt) push("waiting", m.contactId ?? m.id);
-  const covered = new Set(sent.filter((m) => m.contactId).map((m) => `${m.contactId}|${m.kind === "follow-up" ? (m.step ?? 1) : 0}`));
+  const covered = new Set(sent.filter((m) => m.contactId && (m.kind === "first" || m.kind === "follow-up")).map((m) => `${m.contactId}|${m.kind === "follow-up" ? (m.step ?? 1) : 0}`));
   const sinceMs = since ? Date.parse(since) : Infinity;
   for (const c of contacts) {
     if (!c.sentAt) continue;
@@ -356,9 +359,11 @@ export function trackingBreakdown(messages: TrackedMessage[], contacts: Contact[
       if (covered.has(`${c.id}|${s.step}`)) continue;
       const at = Date.parse(s.at ?? c.sentAt);
       if (!(at >= sinceMs)) push("beforeOn", c.id);
+      else if (mails) continue;
       else if (s.step === 0 && c.trial?.arms?.exp_e5_tracked === "untracked") push("e5", c.id);
       else push("outside", c.id);
     }
   }
+  for (const u of mails ?? []) push(u.why === "test-group" ? "e5" : "outside", u.contactId ?? u.id);
   return { tracked: list.tracked.length, waiting: list.waiting.length, untracked: { beforeOn: list.beforeOn.length, outside: list.outside.length, e5: list.e5.length }, list };
 }

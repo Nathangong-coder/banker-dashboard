@@ -3,7 +3,7 @@
 // - Sends / "seen" times from Gmail wait in an outbox in chrome.storage.local until a dashboard tab can take them.
 // No state lives in worker globals (the worker is stopped at will): everything is in chrome.storage.local.
 // `ask` is background.js#askDashboard, passed in so this file stays free of the rest of the worker.
-import { mintPixelId, ownPixelId, pixelUrl, PIXEL_PATH_RE } from "./pixel.js";
+import { mintPixelId, ownPixelId, pixelUrl, PIXEL_ID_RE, PIXEL_PATH_RE } from "./pixel.js";
 
 export const GMAIL_ORIGIN = "https://mail.google.com";
 export const TRACKING_TYPES = new Set(["pixelMint", "pixelSent", "pixelSeen", "pixelStatus", "pixelIndex"]);
@@ -11,7 +11,6 @@ const OUTBOX_MAX = 500;
 const MARKS_MAX = 2000;
 // What the Sent list needs to find a row's pixel id: subject + recipients of each tracked send (newest last).
 const INDEX_MAX = 1000;
-const ID_RE = /^[A-Za-z0-9_-]{1,60}\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{11}$/;
 const iso = (v) => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
 
 // Read-modify-write on the outbox arrays must not interleave (it only orders calls inside one worker run).
@@ -33,10 +32,12 @@ export async function syncPixelKey(ask) {
 }
 
 /**
- * A key the dashboard hasn't re-confirmed for a day isn't used: the dashboard may have turned tracking off since (the
- * key is removed on the next hello, but Gmail may be used for a day without one). `now` is for checks.
+ * A key the dashboard hasn't confirmed for two weeks isn't used: tracking may have been turned off since (the key is
+ * removed on the next hello). It was one day, so a day without opening Coverage silently stopped tracking in Gmail
+ * (2027-01-01); now a key older than a day is checked with an open dashboard first. `now` is for checks.
  */
-const KEY_MAX_AGE_MS = 24 * 3600_000;
+const KEY_MAX_AGE_MS = 14 * 24 * 3600_000;
+const KEY_RECHECK_MS = 24 * 3600_000;
 export const keyFresh = (pixel, now = Date.now()) =>
   !!pixel && typeof pixel.keyAt === "number" && now - pixel.keyAt >= 0 && now - pixel.keyAt < KEY_MAX_AGE_MS;
 
@@ -54,8 +55,8 @@ const fresh = (at) => Date.now() - Date.parse(at) < MAX_AGE_MS;
 export async function flushOutbox(ask) {
   const snap = await locked(async () => {
     const S = await chrome.storage.local.get(["pixelOutbox", "pixelSeenOutbox"]);
-    const sends = (S.pixelOutbox ?? []).filter((m) => m && ID_RE.test(String(m.id)) && iso(m.at) && fresh(m.at));
-    const seen = (S.pixelSeenOutbox ?? []).filter((x) => x && ID_RE.test(String(x.id)) && iso(x.at) && fresh(x.at));
+    const sends = (S.pixelOutbox ?? []).filter((m) => m && PIXEL_ID_RE.test(String(m.id)) && iso(m.at) && fresh(m.at));
+    const seen = (S.pixelSeenOutbox ?? []).filter((x) => x && PIXEL_ID_RE.test(String(x.id)) && iso(x.at) && fresh(x.at));
     await chrome.storage.local.set({ pixelOutbox: sends, pixelSeenOutbox: seen });
     return { sends, seen };
   });
@@ -96,7 +97,12 @@ export async function flushOutbox(ask) {
 
 /** Messages from the Gmail content script. `ask` talks to the dashboard tab; sender is checked by the caller. */
 export async function fromGmail(msg, ask) {
-  const { pixel } = await chrome.storage.local.get("pixel");
+  let { pixel } = await chrome.storage.local.get("pixel");
+  if (msg.type === "pixelMint" && (!pixel || Date.now() - pixel.keyAt > KEY_RECHECK_MS)) {
+    // No dashboard tab open = keep what we have.
+    await syncPixelKey(ask).catch(() => {});
+    ({ pixel } = await chrome.storage.local.get("pixel"));
+  }
   // Turning the Options switch off (or removing the Gmail access) stops tracking at once, even in Gmail tabs that
   // still run the script until they're reloaded: no new ids, no new sends.
   const on = msg.type === "pixelMint" || msg.type === "pixelSent" ? await gmailTrackOn() : true;
@@ -108,7 +114,7 @@ export async function fromGmail(msg, ask) {
   if (msg.type === "pixelSent") {
     if (!on) return false;
     const to = (Array.isArray(msg.to) ? msg.to : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 200));
-    if (!ID_RE.test(String(msg.id)) || to.length > 20 || !iso(msg.at)) throw new Error("Bad message.");
+    if (!PIXEL_ID_RE.test(String(msg.id)) || to.length > 20 || !iso(msg.at)) throw new Error("Bad message.");
     // Not this account's id (another Coverage user's image): nothing to record.
     if (pixel && !ownPixelId(msg.id, pixel.accountId)) return false;
     const item = { id: msg.id, to, subject: String(msg.subject ?? "").slice(0, 300), at: msg.at };
@@ -127,7 +133,7 @@ export async function fromGmail(msg, ask) {
     // Views of someone else's tracked email (another Coverage user's image) are dropped when the account is known.
     const items = (Array.isArray(msg.items) ? msg.items : [])
       .slice(0, 200)
-      .filter((x) => x && ID_RE.test(String(x.id)) && iso(x.at) && (!pixel || ownPixelId(x.id, pixel.accountId)))
+      .filter((x) => x && PIXEL_ID_RE.test(String(x.id)) && iso(x.at) && (!pixel || ownPixelId(x.id, pixel.accountId)))
       .map((x) => ({ id: x.id, at: x.at }));
     if (!items.length) return true;
     await locked(async () => {
@@ -142,7 +148,7 @@ export async function fromGmail(msg, ask) {
     return Array.isArray(pixelIndex) ? pixelIndex : [];
   }
   if (msg.type === "pixelStatus") {
-    const ids = (Array.isArray(msg.ids) ? msg.ids : []).slice(0, 500).filter((x) => typeof x === "string" && ID_RE.test(x));
+    const ids = (Array.isArray(msg.ids) ? msg.ids : []).slice(0, 500).filter((x) => typeof x === "string" && PIXEL_ID_RE.test(x));
     const { pixelMarks = {} } = await chrome.storage.local.get("pixelMarks");
     let fresh;
     try {
@@ -199,9 +205,23 @@ export async function ensureGmailScript() {
   return { on };
 }
 
+/**
+ * Gmail tabs already open when the extension is installed, updated, reloaded or the switch is turned on: Chrome only
+ * runs a registered script on the next page load, so those tabs sent untracked emails until they were reloaded.
+ * sites/gmail.js does nothing when a working copy is already there.
+ */
+async function injectOpenTabs() {
+  for (const tab of await chrome.tabs.query({ url: GMAIL_MATCH })) {
+    if (tab.id !== undefined) await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["sites/gmail.js"] }).catch(() => {});
+  }
+}
+
 /** Call once at the worker's top level (listeners must be added synchronously on every start). */
 export function watchGmailScript() {
-  const run = () => ensureGmailScript().catch(() => {});
+  const run = () =>
+    ensureGmailScript()
+      .then(({ on }) => on && injectOpenTabs())
+      .catch(() => {});
   chrome.runtime.onInstalled.addListener(run);
   chrome.runtime.onStartup.addListener(run);
   chrome.permissions.onAdded.addListener(run);
@@ -210,7 +230,10 @@ export function watchGmailScript() {
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.type !== "gmailScript" || sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
     ensureGmailScript().then(
-      (result) => sendResponse({ ok: true, result }),
+      (result) => {
+        if (result.on) injectOpenTabs().catch(() => {});
+        sendResponse({ ok: true, result });
+      },
       (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
     );
     return true;

@@ -80,6 +80,7 @@ const PROBLEMS: [string, string[]][] = [
 ];
 
 const CHANGES: [string, string, string][] = [
+  ["1.26.2", "January 2027", "Saved logins sync more reliably: the extension now waits until your dashboard has finished loading before it asks for them."],
   [
     "1.26.0",
     "December 2026",

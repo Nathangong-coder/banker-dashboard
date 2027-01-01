@@ -7,6 +7,7 @@ import { ensureWatch, pushOn, watchedUntil } from "./gmailPush";
 import { changesSince, plainText, toMsg, type RawMsg } from "./gmailTrack";
 import { queueReplyJob } from "./jobs";
 import { mime, rawEmail } from "./mobile";
+import { trackRaw } from "./draftSweep";
 import { PUSHOVER_KEY, cancelPushover, sendPushover, type PushoverKeys } from "./pushover";
 import { brainsFrom, decideReply, settingsFrom, writeReply } from "./replyDecide";
 import { applicationFrom, busyFor, isAppDoc } from "./smartReply";
@@ -409,11 +410,14 @@ export async function sendItem(a: Account, uid: string, i: ReplyItem, by: NonNul
       const busy = await busyFor(a, access, new Date());
       if (!busy || !freeAt(new Date(i.draft.at), settings, busy, new Date())) throw new HttpError(409, "Your calendar has changed since this was written. Check the time first.");
     }
-    const { raw, attached } = await rawEmail(uid, { ...recipientsOf(i.from.email, d.intro), subject: d.subject, body: d.body, resume: d.resume, inReplyTo: i.inReplyTo });
+    const people = recipientsOf(i.from.email, d.intro);
+    const { raw: untracked, attached } = await rawEmail(uid, { ...people, subject: d.subject, body: d.body, resume: d.resume, inReplyTo: i.inReplyTo });
     if (d.resume && !attached) throw new HttpError(409, "There's no resume in your account. Add it in Settings → Profile, or untick it.");
+    const { raw, made } = await trackRaw(a, untracked, { to: people.to, subject: d.subject });
     step(i, "approved");
     await gmail(access, "/messages/send", { method: "POST", body: JSON.stringify({ raw, threadId: i.threadId }) });
     step(i, "delivered");
+    await made({ threadId: i.threadId });
     if (i.draft) i.draft = { ...i.draft, subject: d.subject, body: d.body, resume: d.resume, intro: d.intro };
     await settle(a, i, "sent", by);
   } catch (e) {

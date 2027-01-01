@@ -1,6 +1,6 @@
 import "server-only";
 import { addPixelToRaw, decodeB64url, encodeB64url, hasPixel } from "@/lib/mimePixel";
-import { bankerAddresses, pickSweepDrafts, type DraftMeta } from "@/lib/draftSweepRules";
+import { addressesIn, bankerAddresses, pickSweepDrafts, type DraftMeta } from "@/lib/draftSweepRules";
 import { mintPixelId, pixelKeyFor, pixelUrl } from "@/lib/pixel";
 import { SITE } from "@/lib/site";
 import { appUrl, db, type Account } from "./accounts";
@@ -104,6 +104,37 @@ export async function sweepDrafts(a: Account, req: Request | null, opts: { minGa
     }
   }
   return added;
+}
+
+/**
+ * An email the server itself writes (the phone app's drafts, a reply sent from an alert) with the image added, when
+ * tracking is on and none of the recipients is in the no-tracking group. `made` tells the dashboard what it was. Never
+ * throws: without an image the email still goes out.
+ */
+export async function trackRaw(a: Account, raw: string, d: { to: string; subject: string }, req: Request | null = null): Promise<{ raw: string; made: (ids: { draftId?: string; threadId?: string }) => Promise<void> }> {
+  const plain = { raw, made: async () => undefined };
+  const secret = process.env.SERVER_ENC_KEY;
+  const to = addressesIn(d.to);
+  const skip = new Set((a.tracking?.skip ?? []).map((e) => e.toLowerCase()));
+  if (!a.tracking?.on || !secret || !to.length || to.some((e) => skip.has(e))) return plain;
+  try {
+    const id = await mintPixelId(a.id, await pixelKeyFor(secret, a.id));
+    const next = addPixelToRaw(decodeB64url(raw), pixelUrl(pixelBase(req), id));
+    if (!next) return plain;
+    return {
+      raw: encodeB64url(next),
+      made: async ({ draftId, threadId }) => {
+        const swept: SweptPixel = { id, to, subject: d.subject.slice(0, 300), draftId: draftId ?? "", threadId: threadId ?? "", at: new Date().toISOString() };
+        await db()
+          .hset(SWEEP(a.id), { [id]: swept })
+          .then(() => db().expire(SWEEP(a.id), KEEP_S))
+          .catch((e: Error) => console.warn(`[track] ${a.id}: ${e.message.slice(0, 200)}`));
+      },
+    };
+  } catch (e) {
+    console.warn(`[track] ${a.id}: ${(e as Error).message.slice(0, 200)}`);
+    return plain;
+  }
 }
 
 /** Images added and not yet registered by the dashboard. */
